@@ -13,6 +13,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- Explicit transactional VAT history evidence recording (#75), with immutable scoped claims,
+  savepoint-protected inserts and exact read-back. This records unaccepted evidence only: no
+  baseline acceptance, owner/UI/CLI integration, voucher posting or startup-guard change.
 - V22 scoped VAT history evidence tables and an explicit read-only loader (#75). Empty records
   remain unknown; stored reviewer/reference text and period claims are not an accepted baseline or
   posting permission. No review writer, automatic backfill or application integration is added.

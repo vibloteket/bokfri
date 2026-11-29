@@ -78,12 +78,46 @@ short and own its rollback/close lifecycle.
 
 This storage records **claims**, not authenticated identities, reviewer permissions, immutable audit
 proof, voucher links, accepted baselines or posting history. Attribution/reference text is not
-verified evidence; records are not append-only or tamper-proof. There is deliberately no production
-writer, review-acceptance command, automatic import/backfill, owner/UI/PDF/CLI integration, correction
-workflow or baseline generation. Tests use explicit SQL fixture inserts, not an application review
-shortcut. Existing migration machinery installs V22 only where it already installs catalogue
+verified evidence; records are not append-only or tamper-proof. There is deliberately no
+review-acceptance command, automatic import/backfill, owner/UI/PDF/CLI integration, correction
+workflow or baseline generation. Initial reader tests use explicit SQL fixture inserts; these are
+not an application review shortcut. Existing migration machinery installs V22 only where it already installs catalogue
 migrations; no new startup upgrade or legacy import path was added. Safe review/correction semantics,
 source binding, authority and atomic overlap enforcement remain prerequisites for future posting.
+
+## Explicit evidence recording (no review acceptance)
+
+`NormalizedVatHistoryWriter` appends one explicit claim record to the existing V22 tables. Its
+immutable `Target` specifies both SQL row identities and the legacy company/year/fiscal scope;
+`Draft` contains only caller-supplied attribution and period claims. These are plain data records,
+not owner-bound review capabilities. Actor/reference text must be nonblank and fit SQL limits;
+periods must lie inside the specified fiscal year. Lists are copied before any SQL. Values are
+preserved, never trimmed, rounded, inferred, merged or deduplicated. Empty and overlapping claims
+are permitted precisely because recording is **not acceptance** of reviewed history.
+
+The caller must supply an existing SERIALIZABLE transaction with autocommit off. The writer uses
+the reader to revalidate actual SQL identities, legacy scope, fiscal dates and existing evidence,
+then stamps one instant from an explicit clock. A removed/replaced year cannot silently inherit an
+old target even if its legacy identifiers and dates are reused. This protects scope identity, not
+source-voucher equality, reviewer authority or evidence authenticity.
+
+An unnamed savepoint surrounds header/ordered-child insertion and exact read-back verification.
+Missing keys, unexpected row counts, read failures/mismatches and late child failures reject the
+append. A failed append attempts rollback to its own savepoint without discarding earlier caller
+work or replacing caller savepoints. Failed rollback/release is exposed as suppressed cleanup
+failure, never reported as success. On **any exception**, the caller must fully roll back its
+transaction before reuse; it must not automatically retry. The method does not commit, fully roll
+back, close the connection, or change connection settings. A returned record remains uncommitted
+until the caller commits; rolling back afterwards removes it. This API provides no durable commit
+acknowledgement. Separate attempts can record duplicate claims; it is not an idempotent command or
+concurrent settlement-overlap gate.
+
+The API has no update/delete/accept methods, but direct SQL can still alter the underlying tables.
+It is not an append-only audit guarantee. No voucher, number reservation, accepted baseline or
+posting status is created. Recorded coverage is still only a claim: neither an empty record nor a
+full-year claim establishes accepted review coverage. There is no owner, GUI, CLI, PDF or automatic
+startup caller. Authority, source binding, explicit acceptance/correction and an atomic posting
+transaction remain future prerequisites; the startup guard and posting prohibition are unchanged.
 
 ## Verification
 
@@ -97,3 +131,7 @@ oracle. Those pure policy tests require no database or graphical display.
 scoped BIGINT/zero-legacy identities, exact attribution/time/order, independent evidence records,
 SQL constraints, malformed and stale reads, transaction ownership, rollback, file-database reopen
 and deletion isolation. The core schema contract explicitly includes V22 and its three tables.
+`NormalizedVatHistoryWriterTest` adds exact claim round trips, BIGINT/legacy identity checks,
+replacement rejection, input immutability, scoped isolation, SQL constraint and late-write failures,
+missing keys/row-count checks, failed or mismatched read-back, unchecked driver failures, savepoint
+rollback/release uncertainty, caller transaction ownership and committed file-database reopen.
