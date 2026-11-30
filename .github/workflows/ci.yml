@@ -164,6 +164,12 @@ jobs:
           APP_SUBDIR="bokfri-dev"
           MAC_PACKAGE_IDENTIFIER="org.fribok.bookkeeping.dev"
           VERSION="${MAJOR}.${MINOR}.${GITHUB_RUN_NUMBER}"
+        elif [[ "$GITHUB_REF" == "refs/heads/build/1.2.1-dev-preview" ]]; then
+          APP_NAME="Bokfri 1.2.1 Preview"
+          APP_BASENAME="Bokfri-1.2.1-Preview"
+          APP_SUBDIR="bokfri-1.2.1-preview"
+          MAC_PACKAGE_IDENTIFIER="org.fribok.bookkeeping.preview121"
+          VERSION="${MAJOR}.${MINOR}.${GITHUB_RUN_NUMBER}"
         fi
 
         CLI_NAME="Bokfri-cli"
@@ -173,6 +179,10 @@ jobs:
           CLI_NAME="Bokfri-cli-dev"
           CLI_COMMAND="bokfri-dev"
           WINDOWS_UPGRADE_UUID="5254a08d-dd14-40a8-be38-683913534230"
+        elif [[ "$GITHUB_REF" == "refs/heads/build/1.2.1-dev-preview" ]]; then
+          CLI_NAME="Bokfri-cli-preview-1.2.1"
+          CLI_COMMAND="bokfri-preview-1.2.1"
+          WINDOWS_UPGRADE_UUID="fdc641ea-693a-43d9-ae3d-c87f9d79ba19"
         fi
 
         {
@@ -415,8 +425,8 @@ jobs:
       if: runner.os == 'Linux'
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ github.ref == 'refs/heads/main' && 'bokfri-linux-dev' || 'bokfri-linux' }}
-        path: ${{ github.ref == 'refs/heads/main' && 'dist/Bokfri-Dev-x86_64.AppImage' || 'dist/Bokfri-x86_64.AppImage' }}
+        name: ${{ env.APP_SUBDIR }}-linux
+        path: dist/${{ env.APP_BASENAME }}-x86_64.AppImage
 
     # --- Windows steps ---
     - name: Normalize Windows release filename
@@ -428,7 +438,7 @@ jobs:
       if: runner.os == 'Windows'
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ github.ref == 'refs/heads/main' && 'bokfri-windows-dev' || 'bokfri-windows' }}
+        name: ${{ env.APP_SUBDIR }}-windows
         path: dist/*.msi
 
     # --- macOS steps ---
@@ -441,7 +451,7 @@ jobs:
       if: runner.os == 'macOS'
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ github.ref == 'refs/heads/main' && 'bokfri-macos-dev' || 'bokfri-macos' }}
+        name: ${{ env.APP_SUBDIR }}-macos
         path: dist/*.dmg
 
   publish_release:
