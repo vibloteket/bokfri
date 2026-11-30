@@ -46,17 +46,17 @@ jobs:
         test -n "$CLI_JAR"
         java scripts/CliSmokeTest.java "$CLI_JAR"
 
-    - name: Install display server for backup GUI tests
+    - name: Install display server for GUI regression tests
       if: runner.os == 'Linux'
       run: sudo apt-get update && sudo apt-get install -y xvfb
 
-    - name: Test backup GUI success, failure and cancellation
+    - name: Test backup and voucher GUI regressions
       shell: bash
       run: |
         if [[ "$RUNNER_OS" == "Linux" ]]; then
-          xvfb-run -a mvn test -Djava.awt.headless=false -Dtest=SSBackupDialogIntegrationTest
+          xvfb-run -a mvn test -Dbokfri.tests.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest
         else
-          mvn test -Djava.awt.headless=false -Dtest=SSBackupDialogIntegrationTest
+          mvn test -Dbokfri.tests.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest
         fi
 
     - name: Generate and compare PDF gallery

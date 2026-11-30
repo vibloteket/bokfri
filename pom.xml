@@ -193,7 +193,7 @@
             <phase>test</phase>
             <goals><goal>test</goal></goals>
             <configuration>
-              <argLine>@{argLine} -Djava.awt.headless=true -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8</argLine>
+              <argLine>@{argLine} -Djava.awt.headless=${bokfri.tests.headless} -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8</argLine>
               <excludedGroups>integration</excludedGroups>
             </configuration>
           </execution>
@@ -204,7 +204,7 @@
             <phase>test</phase>
             <goals><goal>test</goal></goals>
             <configuration>
-              <argLine>@{argLine} -Djava.awt.headless=true -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8</argLine>
+              <argLine>@{argLine} -Djava.awt.headless=${bokfri.tests.headless} -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8</argLine>
               <groups>integration</groups>
               <forkCount>1</forkCount>
               <reuseForks>false</reuseForks>
@@ -565,6 +565,7 @@
 
   <properties>
     <argLine></argLine>
+    <bokfri.tests.headless>true</bokfri.tests.headless>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <timestamp>${maven.build.timestamp}</timestamp>
     <!--maven.build.timestamp.format>yyyy-MM-dd HH:mm</maven.build.timestamp.format-->
