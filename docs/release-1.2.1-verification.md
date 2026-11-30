@@ -55,6 +55,21 @@ build had passed. The standalone CLI smoke was subsequently run and passed.
 Native Windows/macOS execution and installer qualification depend on CI; local
 Linux checks alone are not a claim that those platforms have passed.
 
+## CI build-tool follow-up
+
+The first PR run (`46381963948`) failed on macOS before tests at the inherited
+`ideauidesigner-maven-plugin`: its bundled IntelliJ 7.0.3 compiler conflicted with
+212.x dependencies (`NoSuchMethodError` in `Utils.getRootContainer`). Linux and
+Windows were cancelled by matrix fail-fast, not independently confirmed failures.
+
+Backported only the pinned JetBrains Ant forms-instrumentation configuration from
+main (original fix `07e6ba93`), without accounting/persistence changes. The old
+plugin is removed, and the existing Ant plugin runs the matching 212.x compiler
+at `process-classes`. Disabled PR matrix fail-fast so every platform reports its
+own result. A fresh, initially empty Maven repository full Linux/Xvfb clean
+install passes all 607 tests; assembled CLI smoke also passes again. Native
+platform results still require the new CI run.
+
 No release tag or published release is created by this change. Keep a private,
 cleanly closed copy of the original database before restoring any backup. This
 hotfix prevents new broken backups; it does not reconstruct missing log data in
