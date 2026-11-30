@@ -84,3 +84,20 @@ No tag, published release, installer deployment, or forward-port to `main` is pe
   attributed to the new trigger helper. `git diff --check` is clean.
 - Preliminary test-harness mistakes (singleton field names, boxed-ID comparison and assuming SQL row
   order) were corrected; they did not require production workarounds.
+
+## Release decision — 2026-11-30
+
+PRs #265 and #267 are merged into `release/1.2.1`. The maintainer tested the isolated
+1.2.1 Preview AppImage on Linux and confirmed both immediate new-voucher visibility
+and a successful full backup/restore cycle. The maintainer authorized releasing 1.2.1.
+
+The preview's Windows and Linux packaging jobs passed, including their launcher/installer
+checks; its macOS packaging job was cancelled, so it is not evidence of a passing macOS
+package. All three operating-system PR checks for #267 had passed. A manual repeat of
+the original Windows bookkeeping scenario has not been claimed.
+
+The official `v1.2.1` tag uses the production app name, profile and installer identity,
+not the isolated Preview identity. The tag workflow must build and check all three official
+packages before publishing assets and `SHA256SUMS`. Do not reuse Preview installers as
+release assets or bypass a failed packaging gate. The earlier no-tag statements describe
+what the hotfix PR itself did, not this subsequent authorized release operation.

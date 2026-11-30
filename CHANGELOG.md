@@ -12,7 +12,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ## [Unreleased]
 
-## [1.2.1] - Unreleased
+## [1.2.1] - 2026-11-30
 
 ### Fixed
 - New vouchers appear in the open bookkeeping list immediately after saving, without restarting Bokfri (#266).
