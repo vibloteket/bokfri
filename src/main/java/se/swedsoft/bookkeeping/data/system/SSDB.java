@@ -4,6 +4,8 @@ package se.swedsoft.bookkeeping.data.system;
 import org.fribok.bookkeeping.service.demo.DemoCompanyService;
 import se.swedsoft.bookkeeping.SSTriggerHandler;
 import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.service.backup.BackupDetails;
+import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import se.swedsoft.bookkeeping.calc.math.*;
 import se.swedsoft.bookkeeping.calc.util.SSAutoIncrement;
 import se.swedsoft.bookkeeping.data.*;
@@ -264,6 +266,11 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
             getVouchers();
         }
 
+    }
+
+    /** Creates a consistent full backup without closing the active local database. */
+    public BackupDetails createBackup(java.nio.file.Path output) throws java.io.IOException {
+        return new LiveDatabaseBackupService(iConnection).create(output);
     }
 
     public void shutdown() {

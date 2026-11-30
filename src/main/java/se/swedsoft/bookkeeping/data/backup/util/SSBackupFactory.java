@@ -12,6 +12,7 @@ import se.swedsoft.bookkeeping.util.SSException;
 import se.swedsoft.bookkeeping.util.SSDateUtil;
 
 import java.io.File;
+import org.fribok.bookkeeping.service.backup.BackupDetails;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -66,40 +67,12 @@ public class SSBackupFactory {    private static final Logger LOG = LoggerFactor
      *
      * @return the backup
      */
-    public static SSBackup createBackup(String pFilename) {
-        SSBackup iBackup = new SSBackup(SSBackupType.FULL);
-
-        iBackup.setLocalDateTime(SSDateUtil.now());
-        iBackup.setFilename(pFilename);
-
-        // Get the database files
-        List<ArchiveFile> iFiles = SSBackupUtils.getFiles();
-
-        try {
-            // Create a new temp file
-            File iBackupFile = File.createTempFile("backup", null);
-
-            SSBackup.storeBackup(iBackupFile, iBackup);
-
-            iFiles.add(new ArchiveFile(iBackupFile, "backup.info"));
-        } catch (IOException e) {
-            LOG.error("Unexpected error", e);
-            return null;
-        }
-
-        LOG.info("Creating backup, adding files {");
-        printFiles(iFiles);
-        LOG.info("}");
-
-        try {
-            SSBackupZip.compressFiles(pFilename, iFiles);
-        } catch (IOException e) {
-            LOG.error("Unexpected error", e);
-        }
-        // Delete the temporary backupfile
-        // iBackupFile.delete();
-
-        return iBackup;
+    public static SSBackup createBackup(String pFilename) throws IOException {
+        BackupDetails details = SSDB.getInstance().createBackup(new File(pFilename).toPath());
+        SSBackup backup = new SSBackup(SSBackupType.FULL);
+        backup.setFilename(details.path().toString());
+        backup.setLocalDateTime(details.createdAt());
+        return backup;
     }
 
     /**

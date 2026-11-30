@@ -20,6 +20,7 @@ jobs:
   build_and_test:
     if: github.event_name == 'pull_request'
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -44,6 +45,19 @@ jobs:
         CLI_JAR=$(find target -maxdepth 1 -name '*-jar-with-dependencies.jar' -print -quit)
         test -n "$CLI_JAR"
         java scripts/CliSmokeTest.java "$CLI_JAR"
+
+    - name: Install display server for backup GUI tests
+      if: runner.os == 'Linux'
+      run: sudo apt-get update && sudo apt-get install -y xvfb
+
+    - name: Test backup GUI success, failure and cancellation
+      shell: bash
+      run: |
+        if [[ "$RUNNER_OS" == "Linux" ]]; then
+          xvfb-run -a mvn test -Djava.awt.headless=false -Dtest=SSBackupDialogIntegrationTest
+        else
+          mvn test -Djava.awt.headless=false -Dtest=SSBackupDialogIntegrationTest
+        fi
 
     - name: Generate and compare PDF gallery
       if: runner.os == 'Linux'
