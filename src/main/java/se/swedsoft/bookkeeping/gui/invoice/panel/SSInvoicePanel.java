@@ -506,6 +506,11 @@ public class SSInvoicePanel {
      * @return
      */
     public boolean isValid() {
+        // Validate and save the editor's value, not the previous value still held by the model.
+        if (iTable.isEditing() && !iTable.getCellEditor().stopCellEditing()) {
+            iTable.getEditorComponent().requestFocusInWindow();
+            return false;
+        }
         var validation = InvoiceValidator.validate(getInvoice(), SSDB.getInstance().getAccounts());
         return SSValidationDialog.showIfInvalid(iPanel, "Fakturan", validation.issues().stream()
                 .map(issue -> SSValidationDialog.formatIssue(issue.row(), issue.message())).toList());

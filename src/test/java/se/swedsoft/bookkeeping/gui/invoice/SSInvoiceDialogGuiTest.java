@@ -286,6 +286,203 @@ class SSInvoiceDialogGuiTest {
         }
     }
 
+    @Test
+    void saveCommitsActivePlainDescriptionToDatabaseReopenedDialogAndPdf() throws Exception {
+        saveActiveDescription(false, false);
+    }
+
+    @Test
+    void saveCommitsActiveProductDescriptionToDatabaseReopenedDialogAndPdf() throws Exception {
+        saveActiveDescription(true, false);
+    }
+
+    @Test
+    void rejectedCellCommitKeepsDialogAndInputWithoutSaving() throws Exception {
+        saveActiveDescription(false, true);
+    }
+
+    @Test
+    void enterThenSaveStillCommitsExactlyOnce() throws Exception {
+        saveActiveDescription(false, false, SaveGesture.ENTER);
+    }
+
+    @Test
+    void saveOnCloseCommitsActiveDescription() throws Exception {
+        saveActiveDescription(false, false, SaveGesture.CLOSE);
+    }
+
+    private enum SaveGesture { DIRECT, ENTER, CLOSE }
+
+    private void saveActiveDescription(boolean productLinked, boolean rejectFirst) throws Exception {
+        saveActiveDescription(productLinked, rejectFirst, SaveGesture.DIRECT);
+    }
+
+    private void saveActiveDescription(boolean productLinked, boolean rejectFirst, SaveGesture gesture) throws Exception {
+        SSMainFrame owner = onEdt(() -> {
+            SSMainFrame frame = SSMainFrame.getInstance();
+            frame.setVisible(true);
+            return frame;
+        });
+        SSInvoice invoice = onEdt(SSInvoiceDialogGuiTest::sampleInvoice);
+        se.swedsoft.bookkeeping.data.SSProduct product = null;
+        if (productLinked) {
+            product = new se.swedsoft.bookkeeping.data.SSProduct();
+            product.setNumber("ACTIVE-EDITOR-PRODUCT");
+            product.setDescription("Original product description");
+            product.setSellingPrice(new java.math.BigDecimal("100"));
+            SSDB.getInstance().addProduct(product);
+            invoice.getRows().get(0).setProduct(product);
+            invoice.getRows().get(0).setAccountNr(SSDB.getInstance().getAccounts().get(0).getNumber());
+        }
+        String original = invoice.getRows().get(0).getDescription();
+        String replacement = productLinked ? "Updated product row description" : "Updated plain row description";
+        SSDB db = SSDB.getInstance();
+        db.addInvoice(invoice);
+        int invoiceCount = db.getInvoices().size();
+        AtomicReference<Boolean> reject = new AtomicReference<>(rejectFirst);
+        try {
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    SSInvoiceDialog.editDialog(owner, invoice, null);
+                } catch (Throwable error) {
+                    eventFailure.compareAndSet(null, error);
+                }
+            });
+            await(() -> visibleInvoiceDialog() != null);
+            JDialog dialog = onEdt(SSInvoiceDialogGuiTest::visibleInvoiceDialog);
+            JPanel root = onEdt(() -> (JPanel) dialog.getContentPane().getComponent(0));
+            javax.swing.JTable table = onEdt(() -> descriptionTable(root, original));
+            assertNotNull(table);
+            onEdt(() -> {
+                int column = descriptionColumn(table, original);
+                if (rejectFirst) {
+                    table.getColumnModel().getColumn(column).setCellEditor(
+                            new javax.swing.DefaultCellEditor(new javax.swing.JTextField()) {
+                                @Override
+                                public boolean stopCellEditing() {
+                                    return !reject.get() && super.stopCellEditing();
+                                }
+                            });
+                }
+                table.scrollRectToVisible(table.getCellRect(0, column, true));
+                assertTrue(table.editCellAt(0, column));
+                ((javax.swing.text.JTextComponent) table.getEditorComponent()).setText(replacement);
+                assertEquals(original, table.getValueAt(0, column), "Edit must still be uncommitted before Save");
+                return null;
+            });
+            SSButtonPanel footer = onEdt(() -> actions(root));
+            if (gesture == SaveGesture.ENTER) {
+                onEdt(() -> { table.getEditorComponent().requestFocusInWindow(); return null; });
+                await(() -> table.getEditorComponent().isFocusOwner());
+                robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
+                robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
+                await(() -> !table.isEditing());
+            }
+            if (gesture == SaveGesture.CLOSE) {
+                SwingUtilities.invokeLater(() -> dialog.dispatchEvent(
+                        new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING)));
+                await(() -> visibleSaveConfirmation() != null);
+                onEdt(() -> { visibleSaveConfirmation().setValue(javax.swing.JOptionPane.OK_OPTION); return null; });
+            } else {
+                click(footer.getOkButton()); // DIRECT deliberately sends no Enter or Tab.
+            }
+            if (rejectFirst) {
+                assertTrue(onEdt(dialog::isVisible), "Refused editor commit must not close the dialog");
+                assertTrue(onEdt(table::isEditing));
+                assertEquals(replacement, onEdt(() ->
+                        ((javax.swing.text.JTextComponent) table.getEditorComponent()).getText()));
+                assertEquals(original, db.getInvoice(invoice).orElseThrow().getRows().get(0).getDescription());
+                assertEquals(invoiceCount, db.getInvoices().size());
+                reject.set(false);
+                click(footer.getOkButton());
+            }
+            await(() -> !dialog.isVisible());
+            SSInvoice saved = db.getInvoice(invoice).orElseThrow(); // SQL read, not the warm invoice list.
+            assertEquals(replacement, saved.getRows().get(0).getDescription());
+            assertEquals(invoiceCount, db.getInvoices().size(), "One Save must not duplicate invoices");
+            assertEquals(invoice.getNumber(), saved.getNumber());
+            assertEquals(invoice.getRows().get(0).getProductNr(), saved.getRows().get(0).getProductNr());
+
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    SSInvoiceDialog.editDialog(owner, saved, null);
+                } catch (Throwable error) {
+                    eventFailure.compareAndSet(null, error);
+                }
+            });
+            await(() -> visibleInvoiceDialog() != null);
+            JDialog reopened = onEdt(SSInvoiceDialogGuiTest::visibleInvoiceDialog);
+            JPanel reopenedRoot = onEdt(() -> (JPanel) reopened.getContentPane().getComponent(0));
+            assertNotNull(onEdt(() -> descriptionTable(reopenedRoot, replacement)));
+            click(onEdt(() -> actions(reopenedRoot).getCancelButton()));
+            await(() -> !reopened.isVisible());
+
+            var reports = new se.swedsoft.bookkeeping.print.ReportService();
+            java.nio.file.Path pdf = java.nio.file.Files.createTempFile("invoice-active-editor-", ".pdf");
+            try {
+                reports.exportPdf(reports.renderInvoices(List.of(saved), java.util.Locale.forLanguageTag("sv-SE")),
+                        pdf, true);
+                var reader = new com.lowagie.text.pdf.PdfReader(java.nio.file.Files.readAllBytes(pdf));
+                try {
+                    var extractor = new com.lowagie.text.pdf.parser.PdfTextExtractor(reader);
+                    StringBuilder text = new StringBuilder();
+                    for (int page = 1; page <= reader.getNumberOfPages(); page++) {
+                        text.append(extractor.getTextFromPage(page));
+                    }
+                    assertTrue(text.toString().contains(replacement), "Exported PDF must use the saved description");
+                } finally {
+                    reader.close();
+                }
+            } finally {
+                java.nio.file.Files.deleteIfExists(pdf);
+            }
+        } finally {
+            db.deleteInvoice(invoice);
+            if (product != null) {
+                db.deleteProduct(product);
+            }
+        }
+    }
+
+    private static javax.swing.JOptionPane visibleSaveConfirmation() {
+        for (Window window : Window.getWindows()) {
+            if (window instanceof JDialog dialog && dialog.isShowing()) {
+                for (Component child : dialog.getContentPane().getComponents()) {
+                    if (child instanceof javax.swing.JOptionPane pane) {
+                        return pane;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static javax.swing.JTable descriptionTable(Container parent, String description) {
+        for (Component child : parent.getComponents()) {
+            if (child instanceof javax.swing.JTable table && descriptionColumn(table, description) >= 0) {
+                return table;
+            }
+            if (child instanceof Container container) {
+                javax.swing.JTable found = descriptionTable(container, description);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int descriptionColumn(javax.swing.JTable table, String description) {
+        if (table.getRowCount() > 0) {
+            for (int column = 0; column < table.getColumnCount(); column++) {
+                if (description.equals(table.getValueAt(0, column))) {
+                    return column;
+                }
+            }
+        }
+        return -1;
+    }
+
     private void assertAllTabsAndButtonsFit(JDialog dialog, JPanel root) throws Exception {
         onEdt(() -> {
             SSButtonPanel footer = actions(root);
