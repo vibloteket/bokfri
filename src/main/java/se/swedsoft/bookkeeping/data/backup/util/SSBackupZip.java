@@ -112,22 +112,14 @@ public class SSBackupZip {
      * @throws IOException
      */
     public static List<String> getFiles(String pFilename) throws FileNotFoundException, IOException {
-        ZipFile zipFile = new ZipFile(new File(pFilename), ZipFile.OPEN_READ);
-
-        // Create an enumeration of the entries in the zip file
-        Enumeration iEntries = zipFile.entries();
-
-        List<String> iFiles = new LinkedList<>();
-
-        // Process each entry
-        while (iEntries.hasMoreElements()) {
-            // Grab a zip file entry
-            ZipEntry iEntry = (ZipEntry) iEntries.nextElement();
-
-            // Add the entry to the list
-            iFiles.add(iEntry.getName());
+        try (ZipFile zipFile = new ZipFile(new File(pFilename), ZipFile.OPEN_READ)) {
+            Enumeration<? extends ZipEntry> entries = zipFile.entries();
+            List<String> files = new LinkedList<>();
+            while (entries.hasMoreElements()) {
+                files.add(entries.nextElement().getName());
+            }
+            return files;
         }
-        return iFiles;
     }
 
     /**

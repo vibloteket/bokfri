@@ -5,7 +5,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import se.swedsoft.bookkeeping.data.SSCustomer;
+import se.swedsoft.bookkeeping.data.SSSupplier;
 import se.swedsoft.bookkeeping.data.SSInvoice;
+import se.swedsoft.bookkeeping.calc.math.SSSupplierMath;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 import se.swedsoft.bookkeeping.calc.math.SSCustomerMath;
 
@@ -30,6 +33,30 @@ class SSImmediateCacheIntegrationTest {
     @AfterEach
     void backgroundErrors() {
         SSDBTestFixture.drainUncaughtExceptions();
+    }
+
+    @Test
+    void referenceDataCallbacksAllowUnloadedInvoiceCaches() {
+        SSDB db = SSDB.getInstance();
+        SSCustomer customer = new SSCustomer();
+        customer.setNumber("SYNC-COLD-CUSTOMER");
+        SSSupplier supplier = new SSSupplier();
+        supplier.setNumber("SYNC-COLD-SUPPLIER");
+        db.getCustomers();
+        db.getSuppliers();
+        SSCustomerMath.iInvoicesForCustomers = null;
+        SSSupplierMath.iInvoicesForSuppliers = null;
+        try {
+            db.addCustomer(customer);
+            db.addSupplier(supplier);
+            assertThat(db.getCustomers()).extracting(SSCustomer::getNumber).contains(customer.getNumber());
+            assertThat(db.getSuppliers()).extracting(SSSupplier::getNumber).contains(supplier.getNumber());
+            assertThat(SSCustomerMath.iInvoicesForCustomers).isNull();
+            assertThat(SSSupplierMath.iInvoicesForSuppliers).isNull();
+        } finally {
+            db.deleteCustomer(customer);
+            db.deleteSupplier(supplier);
+        }
     }
 
     @Test

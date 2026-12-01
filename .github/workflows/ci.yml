@@ -82,6 +82,15 @@ jobs:
           mvn -B test -Dawt.headless=false '-Dtest=CustomerCredit*Test,CustomerDocument*Test,CustomerJournal*Test,CustomerFinancial*Test,NormalizedApplication*Test'
         fi
 
+    - name: Run backup and voucher GUI regression tests
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = "Linux" ]; then
+          xvfb-run -a mvn -B test -Dawt.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest
+        else
+          mvn -B test -Dawt.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest
+        fi
+
     - name: Generate and compare PDF gallery
       if: runner.os == 'Linux'
       shell: bash

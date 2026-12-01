@@ -12,6 +12,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ## [Unreleased]
 
+### Fixed
+- Keep local database trigger callbacks on the writing thread to avoid a connection/session deadlock during company rollback and deletion after merging the 1.2.1 hotfixes.
+
 ### Added
 - Explicit transactional VAT history evidence recording (#75), with immutable scoped claims,
   savepoint-protected inserts and exact read-back. This records unaccepted evidence only: no
@@ -444,6 +447,13 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
   Repeated boolean switches remain allowed.
 - Use tabular CLI help and report unknown options or extra arguments even when `--help` is present (exit 2).
   Valid help still works without otherwise-required inputs and exits 0.
+## [1.2.1] - 2026-11-30
+
+### Fixed
+- New vouchers appear in the open bookkeeping list immediately after saving, without restarting Bokfri (#266).
+  Database triggers are installed and removed individually, unexpected registration failures are surfaced, and
+  voucher callbacks run synchronously while Swing list updates are dispatched on the event-dispatch thread.
+- Full GUI backups now use a consistent HSQLDB snapshot, include only the database files produced by the engine, and publish completed archives only. Backup failures are reported instead of being recorded as successful.
 
 ## [1.2.0] - 2026-09-13
 

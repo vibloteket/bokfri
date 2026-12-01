@@ -4,6 +4,8 @@ package se.swedsoft.bookkeeping.data.system;
 import org.fribok.bookkeeping.service.demo.DemoCompanyService;
 import se.swedsoft.bookkeeping.SSTriggerHandler;
 import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.service.backup.BackupDetails;
+import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import se.swedsoft.bookkeeping.calc.math.*;
 import se.swedsoft.bookkeeping.calc.util.SSAutoIncrement;
 import se.swedsoft.bookkeeping.data.*;
@@ -264,6 +266,11 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
             getVouchers();
         }
 
+    }
+
+    /** Creates a consistent full backup without closing the active local database. */
+    public BackupDetails createBackup(java.nio.file.Path output) throws java.io.IOException {
+        return new LiveDatabaseBackupService(iConnection).create(output);
     }
 
     public void shutdown() {
@@ -2711,8 +2718,9 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
                 }
                 iCustomer = optCustomer.get();
                 iCustomers.add(iCustomer);
-                SSCustomerMath.iInvoicesForCustomers.put(iCustomer.getNumber(),
-                        new LinkedList<>());
+                if (SSCustomerMath.iInvoicesForCustomers != null) {
+                    SSCustomerMath.iInvoicesForCustomers.put(iCustomer.getNumber(), new LinkedList<>());
+                }
                 iCustomer = null;
                 if (SSCustomerFrame.getInstance() != null) {
                     SSCustomerFrame.getInstance().updateFrame();
@@ -2758,8 +2766,9 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
                 }
                 iSupplier = optSupplier.get();
                 iSuppliers.add(iSupplier);
-                SSSupplierMath.iInvoicesForSuppliers.put(iSupplier.getNumber(),
-                        new LinkedList<>());
+                if (SSSupplierMath.iInvoicesForSuppliers != null) {
+                    SSSupplierMath.iInvoicesForSuppliers.put(iSupplier.getNumber(), new LinkedList<>());
+                }
                 iSupplier = null;
                 if (SSSupplierFrame.getInstance() != null) {
                     SSSupplierFrame.getInstance().updateFrame();
@@ -3769,11 +3778,7 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
                 if (!iVouchers.contains(iVoucher)) {
                     iVouchers.add(iVoucher);
                 }
-                refreshOnEventThread(() -> {
-                    if (SSVoucherFrame.getInstance() != null) {
-                        SSVoucherFrame.getInstance().updateFrame();
-                    }
-                });
+                refreshVoucherFrame();
                 iVoucher = null;
             } else if (iTriggerName.equals("EDITVOUCHER") && iVouchers != null) {
                 SSVoucher iVoucher = new SSVoucher(Integer.parseInt(iNumber));
@@ -3792,21 +3797,13 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
                 iVouchers.remove(iIndex);
                 iVouchers.add(iIndex, iVoucher);
                 iVoucher = null;
-                refreshOnEventThread(() -> {
-                    if (SSVoucherFrame.getInstance() != null) {
-                        SSVoucherFrame.getInstance().updateFrame();
-                    }
-                });
+                refreshVoucherFrame();
             } else if (iTriggerName.equals("DELETEVOUCHER") && iVouchers != null) {
                 SSVoucher iVoucher = new SSVoucher(Integer.parseInt(iNumber));
 
                 iVouchers.remove(iVoucher);
                 iVoucher = null;
-                refreshOnEventThread(() -> {
-                    if (SSVoucherFrame.getInstance() != null) {
-                        SSVoucherFrame.getInstance().updateFrame();
-                    }
-                });
+                refreshVoucherFrame();
             } else if (iTriggerName.equals("NEWOWNREPORT") && iOwnReports != null) {
                 SSOwnReport iOwnReport = new SSOwnReport();
 
@@ -3858,6 +3855,20 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
             }
         } catch (NumberFormatException e) {
             LOG.error("Unexpected error", e);
+        }
+    }
+
+    private static void refreshVoucherFrame() {
+        Runnable refresh = () -> {
+            SSVoucherFrame frame = SSVoucherFrame.getInstance();
+            if (frame != null) {
+                frame.updateFrame();
+            }
+        };
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+            refresh.run();
+        } else {
+            javax.swing.SwingUtilities.invokeLater(refresh);
         }
     }
 
@@ -7614,81 +7625,12 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
     // /////////////////////////////////////////////////////////////////////////////
 
     public void createLocalTriggers() {
-
         try {
-            PreparedStatement iStatement = iConnection.prepareStatement(
-                    "CREATE TRIGGER NEWPROJECT  AFTER INSERT ON tbl_project FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITPROJECT  AFTER UPDATE ON tbl_project FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEPROJECT  AFTER DELETE ON tbl_project FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWRESULTUNIT  AFTER INSERT ON tbl_resultunit FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITRESULTUNIT  AFTER UPDATE ON tbl_resultunit FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETERESULTUNIT  AFTER DELETE ON tbl_resultunit FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWPRODUCT  AFTER INSERT ON tbl_product FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITPRODUCT  AFTER UPDATE ON tbl_product FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEPRODUCT  AFTER DELETE ON tbl_product FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWCUSTOMER  AFTER INSERT ON tbl_customer FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITCUSTOMER  AFTER UPDATE ON tbl_customer FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETECUSTOMER  AFTER DELETE ON tbl_customer FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWSUPPLIER  AFTER INSERT ON tbl_supplier FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITSUPPLIER  AFTER UPDATE ON tbl_supplier FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETESUPPLIER  AFTER DELETE ON tbl_supplier FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWVOUCHERTEMPLATE  AFTER INSERT ON tbl_vouchertemplate FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEVOUCHERTEMPLATE  AFTER DELETE ON tbl_vouchertemplate FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWAUTODIST  AFTER INSERT ON tbl_autodist FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITAUTODIST  AFTER UPDATE ON tbl_autodist FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEAUTODIST  AFTER DELETE ON tbl_autodist FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWINPAYMENT  AFTER INSERT ON tbl_inpayment FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITINPAYMENT  AFTER UPDATE ON tbl_inpayment FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEINPAYMENT  AFTER DELETE ON tbl_inpayment FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWTENDER  AFTER INSERT ON tbl_tender FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITTENDER  AFTER UPDATE ON tbl_tender FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETETENDER  AFTER DELETE ON tbl_tender FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWORDER  AFTER INSERT ON tbl_order FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITORDER  AFTER UPDATE ON tbl_order FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEORDER  AFTER DELETE ON tbl_order FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWINVOICE  AFTER INSERT ON tbl_invoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITINVOICE  AFTER UPDATE ON tbl_invoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEINVOICE  AFTER DELETE ON tbl_invoice FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWCREDITINVOICE  AFTER INSERT ON tbl_creditinvoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITCREDITINVOICE  AFTER UPDATE ON tbl_creditinvoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETECREDITINVOICE  AFTER DELETE ON tbl_creditinvoice FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWPERIODICINVOICE  AFTER INSERT ON tbl_periodicinvoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITPERIODICINVOICE  AFTER UPDATE ON tbl_periodicinvoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEPERIODICINVOICE  AFTER DELETE ON tbl_periodicinvoice FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWOUTPAYMENT  AFTER INSERT ON tbl_outpayment FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITOUTPAYMENT  AFTER UPDATE ON tbl_outpayment FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEOUTPAYMENT  AFTER DELETE ON tbl_outpayment FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWPURCHASEORDER  AFTER INSERT ON tbl_purchaseorder FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITPURCHASEORDER  AFTER UPDATE ON tbl_purchaseorder FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEPURCHASEORDER  AFTER DELETE ON tbl_purchaseorder FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWSUPPLIERINVOICE  AFTER INSERT ON tbl_supplierinvoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITSUPPLIERINVOICE  AFTER UPDATE ON tbl_supplierinvoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETESUPPLIERINVOICE  AFTER DELETE ON tbl_supplierinvoice FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWSUPPLIERCREDITINVOICE  AFTER INSERT ON tbl_suppliercreditinvoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITSUPPLIERCREDITINVOICE  AFTER UPDATE ON tbl_suppliercreditinvoice FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETESUPPLIERCREDITINVOICE  AFTER DELETE ON tbl_suppliercreditinvoice FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWINVENTORY  AFTER INSERT ON tbl_inventory FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITINVENTORY  AFTER UPDATE ON tbl_inventory FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEINVENTORY  AFTER DELETE ON tbl_inventory FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWINDELIVERY  AFTER INSERT ON tbl_indelivery FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITINDELIVERY  AFTER UPDATE ON tbl_indelivery FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEINDELIVERY  AFTER DELETE ON tbl_indelivery FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWOUTDELIVERY  AFTER INSERT ON tbl_outdelivery FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITOUTDELIVERY  AFTER UPDATE ON tbl_outdelivery FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEOUTDELIVERY  AFTER DELETE ON tbl_outdelivery FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWVOUCHER  AFTER INSERT ON tbl_voucher FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITVOUCHER  AFTER UPDATE ON tbl_voucher FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEVOUCHER  AFTER DELETE ON tbl_voucher FOR EACH ROW QUEUE 10000 CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER NEWOWNREPORT  AFTER INSERT ON tbl_ownreport FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER EDITOWNREPORT  AFTER UPDATE ON tbl_ownreport FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";"
-                            + "CREATE TRIGGER DELETEOWNREPORT  AFTER DELETE ON tbl_ownreport FOR EACH ROW CALL \"se.swedsoft.bookkeeping.SSTriggerHandler\";");
-
-            iStatement.executeUpdate();
+            SSLocalTriggers.create(iConnection);
             iConnection.commit();
-            iStatement.close();
-
-        } catch (SQLException e) {// LOG.info("Triggers fanns redan vi lokal tilläggning");
-            // LOG.error("Unexpected error", e);
+        } catch (SQLException e) {
+            LOG.error("Could not register local database triggers", e);
+            throw new IllegalStateException("Could not register local database triggers", e);
         }
     }
 
@@ -7697,64 +7639,13 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
     }
 
     public void dropTriggers() {
-
         try {
-            PreparedStatement iStatement = iConnection.prepareStatement(
-                    "DROP TRIGGER NEWPROJECT;" + "DROP TRIGGER EDITPROJECT;"
-                    + "DROP TRIGGER DELETEPROJECT;" + "DROP TRIGGER NEWRESULTUNIT;"
-                    + "DROP TRIGGER EDITRESULTUNIT;" + "DROP TRIGGER DELETERESULTUNIT;"
-                    + "DROP TRIGGER NEWPRODUCT;" + "DROP TRIGGER EDITPRODUCT;"
-                    + "DROP TRIGGER DELETEPRODUCT;" + "DROP TRIGGER NEWCUSTOMER;"
-                    + "DROP TRIGGER EDITCUSTOMER;" + "DROP TRIGGER DELETECUSTOMER;"
-                    + "DROP TRIGGER NEWSUPPLIER;" + "DROP TRIGGER EDITSUPPLIER;"
-                    + "DROP TRIGGER DELETESUPPLIER;" + "DROP TRIGGER NEWVOUCHERTEMPLATE;"
-                    + "DROP TRIGGER DELETEVOUCHERTEMPLATE;" + "DROP TRIGGER NEWAUTODIST;"
-                    + "DROP TRIGGER EDITAUTODIST;" + "DROP TRIGGER DELETEAUTODIST;"
-                    + "DROP TRIGGER NEWINPAYMENT;" + "DROP TRIGGER EDITINPAYMENT;"
-                    + "DROP TRIGGER DELETEINPAYMENT;" + "DROP TRIGGER NEWTENDER;"
-                    + "DROP TRIGGER EDITTENDER;" + "DROP TRIGGER DELETETENDER;"
-                    + "DROP TRIGGER NEWORDER;" + "DROP TRIGGER EDITORDER;"
-                    + "DROP TRIGGER DELETEORDER;" + "DROP TRIGGER NEWINVOICE;"
-                    + "DROP TRIGGER EDITINVOICE;" + "DROP TRIGGER DELETEINVOICE;"
-                    + "DROP TRIGGER NEWCREDITINVOICE;" + "DROP TRIGGER EDITCREDITINVOICE;"
-                    + "DROP TRIGGER DELETECREDITINVOICE;"
-                    + "DROP TRIGGER NEWPERIODICINVOICE;"
-                    + "DROP TRIGGER EDITPERIODICINVOICE;"
-                    + "DROP TRIGGER DELETEPERIODICINVOICE;"
-                    + "DROP TRIGGER NEWOUTPAYMENT;" + "DROP TRIGGER EDITOUTPAYMENT;"
-                    + "DROP TRIGGER DELETEOUTPAYMENT;" + "DROP TRIGGER NEWPURCHASEORDER;"
-                    + "DROP TRIGGER EDITPURCHASEORDER;"
-                    + "DROP TRIGGER DELETEPURCHASEORDER;"
-                    + "DROP TRIGGER NEWSUPPLIERINVOICE;"
-                    + "DROP TRIGGER EDITSUPPLIERINVOICE;"
-                    + "DROP TRIGGER DELETESUPPLIERINVOICE;"
-                    + "DROP TRIGGER NEWSUPPLIERCREDITINVOICE;"
-                    + "DROP TRIGGER EDITSUPPLIERCREDITINVOICE;"
-                    + "DROP TRIGGER DELETESUPPLIERCREDITINVOICE;"
-                    + "DROP TRIGGER NEWINVENTORY;" + "DROP TRIGGER EDITINVENTORY;"
-                    + "DROP TRIGGER DELETEINVENTORY;" + "DROP TRIGGER NEWINDELIVERY;"
-                    + "DROP TRIGGER EDITINDELIVERY;" + "DROP TRIGGER DELETEINDELIVERY;"
-                    + "DROP TRIGGER NEWOUTDELIVERY;" + "DROP TRIGGER EDITOUTDELIVERY;"
-                    + "DROP TRIGGER DELETEOUTDELIVERY;" + "DROP TRIGGER NEWVOUCHER;"
-                    + "DROP TRIGGER EDITVOUCHER;" + "DROP TRIGGER DELETEVOUCHER;"
-                    + "DROP TRIGGER NEWOWNREPORT;" + "DROP TRIGGER EDITOWNREPORT;"
-                    + "DROP TRIGGER DELETEOWNREPORT;");
-
-            iStatement.executeUpdate();
+            SSLocalTriggers.drop(iConnection);
             iConnection.commit();
-            iStatement.close();
-
-        } catch (SQLException e) {// LOG.info("Triggers fanns inte vid borttagning");
+        } catch (SQLException e) {
+            LOG.error("Could not remove local database triggers", e);
+            throw new IllegalStateException("Could not remove local database triggers", e);
         }
-    }
-
-    public File getFile(UID pIdentifier) {
-        String iFileName = pIdentifier.toString();
-
-        iFileName = iFileName.replace(":", ".");
-        iFileName = iFileName.replace("-", ".");
-
-        return new File(Path.get(Path.USER_DATA), "db/" + iFileName + ".data");
     }
 
     public void createNewTables() {

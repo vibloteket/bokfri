@@ -1,0 +1,147 @@
+package se.swedsoft.bookkeeping.gui.backup;
+
+import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.service.backup.BackupService;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import se.swedsoft.bookkeeping.data.backup.SSBackupDatabase;
+import se.swedsoft.bookkeeping.data.system.SSDB;
+
+import javax.swing.JDialog;
+import javax.swing.JFileChooser;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import java.awt.GraphicsEnvironment;
+import java.awt.Window;
+import java.io.File;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.util.Comparator;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+
+/** Exercises the actual GUI orchestration, factory, database snapshot and history. */
+@Tag("integration")
+class SSBackupDialogIntegrationTest {
+    private static final String ORIGINAL_SUBDIR = System.getProperty("bokfri.appSubdir");
+    private static java.nio.file.Path historyDirectory;
+    @TempDir java.nio.file.Path temporary;
+    private Connection connection;
+    private Object previousConnection;
+    private Field connectionField;
+    private SSBackupDatabase history;
+
+    @BeforeEach void setup() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "Requires an actual display or Xvfb");
+        if (historyDirectory == null) {
+            System.setProperty("bokfri.appSubdir", "bokfri-backup-test-" + UUID.randomUUID());
+            historyDirectory = Path.get(Path.USER_DATA).toPath();
+            Files.createDirectories(historyDirectory);
+        }
+        history = SSBackupDatabase.getInstance();
+        history.getBackups().clear();
+        connection = DriverManager.getConnection("jdbc:hsqldb:file:" + temporary.resolve("JFSDB"), "sa", "");
+        try (var statement = connection.createStatement()) {
+            statement.execute("CREATE CACHED TABLE SAVED_DATA(ID INTEGER)");
+            statement.execute("INSERT INTO SAVED_DATA VALUES(42)");
+        }
+        connectionField = SSDB.class.getDeclaredField("iConnection");
+        connectionField.setAccessible(true);
+        previousConnection = connectionField.get(SSDB.getInstance());
+        connectionField.set(SSDB.getInstance(), connection);
+    }
+
+    @AfterEach void cleanup() throws Exception {
+        if (connectionField != null) { connectionField.set(SSDB.getInstance(), previousConnection); }
+        if (connection != null && !connection.isClosed()) {
+            try (var statement = connection.createStatement()) { statement.execute("SHUTDOWN"); }
+            connection.close();
+        }
+    }
+
+    @AfterAll static void cleanupHistory() throws Exception {
+        if (historyDirectory != null) {
+            try (var paths = Files.walk(historyDirectory)) {
+                for (var path : paths.sorted(Comparator.reverseOrder()).toList()) { Files.deleteIfExists(path); }
+            }
+        }
+        if (ORIGINAL_SUBDIR == null) { System.clearProperty("bokfri.appSubdir"); }
+        else { System.setProperty("bokfri.appSubdir", ORIGINAL_SUBDIR); }
+    }
+
+    @Test void successfulBackupReturnsTrueAndRecordsVerifiedRestorableArchive() throws Exception {
+        var output = temporary.resolve("gui.zip");
+        AtomicBoolean success = new AtomicBoolean();
+        SwingUtilities.invokeAndWait(() -> success.set(dialog(output.toFile(), JFileChooser.APPROVE_OPTION).show()));
+        assertTrue(success.get());
+        assertEquals(1, history.getBackups().size());
+        assertEquals(output.toString(), history.getBackups().get(0).getFilename());
+        new BackupService(temporary).verify(output);
+        var restored = temporary.resolve("restored");
+        new BackupService(temporary).restore(output, restored, false, true);
+        try (var reopened = DriverManager.getConnection("jdbc:hsqldb:file:" + restored.resolve("db/JFSDB"), "sa", "");
+                var statement = reopened.createStatement()) {
+            try (var result = statement.executeQuery("SELECT ID FROM SAVED_DATA")) {
+                assertTrue(result.next());
+                assertEquals(42, result.getInt(1));
+            }
+            statement.execute("SHUTDOWN");
+        }
+    }
+
+    @Test void failureShowsErrorReturnsFalseAndDoesNotRecordSuccessOrReplaceBackup() throws Exception {
+        var output = temporary.resolve("previous.zip");
+        byte[] previous = "existing backup must survive".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(output, previous);
+        try (var statement = connection.createStatement()) { statement.execute("SHUTDOWN"); }
+        connection.close();
+        AtomicBoolean success = new AtomicBoolean(true);
+        AtomicBoolean errorShown = new AtomicBoolean();
+        SwingUtilities.invokeAndWait(() -> {
+            Timer dismissError = new Timer(50, event -> {
+                for (Window window : Window.getWindows()) {
+                    if (window instanceof JDialog dialog && dialog.isShowing()
+                            && "Säkerhetskopieringen misslyckades".equals(dialog.getTitle())) {
+                        errorShown.set(true);
+                        dialog.dispose();
+                    }
+                }
+            });
+            dismissError.start();
+            try { success.set(dialog(output.toFile(), JFileChooser.APPROVE_OPTION).show()); }
+            finally { dismissError.stop(); }
+        });
+        assertTrue(errorShown.get());
+        assertFalse(success.get());
+        assertTrue(history.getBackups().isEmpty());
+        assertArrayEquals(previous, Files.readAllBytes(output));
+    }
+
+    @Test void cancellationCreatesNeitherArchiveNorHistoryEntry() throws Exception {
+        var output = temporary.resolve("cancelled.zip");
+        AtomicBoolean success = new AtomicBoolean(true);
+        SwingUtilities.invokeAndWait(() -> success.set(dialog(output.toFile(), JFileChooser.CANCEL_OPTION).show()));
+        assertFalse(success.get());
+        assertFalse(Files.exists(output));
+        assertTrue(history.getBackups().isEmpty());
+    }
+
+    private SSBackupDialog dialog(File output, int result) {
+        JFileChooser chooser = new JFileChooser() {
+            @Override public int showSaveDialog(java.awt.Component parent) {
+                setSelectedFile(output);
+                return result;
+            }
+        };
+        return new SSBackupDialog(null, chooser, history);
+    }
+}
