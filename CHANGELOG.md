@@ -13,6 +13,8 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- Expand the maintainer release checklist with hotfix branches, GitHub Release verification,
+  mandatory website deployment and live download-link checks; link it from README and agent instructions.
 - Explicit transactional VAT history evidence recording (#75), with immutable scoped claims,
   savepoint-protected inserts and exact read-back. This records unaccepted evidence only: no
   baseline acceptance, owner/UI/CLI integration, voucher posting or startup-guard change.

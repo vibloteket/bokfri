@@ -58,6 +58,15 @@ CI pipeline in `.github/workflows/ci.yml`:
 - Aim for high coverage on core modules
 - Add tests for new features and bug fixes
 
+## Releases
+
+- Read and follow `RELEASING.md` before preparing, publishing, or completing a release.
+- A release is not complete when the tag or GitHub Release exists: the website update must also be merged,
+  deployed through GitHub Pages, and verified on the public download page, including version and links.
+- An open website PR does not count as a deployed update. Record the release and Pages run URLs and verify both.
+- Keep internal test procedures and Preview-build details in verification notes, not public release notes.
+- For a hotfix, use the explicitly approved release branch; do not silently include unrelated `main` changes.
+
 ## Pull Request Checks
 - Verify `mvn clean install` passes locally
 - Ensure new code follows style guidelines and includes Javadoc
