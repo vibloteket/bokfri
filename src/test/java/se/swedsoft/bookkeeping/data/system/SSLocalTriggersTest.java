@@ -64,6 +64,12 @@ class SSLocalTriggersTest {
     }
 
     @Test
+    void allCallbacksStayOnTheWritingThread() {
+        assertThat(SSLocalTriggers.definitions()).hasSize(65)
+                .allSatisfy(sql -> assertThat(sql).contains("FOR EACH ROW QUEUE 0 CALL"));
+    }
+
+    @Test
     void voucherCallbacksAreSynchronous() {
         assertThat(SSLocalTriggers.definitions().stream().filter(sql -> sql.contains(" ON tbl_voucher ")))
                 .hasSize(3).allMatch(sql -> sql.contains("FOR EACH ROW QUEUE 0 CALL"));

@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -176,6 +177,37 @@ class BokfriCliCompanyCreateTest {
             assertThat(runtime.getCompanies()).hasSize(1);
             assertThat(runtime.getCompanies().get(0).getPhone()).isEqualTo("valid");
             assertThat(runtime.getCompanies().get(0).getCurrency().getName()).isEqualTo("ROLLBACK");
+        }
+    }
+
+    @Test
+    void companyRollbackCompletesWithoutTriggerDeadlock() throws Exception {
+        Path log = temporaryDirectory.resolve("rollback-probe.log");
+        Process process = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Djava.awt.headless=true", "-cp", System.getProperty("java.class.path"),
+                CompanyRollbackProbe.class.getName(), temporaryDirectory.toString())
+                .redirectErrorStream(true)
+                .redirectOutput(log.toFile())
+                .start();
+        try {
+            boolean completed = process.waitFor(60, TimeUnit.SECONDS);
+            assertThat(completed).as("Company rollback must finish without a trigger deadlock; output: %s",
+                    Files.readString(log)).isTrue();
+            assertThat(process.exitValue()).as(Files.readString(log)).isZero();
+        } finally {
+            process.destroyForcibly();
+            assertThat(process.waitFor(10, TimeUnit.SECONDS)).as("Rollback probe process terminated").isTrue();
+        }
+    }
+
+    /** Isolates the lock-regression scenario so a deadlock cannot hang the test JVM. */
+    public static final class CompanyRollbackProbe {
+        /** Runs the rollback and retry assertions against an isolated database. */
+        public static void main(String[] arguments) throws Exception {
+            BokfriCliCompanyCreateTest scenario = new BokfriCliCompanyCreateTest();
+            scenario.temporaryDirectory = Path.of(arguments[0]);
+            scenario.failedWriteRollsBackNewLookupsAndCompanyAndAllowsRetry();
         }
     }
 

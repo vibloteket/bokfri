@@ -12,6 +12,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ## [Unreleased]
 
+### Fixed
+- Keep local database trigger callbacks on the writing thread to avoid a connection/session deadlock during company rollback and deletion after merging the 1.2.1 hotfixes.
+
 ### Added
 - Explicit transactional VAT history evidence recording (#75), with immutable scoped claims,
   savepoint-protected inserts and exact read-back. This records unaccepted evidence only: no

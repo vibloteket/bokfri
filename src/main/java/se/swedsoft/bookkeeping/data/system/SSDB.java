@@ -2718,8 +2718,9 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
                 }
                 iCustomer = optCustomer.get();
                 iCustomers.add(iCustomer);
-                SSCustomerMath.iInvoicesForCustomers.put(iCustomer.getNumber(),
-                        new LinkedList<>());
+                if (SSCustomerMath.iInvoicesForCustomers != null) {
+                    SSCustomerMath.iInvoicesForCustomers.put(iCustomer.getNumber(), new LinkedList<>());
+                }
                 iCustomer = null;
                 if (SSCustomerFrame.getInstance() != null) {
                     SSCustomerFrame.getInstance().updateFrame();
@@ -2765,8 +2766,9 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
                 }
                 iSupplier = optSupplier.get();
                 iSuppliers.add(iSupplier);
-                SSSupplierMath.iInvoicesForSuppliers.put(iSupplier.getNumber(),
-                        new LinkedList<>());
+                if (SSSupplierMath.iInvoicesForSuppliers != null) {
+                    SSSupplierMath.iInvoicesForSuppliers.put(iSupplier.getNumber(), new LinkedList<>());
+                }
                 iSupplier = null;
                 if (SSSupplierFrame.getInstance() != null) {
                     SSSupplierFrame.getInstance().updateFrame();
