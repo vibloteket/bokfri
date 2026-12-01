@@ -7,6 +7,9 @@ import se.swedsoft.bookkeeping.data.backup.util.SSBackupFactory;
 
 import javax.swing.*;
 import java.io.File;
+import java.io.IOException;
+import se.swedsoft.bookkeeping.gui.util.dialogs.SSUnexpectedErrorDialog;
+import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 
 /**
@@ -46,7 +49,15 @@ public class SSBackupDialog {
 
         if (result == JFileChooser.APPROVE_OPTION) {
             String filename = fileChooser.getSelectedFile().getAbsolutePath();
-            SSBackup backup = SSBackupFactory.createBackup(filename);
+            SSBackup backup;
+            try {
+                backup = SSBackupFactory.createBackup(filename);
+            } catch (IOException exception) {
+                SSUnexpectedErrorDialog.showDialog(parent,
+                        SSBundle.getBundle().getString("backup.error.title"),
+                        SSBundle.getBundle().getString("backup.error.message"), exception);
+                return false;
+            }
 
             backupDatabase.add(backup);
             backupDatabase.notifyUpdated();
