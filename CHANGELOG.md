@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Fixed
+- Commit active invoice-row edits before saving so descriptions are retained without pressing Enter; keep the dialog open if the editor cannot commit (#274).
 - Keep local database trigger callbacks on the writing thread to avoid a connection/session deadlock during company rollback and deletion after merging the 1.2.1 hotfixes.
 
 ### Added
