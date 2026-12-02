@@ -59,13 +59,26 @@ public final class NativeGuiTestSupport {
             }
 
             @Override
+            public void mouseMoved(java.awt.event.MouseEvent event) {
+                hovered.set(button.contains(event.getPoint()));
+            }
+
+            @Override
             public void mouseExited(java.awt.event.MouseEvent event) {
                 hovered.set(false);
             }
         };
-        edt(() -> { button.addMouseListener(entered); return null; });
+        edt(() -> {
+            button.addMouseListener(entered);
+            button.addMouseMotionListener(entered);
+            return null;
+        });
         try {
-            Point away = edt(() -> new Point(target.getX() + 4, target.getY() + 4));
+            Point away = edt(() -> {
+                Point p = SwingUtilities.getRootPane(button).getContentPane().getLocationOnScreen();
+                p.translate(8, 8); // Swing content, not a native title bar with platform-specific enter tracking.
+                return p;
+            });
             robot.mouseMove(away.x, away.y);
             robot.waitForIdle();
             await(() -> !hovered.get() && button.getMousePosition() == null,
@@ -73,10 +86,14 @@ public final class NativeGuiTestSupport {
             robot.mouseMove(point.x, point.y);
             robot.waitForIdle();
             await(() -> hovered.get() && target.isFocused(),
-                    "Swing receives native mouse enter on " + edt(button::getText) + " at " + point
+                    "Swing receives native mouse enter/move on " + edt(button::getText) + " at " + point
                             + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
         } finally {
-            edt(() -> { button.removeMouseListener(entered); return null; });
+            edt(() -> {
+                button.removeMouseListener(entered);
+                button.removeMouseMotionListener(entered);
+                return null;
+            });
         }
         // A look-and-feel's transient model state is not the native-event contract.
         // Observe the actual single left press delivered to this exact Swing component;
@@ -188,14 +205,23 @@ public final class NativeGuiTestSupport {
                 }
                 throw "Foreground process is $owner, expected Java GUI $wanted"
                 """.formatted(ProcessHandle.current().pid());
-        Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
-                "-WindowStyle", "Hidden", "-Command", script).redirectErrorStream(true).start();
-        if (!process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) {
-            process.destroyForcibly();
-            throw new AssertionError("Native Windows activation timed out");
+        Path log = Files.createTempFile("native-windows-activation-", ".log");
+        try {
+            // Do not wait on a child while leaving its diagnostic pipe undrained.
+            Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
+                    "-WindowStyle", "Hidden", "-Command", script).redirectErrorStream(true)
+                    .redirectOutput(log.toFile()).start();
+            boolean finished = process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            String output = Files.readString(log, java.nio.charset.StandardCharsets.UTF_8);
+            if (!finished) throw new AssertionError("Native Windows activation timed out: " + output);
+            if (process.exitValue() != 0) throw new AssertionError("Native Windows activation failed: " + output);
+        } finally {
+            Files.deleteIfExists(log);
         }
-        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        if (process.exitValue() != 0) throw new AssertionError("Native Windows activation failed: " + output);
     }
 
     private static void dumpButtons(java.awt.Container parent, StringBuilder result) {
