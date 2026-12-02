@@ -139,3 +139,20 @@ and passes on this implementation. The focused set (35 tests) passes at font
 scales 1 / 1.5 / 2, including native Save/Cancel and keyboard navigation. Full
 build/package and native multi-platform CI results must still be checked before
 calling the issue complete; Linux Xvfb does not prove native Windows DPI behavior.
+
+### Final verification (2026-12-02)
+
+- Full clean Linux Xvfb Java 21 build: 1,958 tests (1,545 unit + 413 integration),
+  no failures, errors or skips; fat JAR assembled and installed.
+- Fat-JAR CLI black-box test and packaged GUI smoke test passed.
+- Checkstyle target passed with 9,721 existing non-failing violations; not lint-clean.
+- Native settings run 46981469828 passed Windows, Linux and macOS at scales
+  1 / 1.5 / 2, with 18 GUI tests per scale and unchanged single-click/SQL assertions.
+  The initial macOS attempt acquired no runner (reported hosted-runner capacity);
+  the failed-job rerun passed. No source changes were made to bypass this.
+- Earlier full-build failure exposed an oversized intermediate pack; Windows also
+  exposed centering below its work area. The final code bounds the viewport before
+  packing and clamps owner-relative positioning. The final full build and native
+  results above include both fixes; prior failed runs are not counted as passes.
+- Final production code: 3d0b50e045994f0e5e8cb6b739b52fab7560de04. Subsequent
+  verification-documentation changes do not modify application code or tests.
