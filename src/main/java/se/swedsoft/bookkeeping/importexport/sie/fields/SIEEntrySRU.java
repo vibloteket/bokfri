@@ -79,7 +79,7 @@ public class SIEEntrySRU implements SIEEntry {
 
         for (SSAccount iAccount : iAccountPlan.getAccounts()) {
 
-            if (iAccount.getSRUCode() != null) {
+            if (iAccount.getSRUCode() != null && !iAccount.getSRUCode().isBlank()) {
 
                 iWriter.append(SIELabel.SIE_SRU);
                 iWriter.append(iAccount.getNumber());

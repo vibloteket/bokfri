@@ -42,4 +42,22 @@ run the Java import/integration tests before committing.
 The free BAS account workbook supplies account numbers/names. Separate official
 BAS SRU workbooks supply declaration mappings. VAT codes are conservatively
 inherited from old Bokfri plans only when all old plans agree for that account;
-this is intentionally not treated as authoritative.
+this is intentionally not treated as authoritative. Reviewed explicit overrides
+include the 16 cross-border purchase/sales accounts corrected for #268, in all
+five full plans (without extending the reduced K1 chart).
+
+Ambiguous SRU candidates remain blank: one static code cannot represent a
+business-dependent choice or a mapping conditional on the balance sign. Do not
+fill every blank merely to satisfy a completeness count. See
+[the mapping review and existing-data instructions](../../docs/bas-2026-mappings.md).
+`--install` changes packaged XLSX resources only, not saved database plans/years.
+
+## Offline regression tests
+
+```sh
+uv run --with openpyxl==3.1.5 python -m unittest discover -s tools/account-plans -v
+```
+
+These cover explicit VAT mappings, the reduced K1 chart, preservation of SRU
+ambiguity, and streamed workbook inheritance/round-trip verification. Java tests
+also import the actual packaged defaults and check VAT reports for 4535/4531.
