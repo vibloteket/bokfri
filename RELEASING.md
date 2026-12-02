@@ -148,5 +148,8 @@ GitHub Release uppdaterar inte automatiskt den statiska webbplatsen.
   eventuella återstående begränsningar i verifieringsanteckningen.
 - [ ] Ta ställning till separat forward-port av hotfixar och nästa utvecklingsversion.
   Ändra inte automatiskt en divergerad `main` till hotfixgrenens nästa version.
+- [ ] Be vb skriva en post i forumet om den nya releasen, med release-länk och
+  relevanta uppgraderingsråd. Det är vb som skriver och publicerar där; varken du
+  eller någon annan AI får göra det själva.
 
 **Releasen får markeras som avslutad först när även punkt 4 är klar på den publika sajten.**

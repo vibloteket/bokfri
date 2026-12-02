@@ -15,6 +15,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ### Added
 - Expand the maintainer release checklist with hotfix branches, GitHub Release verification,
   mandatory website deployment and live download-link checks; link it from README and agent instructions.
+  End the checklist by asking vb to announce the release in the forum; AI agents must not publish it themselves.
 - Explicit transactional VAT history evidence recording (#75), with immutable scoped claims,
   savepoint-protected inserts and exact read-back. This records unaccepted evidence only: no
   baseline acceptance, owner/UI/CLI integration, voucher posting or startup-guard change.
