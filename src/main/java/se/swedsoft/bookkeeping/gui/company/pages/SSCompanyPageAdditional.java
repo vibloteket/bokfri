@@ -5,7 +5,6 @@ import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.data.util.SSMailServer;
 import se.swedsoft.bookkeeping.gui.company.panel.SSMailServerDialog;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
-import se.swedsoft.bookkeeping.gui.util.components.SSIntegerTextField;
 
 import javax.swing.*;
 import java.awt.event.ActionEvent;
@@ -40,7 +39,6 @@ public class SSCompanyPageAdditional extends SSCompanyPage {
     private JTextField iIBAN;
     private JTextField iSMTPAddress;
     private JCheckBox iRoundingOff;
-    private SSIntegerTextField iVatPeriod;
     private JButton iEditMailServerButton;
     private JTextField severField;
 
@@ -97,7 +95,6 @@ public class SSCompanyPageAdditional extends SSCompanyPage {
         iIBAN.setText(iCompany.getIBAN());
         // iSMTPAddress.setText(iCompany.getSMTP());
         iRoundingOff.setSelected(iCompany.isRoundingOff());
-        iVatPeriod.setValue(iCompany.getVatPeriod());
 
         setMailServer(iCompany.getMailServer());
     }
@@ -131,7 +128,6 @@ public class SSCompanyPageAdditional extends SSCompanyPage {
         iCompany.setIBAN(iIBAN.getText());
         // iCompany.setSMTP(iSMTPAddress.getText());
         iCompany.setRoundingOff(iRoundingOff.isSelected());
-        iCompany.setVatPeriod(iVatPeriod.getValue());
 
         iCompany.setMailServer(iMailServer);
 
@@ -287,7 +283,6 @@ public class SSCompanyPageAdditional extends SSCompanyPage {
         sb.append(", iSMTPAddress=").append(iSMTPAddress);
         sb.append(", iSwiftCode=").append(iSwiftCode);
         sb.append(", iTelefax=").append(iTelefax);
-        sb.append(", iVatPeriod=").append(iVatPeriod);
         sb.append(", iWebAddress=").append(iWebAddress);
         sb.append(", severField=").append(severField);
         sb.append('}');

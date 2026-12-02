@@ -20,6 +20,14 @@ public class SSCompanyPageTax extends SSCompanyPage {
     private SSNewCompany iCompany;
 
     private JPanel iPanel;
+    private JComboBox<PeriodChoice> iVatPeriod;
+
+    private record PeriodChoice(Integer months, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
 
     private SSBigDecimalTextField iTaxRate1;
     private SSBigDecimalTextField iTaxRate2;
@@ -59,6 +67,17 @@ public class SSCompanyPageTax extends SSCompanyPage {
     @Override
     public void setCompany(SSNewCompany iCompany) {
         this.iCompany = iCompany;
+        iVatPeriod.removeAllItems();
+        Integer value = iCompany.getVatPeriod();
+        if (value == null || (value != 1 && value != 3 && value != 12)) {
+            String key = value == null ? "vatperiod.unspecified" : "vatperiod.legacy";
+            iVatPeriod.addItem(new PeriodChoice(value, String.format(SSBundle.getBundle().getString(key), value)));
+        }
+        for (int months : new int[]{1, 3, 12}) {
+            var choice = new PeriodChoice(months, SSBundle.getBundle().getString("vatperiod.months." + months));
+            iVatPeriod.addItem(choice);
+            if (Integer.valueOf(months).equals(value)) iVatPeriod.setSelectedItem(choice);
+        }
 
         iTaxRate1.setValue(iCompany.getTaxRate1());
         iTaxRate2.setValue(iCompany.getTaxRate2());
@@ -72,6 +91,7 @@ public class SSCompanyPageTax extends SSCompanyPage {
      */
     @Override
     public SSNewCompany getCompany() {
+        iCompany.setVatPeriod(((PeriodChoice) iVatPeriod.getSelectedItem()).months());
         iCompany.setTaxrate1(iTaxRate1.getValue());
         iCompany.setTaxrate2(iTaxRate2.getValue());
         iCompany.setTaxrate3(iTaxRate3.getValue());
