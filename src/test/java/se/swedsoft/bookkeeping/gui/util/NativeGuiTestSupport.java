@@ -47,10 +47,35 @@ public final class NativeGuiTestSupport {
             p.translate(button.getWidth() / 2, button.getHeight() / 2);
             return p;
         });
-        robot.mouseMove(point.x, point.y);
-        await(() -> target.isFocused() && button.getMousePosition() != null,
-                "Native pointer reaches button " + edt(button::getText) + " at " + point
-                        + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
+        // MouseInfo coordinates can update before Swing receives the native enter/move event.
+        // Force a real enter, and acknowledge its delivery before pressing (never retry a click).
+        var hovered = new java.util.concurrent.atomic.AtomicBoolean();
+        var entered = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseEntered(java.awt.event.MouseEvent event) {
+                hovered.set(button.contains(event.getPoint()));
+            }
+
+            @Override
+            public void mouseExited(java.awt.event.MouseEvent event) {
+                hovered.set(false);
+            }
+        };
+        edt(() -> { button.addMouseListener(entered); return null; });
+        try {
+            Point away = edt(() -> new Point(target.getX() + 4, target.getY() + 4));
+            robot.mouseMove(away.x, away.y);
+            robot.waitForIdle();
+            await(() -> !hovered.get() && button.getMousePosition() == null,
+                    "Pointer leaves target before native enter");
+            robot.mouseMove(point.x, point.y);
+            robot.waitForIdle();
+            await(() -> hovered.get() && target.isFocused() && button.getMousePosition() != null,
+                    "Swing receives native mouse enter on " + edt(button::getText) + " at " + point
+                            + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
+        } finally {
+            edt(() -> { button.removeMouseListener(entered); return null; });
+        }
         robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
         try {
             robot.waitForIdle();
@@ -79,8 +104,11 @@ public final class NativeGuiTestSupport {
                         .append(new java.awt.Rectangle(owner.getLocationOnScreen(), owner.getSize()));
             }
             for (Window w : Window.getWindows()) if (w.isShowing()) {
+                var pointer = java.awt.MouseInfo.getPointerInfo().getLocation();
                 result.append("\n").append(w.getClass().getName()).append(" focused=")
-                        .append(w.isFocused()).append(" bounds=").append(w.getBounds());
+                        .append(w.isFocused()).append(" bounds=").append(w.getBounds())
+                        .append(" hit=").append(SwingUtilities.getDeepestComponentAt(w,
+                                pointer.x - w.getX(), pointer.y - w.getY()));
             }
             return result.toString();
         });

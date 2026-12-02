@@ -155,11 +155,15 @@ class CompanyRoundingGuiTest {
             // only when necessary so native Save/Cancel and persisted semantics can be tested.
             var button = buttons(opened).getOkButton();
             var buttonBounds = new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize());
-            if (!opened.getBounds().contains(buttonBounds)) {
+            var cancel = buttons(opened).getCancelButton();
+            var cancelBounds = new java.awt.Rectangle(cancel.getLocationOnScreen(), cancel.getSize());
+            if (!opened.getBounds().contains(buttonBounds) || !opened.getBounds().contains(cancelBounds)
+                    || !cancel.getVisibleRect().contains(0, 0, cancel.getWidth(), cancel.getHeight())) {
                 var preferred = opened.getPreferredSize();
                 System.out.println("Legacy dialog clipping (#279); resize test viewport to " + preferred);
-                opened.setSize(Math.max(opened.getWidth(), preferred.width),
-                        Math.max(opened.getHeight(), preferred.height));
+                opened.pack();
+                opened.setSize(Math.max(700, preferred.width),
+                        Math.max(550, preferred.height));
                 opened.validate();
                 buttonBounds = new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize());
                 assertTrue(opened.getBounds().contains(buttonBounds), "Save button must be visible after resize");
