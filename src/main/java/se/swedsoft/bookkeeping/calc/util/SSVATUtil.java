@@ -33,7 +33,7 @@ public class SSVATUtil {
     public static BigDecimal getVatToPayOrRetrieve(Map<SSAccount, BigDecimal> creditMinusDebetSum) {
 	// Lagt till momskoder för importmoms: UI1 UI2 UI3
         return SSAccountMath.getSumByVATCodeForAccounts(creditMinusDebetSum, "U1", "UVL",
-                "U2", "U3", "UEU", "UTFU", "I", "IVL", "UI1", "UI2", "UI3");
+                "U2", "U3", "UEU", "UTFU", "U1MI", "U2MI", "U3MI", "I", "IVL", "UI1", "UI2", "UI3");
     }
 
     /**
@@ -119,7 +119,7 @@ public class SSVATUtil {
                 iDateFrom.format(iFormat), iDateTo.format(iFormat));
 	// Lagt till momskoder för importmoms: UI1 UI2 UI3
         List<SSAccount> iAccounts = SSAccountMath.getAccountsByVATCode(
-                accounts, "U1", "U2", "U3", "UVL", "UEU", "UTFU",
+                accounts, "U1", "U2", "U3", "UVL", "UEU", "UTFU", "U1MI", "U2MI", "U3MI",
                 "I", "IVL", "UI1", "UI2", "UI3");
         List<SSVoucher> iVouchers = SSVoucherMath.getVouchers(
                 vouchers, iDateFrom, iDateTo);
