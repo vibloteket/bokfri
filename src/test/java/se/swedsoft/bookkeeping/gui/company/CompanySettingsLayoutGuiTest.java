@@ -41,6 +41,11 @@ class CompanySettingsLayoutGuiTest {
                     }
                 }
             }
+            // A maximized/offscreen owner must not drag a correctly sized dialog below the work area.
+            var owner = SSMainFrame.getInstance();
+            var screen = owner.getGraphicsConfiguration().getBounds();
+            owner.setBounds(screen.x, screen.y, screen.width + 300, screen.height + 300);
+            owner.setVisible(true);
         });
         SwingUtilities.invokeLater(() -> {
             try {
@@ -65,7 +70,14 @@ class CompanySettingsLayoutGuiTest {
                     Field field = SSCompanySettingsDialog.class.getDeclaredField("iButtonPanel");
                     field.setAccessible(true);
                     var buttons = (SSButtonPanel) field.get(dialog);
-                    return List.of(buttons.getOkButton(), buttons.getCancelButton()).stream().allMatch(button -> {
+                    var screen = new Rectangle(dialog.getGraphicsConfiguration().getBounds());
+                    var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(dialog.getGraphicsConfiguration());
+                    screen.x += insets.left;
+                    screen.y += insets.top;
+                    screen.width -= insets.left + insets.right;
+                    screen.height -= insets.top + insets.bottom;
+                    return screen.contains(dialog.getBounds())
+                            && List.of(buttons.getOkButton(), buttons.getCancelButton()).stream().allMatch(button -> {
                         Rectangle bounds = new Rectangle(button.getLocationOnScreen(), button.getSize());
                         return dialog.getBounds().contains(bounds)
                                 && button.getVisibleRect().contains(0, 0, button.getWidth(), button.getHeight());

@@ -116,19 +116,45 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
             page.width = Math.max(page.width, preferred.width);
             page.height = Math.max(page.height, preferred.height);
         }
-        iPageScroll.setPreferredSize(new Dimension(page.width + 24, page.height + 8));
+        Rectangle available = usableScreen();
+        int navigationWidth = iNavigationScroll.getPreferredSize().width;
+        // Bound the viewport BEFORE packing. Packing an entire long page then shrinking
+        // queued an oversized native resize that could arrive after setSize on Windows/X11.
+        iPageScroll.setPreferredSize(new Dimension(
+                Math.min(page.width + 24, Math.max(1, available.width - navigationWidth - 48)),
+                Math.min(page.height + 8, Math.max(1, available.height - iButtonPanel.getPreferredSize().height - 80))));
         pack();
-        GraphicsConfiguration configuration = getGraphicsConfiguration();
-        Rectangle available = new Rectangle(configuration.getBounds());
-        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
-        available.width -= insets.left + insets.right + 24;
-        available.height -= insets.top + insets.bottom + 24;
         Dimension desired = getSize();
         desired.width = Math.min(desired.width, available.width);
         desired.height = Math.min(desired.height, available.height);
-        setMinimumSize(new Dimension(Math.min(desired.width, iNavigationScroll.getPreferredSize().width + 180),
+        setMinimumSize(new Dimension(Math.min(desired.width, navigationWidth + 180),
                 Math.min(desired.height, iButtonPanel.getPreferredSize().height + 120)));
         setSize(desired);
+        keepInsideUsableScreen();
+    }
+
+    /** Centers relative to the owner without allowing an oversized owner to push actions offscreen. */
+    @Override
+    public void setLocationRelativeTo(Component owner) {
+        super.setLocationRelativeTo(owner);
+        keepInsideUsableScreen();
+    }
+
+    private Rectangle usableScreen() {
+        GraphicsConfiguration configuration = getGraphicsConfiguration();
+        Rectangle available = new Rectangle(configuration.getBounds());
+        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+        available.x += insets.left + 12;
+        available.y += insets.top + 12;
+        available.width -= insets.left + insets.right + 24;
+        available.height -= insets.top + insets.bottom + 24;
+        return available;
+    }
+
+    private void keepInsideUsableScreen() {
+        Rectangle available = usableScreen();
+        setLocation(Math.max(available.x, Math.min(getX(), available.x + available.width - getWidth())),
+                Math.max(available.y, Math.min(getY(), available.y + available.height - getHeight())));
     }
 
     /**
