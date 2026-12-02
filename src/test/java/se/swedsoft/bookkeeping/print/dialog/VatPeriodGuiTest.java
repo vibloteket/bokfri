@@ -1,6 +1,8 @@
 package se.swedsoft.bookkeeping.print.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.click;
+import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.await;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -8,10 +10,8 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
-import java.awt.Point;
 import java.awt.Robot;
 import java.awt.Window;
-import java.awt.event.InputEvent;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -34,6 +34,7 @@ import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.data.system.SSDBTestFixture;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
+import se.swedsoft.bookkeeping.gui.company.SSCompanyDialog;
 import se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPageTax;
 import se.swedsoft.bookkeeping.gui.company.panel.SSCompanySettingsDialog;
 import se.swedsoft.bookkeeping.gui.util.SSButtonPanel;
@@ -64,7 +65,14 @@ class VatPeriodGuiTest {
 
     @AfterEach
     void cleanup() throws Exception {
-        edt(() -> { for (Window w : Window.getWindows()) w.dispose(); return null; });
+        edt(() -> {
+            for (Window w : Window.getWindows()) {
+                // Failure cleanup only: do not leave the modal entrypoint prompting Save-on-close.
+                if (w instanceof SSCompanySettingsDialog d && d.isShowing()) buttons(d).getCancelButton().doClick();
+                w.dispose();
+            }
+            return null;
+        });
         SSDBTestFixture.drainUncaughtExceptions();
     }
 
@@ -159,43 +167,63 @@ class VatPeriodGuiTest {
         Robot robot = new Robot();
         robot.setAutoDelay(50);
         for (boolean save : List.of(false, true)) {
-            var company = SSDB.getInstance().getCurrentCompany();
+            var db = SSDB.getInstance();
+            var company = db.getCurrentCompany();
             company.setVatPeriod(3);
-            var dialog = edt(() -> {
-                var frame = SSMainFrame.getInstance();
-                frame.setVisible(true);
-                var d = new SSCompanySettingsDialog(frame, "VAT period test");
-                d.setCompany(company);
-                ((JList<?>) field(d, "iNavigator")).setSelectedIndex(5);
-                var pages = (List<?>) field(d, "iPages");
+            db.updateCompany(company);
+            var opened = new java.util.concurrent.atomic.AtomicReference<SSCompanySettingsDialog>();
+            var error = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            var done = new java.util.concurrent.atomic.AtomicBoolean();
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    var frame = SSMainFrame.getInstance();
+                    frame.setVisible(true);
+                    SSCompanyDialog.editCurrentDialog(frame, db.getCurrentCompany(), null);
+                } catch (Throwable failure) {
+                    error.set(failure);
+                } finally {
+                    done.set(true);
+                }
+            });
+            await(() -> {
+                for (Window w : Window.getWindows()) {
+                    if (w instanceof SSCompanySettingsDialog d && d.isShowing()) opened.set(d);
+                }
+                return opened.get() != null || error.get() != null;
+            }, "Actual modal company settings opens");
+            if (error.get() != null) throw new AssertionError("Opening company settings", error.get());
+            var dialog = opened.get();
+            edt(() -> {
+                ((JList<?>) field(dialog, "iNavigator")).setSelectedIndex(5);
+                var pages = (List<?>) field(dialog, "iPages");
                 var choice = (JComboBox<?>) field(pages.get(5), "iVatPeriod");
                 choice.setSelectedIndex(2);
-                d.setModal(false);
-                d.setSize(700, 550);
-                d.setLocationRelativeTo(frame);
-                d.setVisible(true);
                 assertTrue(choice.isShowing());
                 assertTrue(choice.getWidth() >= choice.getPreferredSize().width);
-                return d;
+                // The unrelated fixed-size layout defect remains #279. As in the rounding test,
+                // allow explicit user resizing if native controls are clipped on this platform.
+                var cancel = buttons(dialog).getCancelButton();
+                var bounds = new java.awt.Rectangle(cancel.getLocationOnScreen(), cancel.getSize());
+                if (!dialog.getBounds().contains(bounds)
+                        || !cancel.getVisibleRect().contains(0, 0, cancel.getWidth(), cancel.getHeight())) {
+                    var preferred = dialog.getPreferredSize();
+                    System.out.println("Legacy dialog clipping (#279); resize test viewport to " + preferred);
+                    dialog.pack();
+                    dialog.setSize(Math.max(700, preferred.width), Math.max(550, preferred.height));
+                    dialog.validate();
+                }
+                return null;
             });
-            var button = edt(() -> save ? buttons(dialog).getOkButton() : buttons(dialog).getCancelButton());
-            Point point = edt(() -> {
-                var p = button.getLocationOnScreen();
-                p.translate(button.getWidth() / 2, button.getHeight() / 2);
-                return p;
-            });
-            robot.mouseMove(point.x, point.y);
-            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-            robot.waitForIdle();
+            click(robot, edt(() -> save ? buttons(dialog).getOkButton() : buttons(dialog).getCancelButton()));
+            await(done::get, "Actual settings handler completes after the single native click");
+            if (error.get() != null) throw new AssertionError("Saving company settings", error.get());
             edt(() -> {
                 assertFalse(dialog.isVisible());
                 assertEquals(save ? JOptionPane.OK_OPTION : JOptionPane.CANCEL_OPTION, dialog.getModalResult());
-                if (save) assertEquals(12, dialog.getCompany().getVatPeriod());
-                else assertEquals(3, company.getVatPeriod());
-                dialog.dispose();
                 return null;
             });
+            assertEquals(save ? 12 : 3, db.getCurrentCompany().getVatPeriod());
+            edt(() -> { dialog.dispose(); return null; });
         }
     }
 
@@ -218,16 +246,8 @@ class VatPeriodGuiTest {
             assertTrue(d.getWidth() <= frame.getGraphicsConfiguration().getBounds().width);
             return d;
         });
-        Point point = edt(() -> {
-            var button = buttons(dialog).getOkButton();
-            var p = button.getLocationOnScreen();
-            p.translate(button.getWidth() / 2, button.getHeight() / 2);
-            return p;
-        });
-        robot.mouseMove(point.x, point.y);
-        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-        robot.waitForIdle();
+        click(robot, edt(() -> buttons(dialog).getOkButton()));
+        await(() -> !dialog.isVisible(), "VAT report dialog closes after the single native click");
         edt(() -> {
             assertFalse(dialog.isVisible());
             assertEquals(JOptionPane.OK_OPTION, dialog.getModalResult());

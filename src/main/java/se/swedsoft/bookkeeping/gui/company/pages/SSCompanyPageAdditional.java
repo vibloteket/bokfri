@@ -38,6 +38,7 @@ public class SSCompanyPageAdditional extends SSCompanyPage {
     private JTextField iSwiftCode;
     private JTextField iIBAN;
     private JTextField iSMTPAddress;
+    // The checkbox is positive; the persisted legacy flag means rounding is disabled.
     private JCheckBox iRoundingOff;
     private JButton iEditMailServerButton;
     private JTextField severField;
@@ -94,7 +95,7 @@ public class SSCompanyPageAdditional extends SSCompanyPage {
         iSwiftCode.setText(iCompany.getBIC());
         iIBAN.setText(iCompany.getIBAN());
         // iSMTPAddress.setText(iCompany.getSMTP());
-        iRoundingOff.setSelected(iCompany.isRoundingOff());
+        iRoundingOff.setSelected(!iCompany.isRoundingOff());
 
         setMailServer(iCompany.getMailServer());
     }
@@ -127,7 +128,7 @@ public class SSCompanyPageAdditional extends SSCompanyPage {
         iCompany.setBIC(iSwiftCode.getText());
         iCompany.setIBAN(iIBAN.getText());
         // iCompany.setSMTP(iSMTPAddress.getText());
-        iCompany.setRoundingOff(iRoundingOff.isSelected());
+        iCompany.setRoundingOff(!iRoundingOff.isSelected());
 
         iCompany.setMailServer(iMailServer);
 

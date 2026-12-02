@@ -1,4 +1,4 @@
-name: VAT period GUI
+name: Company settings GUI
 
 on:
   pull_request:
@@ -11,6 +11,9 @@ on:
       - 'src/main/java/org/fribok/bookkeeping/service/vat/VatReportingPeriod.java'
       - 'src/main/resources/book.properties'
       - 'src/test/java/se/swedsoft/bookkeeping/print/dialog/VatPeriodGuiTest.java'
+      - 'src/test/java/se/swedsoft/bookkeeping/gui/company/CompanyRoundingGuiTest.java'
+      - 'src/test/java/se/swedsoft/bookkeeping/gui/util/NativeGuiTestSupport*.java'
+      - 'src/test/java/se/swedsoft/bookkeeping/calc/math/SSSaleRoundingTest.java'
       - 'src/test/java/org/fribok/bookkeeping/service/vat/VatReportingPeriodTest.java'
   workflow_dispatch:
 
@@ -36,6 +39,18 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Keep the native desktop available for Robot (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Hosted runner log/browser windows can cover Java while Swing reports focus.
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+      - name: Keep the Dock away from test controls (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          defaults write com.apple.dock autohide -bool true
+          killall Dock || true
       - name: Native GUI with font scaling
         shell: bash
         run: |
@@ -44,9 +59,9 @@ jobs:
           for scale in 1 1.5 2; do
             log="target/vat-period-artifacts/font-$scale.log"
             if [ "$RUNNER_OS" = Linux ]; then
-              xvfb-run -a mvn -B test -Dtest=VatReportingPeriodTest,VatPeriodGuiTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+              xvfb-run -a mvn -B test -Dtest=VatReportingPeriodTest,VatPeriodGuiTest,CompanyRoundingGuiTest,SSSaleRoundingTest,NativeGuiTestSupportTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
             else
-              mvn -B test -Dtest=VatReportingPeriodTest,VatPeriodGuiTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+              mvn -B test -Dtest=VatReportingPeriodTest,VatPeriodGuiTest,CompanyRoundingGuiTest,SSSaleRoundingTest,NativeGuiTestSupportTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
             fi
             cp -R target/surefire-reports "target/vat-period-artifacts/reports-$scale"
             tail -20 "$log"
@@ -59,4 +74,6 @@ jobs:
           path: |
             target/vat-period-artifacts/
             target/surefire-reports/
+            target/native-gui-diagnostics/
+            target/rounding-gui-timeout.png
           if-no-files-found: warn
