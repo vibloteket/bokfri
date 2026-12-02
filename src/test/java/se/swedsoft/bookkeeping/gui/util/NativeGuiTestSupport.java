@@ -212,11 +212,51 @@ public final class NativeGuiTestSupport {
                 public static class NativeGuiForeground {
                   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
                   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+                  private delegate bool EnumWindow(IntPtr h, IntPtr parameter);
+                  [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
+                  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+                  [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+                  [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int command);
+                  [DllImport("user32.dll")] private static extern bool IsGUIThread(bool convert);
+                  [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+                  [DllImport("user32.dll", SetLastError=true)] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+                  [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
+                  [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+                  public static void Activate(uint wanted) {
+                    IntPtr target = IntPtr.Zero;
+                    EnumWindows(delegate(IntPtr h, IntPtr parameter) {
+                      uint owner;
+                      GetWindowThreadProcessId(h, out owner);
+                      if (owner != wanted || !IsWindowVisible(h)) return true;
+                      target = h;
+                      return false;
+                    }, IntPtr.Zero);
+                    if (target == IntPtr.Zero) throw new Exception("No visible Java window");
+                    if (IsIconic(target)) ShowWindow(target, 9);
+                    // AppActivate can report success without transferring foreground ownership.
+                    // Join the foreground input queue only for the native window activation.
+                    if (!IsGUIThread(true)) throw new Exception("Cannot create activation input queue");
+                    uint current = GetCurrentThreadId();
+                    uint ignored;
+                    uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), out ignored);
+                    bool attached = false;
+                    try {
+                      if (foreground != 0 && foreground != current) {
+                        attached = AttachThreadInput(current, foreground, true);
+                        if (!attached) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                      }
+                      BringWindowToTop(target);
+                      SetForegroundWindow(target);
+                    } finally {
+                      if (attached) AttachThreadInput(current, foreground, false);
+                    }
+                  }
                 }
                 '@
                 $wanted = [uint32]%d
                 $shell = New-Object -ComObject WScript.Shell
-                if (-not $shell.AppActivate([int]$wanted)) { throw "Cannot activate Java GUI process" }
+                $shell.AppActivate([int]$wanted) | Out-Null
+                [NativeGuiForeground]::Activate($wanted)
                 for ($i=0; $i -lt 50; $i++) {
                   [uint32]$owner = 0
                   [NativeGuiForeground]::GetWindowThreadProcessId([NativeGuiForeground]::GetForegroundWindow(), [ref]$owner) | Out-Null

@@ -10,6 +10,17 @@ import org.junit.jupiter.api.Test;
 
 class NativeGuiTestSupportTest {
     @Test
+    void windowsActivationUsesNativeForegroundThreadHandoff() {
+        var command = NativeGuiTestSupport.windowsActivationCommand(1234);
+        String script = new String(Base64.getDecoder().decode(command.getLast()), StandardCharsets.UTF_16LE);
+        assertTrue(script.contains("AttachThreadInput(current, foreground, true)"));
+        assertTrue(script.contains("SetForegroundWindow(target)"));
+        assertTrue(script.contains("finally"));
+        assertTrue(script.contains("AttachThreadInput(current, foreground, false)"));
+        assertTrue(script.contains("if ($owner -eq $wanted) { exit 0 }"));
+    }
+
+    @Test
     void windowsActivationCommandPreservesCSharpAndPowerShellQuoting() {
         var command = NativeGuiTestSupport.windowsActivationCommand(1234);
         assertEquals("-EncodedCommand", command.get(command.size() - 2));
