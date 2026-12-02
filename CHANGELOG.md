@@ -13,6 +13,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Fixed
+- **Tydligare momsperiod**: Inställningen finns nu under Moms med valen Månad, Kvartal och År. Rapportdialogen föreslår avslutad kalendermånad/kalenderkvartal eller ett känt avslutat räkenskapsårs faktiska datum, inte ett rullande antal månader. Okända äldre värden eller osäker årshistorik kräver manuell granskning; datum utanför aktivt bokföringsår kan inte godkännas. Befintliga giltiga värden och momsberäkningar ändras inte (#5). Se `docs/vat-periods.md`.
+
+### Fixed
 - **Momsavräkning vid omvänd skattskyldighet**: Momskoderna U1MI, U2MI och U3MI tas nu med när momsavräkningsverifikationen skapas och momsnettot beräknas. Utgående moms nollas därmed även för dessa konton, utan felaktig momsfordran när ingående och utgående moms tar ut varandra (#269). Befintliga verifikationer och kontoplanernas momskoder ändras inte.
 
 ### Fixed

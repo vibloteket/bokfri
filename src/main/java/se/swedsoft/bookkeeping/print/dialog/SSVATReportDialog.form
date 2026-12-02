@@ -16,7 +16,7 @@
         </constraints>
         <properties/>
       </component>
-      <grid id="c4003" row-count="3" column-count="3" same-size-horizontally="false" same-size-vertically="false" hgap="4" vgap="2">
+      <grid id="c4003" row-count="4" column-count="3" same-size-horizontally="false" same-size-vertically="false" hgap="4" vgap="2">
         <margin top="4" left="4" bottom="4" right="4"/>
         <constraints>
           <xy x="4" y="4" width="354" height="94"/>
@@ -51,6 +51,14 @@
               </grid>
             </constraints>
             <properties/>
+          </component>
+          <component id="periodnote" class="javax.swing.JLabel" binding="iPeriodNote">
+            <constraints><grid row="2" column="0" row-span="1" col-span="3" vsize-policy="0" hsize-policy="3" anchor="8" fill="1"/></constraints>
+            <properties/>
+          </component>
+          <component id="manualperiod" class="javax.swing.JCheckBox" binding="iManualPeriod">
+            <constraints><grid row="3" column="0" row-span="1" col-span="3" vsize-policy="0" hsize-policy="3" anchor="8" fill="1"/></constraints>
+            <properties><text resource-bundle="book" key="vatperiod.report.confirm"/></properties>
           </component>
           <component id="ef761" class="javax.swing.JLabel" binding="startVoucherLabel">
             <constraints>

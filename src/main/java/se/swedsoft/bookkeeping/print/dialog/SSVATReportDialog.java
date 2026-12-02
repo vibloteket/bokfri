@@ -4,6 +4,7 @@ package se.swedsoft.bookkeeping.print.dialog;
 import se.swedsoft.bookkeeping.calc.math.SSAccountMath;
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
+import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
@@ -18,7 +19,9 @@ import javax.swing.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.time.LocalDate;
-import java.time.temporal.TemporalAdjusters;
+import java.util.List;
+import org.fribok.bookkeeping.service.vat.VatReportingPeriod;
+import org.fribok.bookkeeping.service.vat.VatReportingPeriod.Range;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,6 +45,11 @@ public class SSVATReportDialog extends SSDialog {    private static final Logger
     private SSTableComboBox<SSAccount> iAccountR1;
     private SSTableComboBox<SSAccount> iAccountR2;
 
+    private JLabel iPeriodNote;
+    private JCheckBox iManualPeriod;
+    private Range iSelectedYear;
+    private boolean iNeedsManualPeriod;
+
     private JLabel startVoucherLabel;
     private JTextField txtStartVoucher;
     private JTextField txtAccountR2;
@@ -53,6 +61,12 @@ public class SSVATReportDialog extends SSDialog {    private static final Logger
      * @param iMainFrame
      */
     public SSVATReportDialog(SSMainFrame iMainFrame) {
+        this(iMainFrame, LocalDate.now(), SSDB.getInstance().getCurrentCompany(),
+                SSDB.getInstance().getCurrentYear(), SSDB.getInstance().getYears());
+    }
+
+    SSVATReportDialog(SSMainFrame iMainFrame, LocalDate today, SSNewCompany company,
+            SSNewAccountingYear selectedYear, List<SSNewAccountingYear> years) {
         super(iMainFrame, SSBundle.getBundle().getString("vatreport2007.dialog.title"));
 
         setPanel(iPanel);
@@ -92,25 +106,44 @@ public class SSVATReportDialog extends SSDialog {    private static final Logger
         iAccountA.setSelected(getSettlementAccount(3740, "A"), true);
 
         iButtonPanel.addCancelActionListener(e -> setModalResult(JOptionPane.CANCEL_OPTION, true));
-        iButtonPanel.addOkActionListener(e -> setModalResult(JOptionPane.OK_OPTION, true));
+        iButtonPanel.addOkActionListener(e -> {
+            if (periodIsAllowed()) setModalResult(JOptionPane.OK_OPTION, true);
+        });
 
 	getRootPane().setDefaultButton(iButtonPanel.getOkButton());
 
-        SSNewCompany iCurrentCompany = SSDB.getInstance().getCurrentCompany();
+        iSelectedYear = new Range(selectedYear.getLocalFrom(), selectedYear.getLocalTo());
+        var suggestion = VatReportingPeriod.suggest(company.getVatPeriod(), today,
+                years.stream().map(y -> new Range(y.getLocalFrom(), y.getLocalTo())).toList());
+        iNeedsManualPeriod = suggestion.isEmpty();
+        Range dates = suggestion.orElse(iSelectedYear);
+        iFrom.setLocalDate(dates.from());
+        iTo.setLocalDate(dates.to());
+        iManualPeriod.setVisible(iNeedsManualPeriod);
+        iManualPeriod.addActionListener(e -> updatePeriodState());
+        iFrom.addChangeListener(e -> updatePeriodState());
+        iTo.addChangeListener(e -> updatePeriodState());
+        updatePeriodState();
+    }
 
-        LocalDate now = LocalDate.now();
-        int vatMonths = (iCurrentCompany.getVatPeriod() != null
-                && iCurrentCompany.getVatPeriod() != 0)
-                ? iCurrentCompany.getVatPeriod()
-                : 1;
-        LocalDate fromDate = now.minusMonths(vatMonths)
-                .with(TemporalAdjusters.firstDayOfMonth());
-        iFrom.setLocalDate(fromDate);
+    private boolean periodIsAllowed() {
+        return VatReportingPeriod.within(new Range(getFrom(), getTo()), iSelectedYear)
+                && (!iNeedsManualPeriod || iManualPeriod.isSelected());
+    }
 
-        LocalDate toDate = now.minusMonths(1)
-                .with(TemporalAdjusters.lastDayOfMonth());
-        iTo.setLocalDate(toDate);
-
+    private void updatePeriodState() {
+        String key;
+        if (getFrom() == null || getTo() == null || getFrom().isAfter(getTo())) {
+            key = "vatperiod.report.invalid";
+        } else if (!VatReportingPeriod.within(new Range(getFrom(), getTo()), iSelectedYear)) {
+            key = "vatperiod.report.outside";
+        } else {
+            key = iNeedsManualPeriod ? "vatperiod.report.manual" : "vatperiod.report.proposed";
+        }
+        iPeriodNote.setText("<html><body style='width:320px'>"
+                + SSBundle.getBundle().getString(key) + "</body></html>");
+        iButtonPanel.getOkButton().setEnabled(periodIsAllowed());
+        pack();
     }
 
     private SSAccount getSettlementAccount(int accountNumber, String vatCode) {
@@ -137,6 +170,7 @@ public class SSVATReportDialog extends SSDialog {    private static final Logger
      */
     public void setTo(LocalDate to) {
         iTo.setLocalDate(to);
+        updatePeriodState();
     }
 
     /**
@@ -153,6 +187,7 @@ public class SSVATReportDialog extends SSDialog {    private static final Logger
      */
     public void setFrom(LocalDate from) {
         iFrom.setLocalDate(from);
+        updatePeriodState();
     }
 
     /**

@@ -1,0 +1,62 @@
+name: VAT period GUI
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/vat-period.yml'
+      - 'pom.xml'
+      - 'src/main/java/se/swedsoft/bookkeeping/gui/company/**'
+      - 'src/main/java/se/swedsoft/bookkeeping/print/dialog/SSVATReportDialog*'
+      - 'src/main/java/se/swedsoft/bookkeeping/gui/util/datechooser/**'
+      - 'src/main/java/org/fribok/bookkeeping/service/vat/VatReportingPeriod.java'
+      - 'src/main/resources/book.properties'
+      - 'src/test/java/se/swedsoft/bookkeeping/print/dialog/VatPeriodGuiTest.java'
+      - 'src/test/java/org/fribok/bookkeeping/service/vat/VatReportingPeriodTest.java'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vat-period-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-gui:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Native GUI with font scaling
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p target/vat-period-artifacts
+          for scale in 1 1.5 2; do
+            log="target/vat-period-artifacts/font-$scale.log"
+            if [ "$RUNNER_OS" = Linux ]; then
+              xvfb-run -a mvn -B test -Dtest=VatReportingPeriodTest,VatPeriodGuiTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+            else
+              mvn -B test -Dtest=VatReportingPeriodTest,VatPeriodGuiTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+            fi
+            cp -R target/surefire-reports "target/vat-period-artifacts/reports-$scale"
+            tail -20 "$log"
+          done
+      - name: Upload GUI evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vat-period-${{ matrix.os }}
+          path: |
+            target/vat-period-artifacts/
+            target/surefire-reports/
+          if-no-files-found: warn
