@@ -73,22 +73,38 @@ public final class NativeGuiTestSupport {
             button.addMouseMotionListener(entered);
             return null;
         });
+        // A null getMousePosition may describe the initial state, before the away move
+        // has reached AWT. Acknowledge the actual away event so the two native moves
+        // cannot be coalesced into a no-op when the pointer starts over the target.
+        Point away = edt(() -> {
+            Point p = SwingUtilities.getRootPane(button).getContentPane().getLocationOnScreen();
+            p.translate(8, 8); // Swing content, not a native title bar.
+            if (p.equals(java.awt.MouseInfo.getPointerInfo().getLocation())) p.translate(4, 4);
+            return p;
+        });
+        var receivedAway = new java.util.concurrent.atomic.AtomicBoolean();
+        java.awt.event.AWTEventListener awayListener = event -> {
+            if (event instanceof java.awt.event.MouseEvent mouse
+                    && (mouse.getID() == java.awt.event.MouseEvent.MOUSE_MOVED
+                        || mouse.getID() == java.awt.event.MouseEvent.MOUSE_ENTERED)
+                    && mouse.getLocationOnScreen().equals(away)) {
+                receivedAway.set(true);
+            }
+        };
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(awayListener,
+                java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK);
         try {
-            Point away = edt(() -> {
-                Point p = SwingUtilities.getRootPane(button).getContentPane().getLocationOnScreen();
-                p.translate(8, 8); // Swing content, not a native title bar with platform-specific enter tracking.
-                return p;
-            });
             robot.mouseMove(away.x, away.y);
             robot.waitForIdle();
-            await(() -> !hovered.get() && button.getMousePosition() == null,
-                    "Pointer leaves target before native enter");
+            await(() -> receivedAway.get() && !hovered.get() && button.getMousePosition() == null,
+                    "Swing receives native pointer movement away from target");
             robot.mouseMove(point.x, point.y);
             robot.waitForIdle();
             await(() -> hovered.get() && target.isFocused(),
                     "Swing receives native mouse enter/move on " + edt(button::getText) + " at " + point
                             + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
         } finally {
+            java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(awayListener);
             edt(() -> {
                 button.removeMouseListener(entered);
                 button.removeMouseMotionListener(entered);
