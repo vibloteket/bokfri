@@ -185,7 +185,27 @@ public final class NativeGuiTestSupport {
         if (!System.getProperty("os.name").startsWith("Windows")) return;
         // Java focus alone did not reflect the foreground desktop in runner screenshots.
         // Activate this JVM through the OS and verify the actual foreground process before input.
+        Path log = Files.createTempFile("native-windows-activation-", ".log");
+        try {
+            // Do not wait on a child while leaving its diagnostic pipe undrained.
+            Process process = new ProcessBuilder(windowsActivationCommand(ProcessHandle.current().pid())).redirectErrorStream(true)
+                    .redirectOutput(log.toFile()).start();
+            boolean finished = process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            String output = Files.readString(log, java.nio.charset.StandardCharsets.UTF_8);
+            if (!finished) throw new AssertionError("Native Windows activation timed out: " + output);
+            if (process.exitValue() != 0) throw new AssertionError("Native Windows activation failed: " + output);
+        } finally {
+            Files.deleteIfExists(log);
+        }
+    }
+
+    static java.util.List<String> windowsActivationCommand(long pid) {
         String script = """
+                $ErrorActionPreference = 'Stop'
                 Add-Type @'
                 using System;
                 using System.Runtime.InteropServices;
@@ -204,24 +224,11 @@ public final class NativeGuiTestSupport {
                   Start-Sleep -Milliseconds 80
                 }
                 throw "Foreground process is $owner, expected Java GUI $wanted"
-                """.formatted(ProcessHandle.current().pid());
-        Path log = Files.createTempFile("native-windows-activation-", ".log");
-        try {
-            // Do not wait on a child while leaving its diagnostic pipe undrained.
-            Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
-                    "-WindowStyle", "Hidden", "-Command", script).redirectErrorStream(true)
-                    .redirectOutput(log.toFile()).start();
-            boolean finished = process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
-            }
-            String output = Files.readString(log, java.nio.charset.StandardCharsets.UTF_8);
-            if (!finished) throw new AssertionError("Native Windows activation timed out: " + output);
-            if (process.exitValue() != 0) throw new AssertionError("Native Windows activation failed: " + output);
-        } finally {
-            Files.deleteIfExists(log);
-        }
+                """.formatted(pid);
+        String encoded = java.util.Base64.getEncoder().encodeToString(
+                script.getBytes(java.nio.charset.StandardCharsets.UTF_16LE));
+        return java.util.List.of("powershell.exe", "-NoProfile", "-NonInteractive",
+                "-WindowStyle", "Hidden", "-EncodedCommand", encoded);
     }
 
     private static void dumpButtons(java.awt.Container parent, StringBuilder result) {
