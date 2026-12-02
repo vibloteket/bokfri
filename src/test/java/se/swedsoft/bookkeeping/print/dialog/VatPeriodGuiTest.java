@@ -1,6 +1,8 @@
 package se.swedsoft.bookkeeping.print.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.click;
+import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.await;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -8,10 +10,8 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
-import java.awt.Point;
 import java.awt.Robot;
 import java.awt.Window;
-import java.awt.event.InputEvent;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -179,15 +179,8 @@ class VatPeriodGuiTest {
                 return d;
             });
             var button = edt(() -> save ? buttons(dialog).getOkButton() : buttons(dialog).getCancelButton());
-            Point point = edt(() -> {
-                var p = button.getLocationOnScreen();
-                p.translate(button.getWidth() / 2, button.getHeight() / 2);
-                return p;
-            });
-            robot.mouseMove(point.x, point.y);
-            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-            robot.waitForIdle();
+            click(robot, button);
+            await(() -> !dialog.isVisible(), "Settings dialog closes after the single native click");
             edt(() -> {
                 assertFalse(dialog.isVisible());
                 assertEquals(save ? JOptionPane.OK_OPTION : JOptionPane.CANCEL_OPTION, dialog.getModalResult());
@@ -218,16 +211,8 @@ class VatPeriodGuiTest {
             assertTrue(d.getWidth() <= frame.getGraphicsConfiguration().getBounds().width);
             return d;
         });
-        Point point = edt(() -> {
-            var button = buttons(dialog).getOkButton();
-            var p = button.getLocationOnScreen();
-            p.translate(button.getWidth() / 2, button.getHeight() / 2);
-            return p;
-        });
-        robot.mouseMove(point.x, point.y);
-        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-        robot.waitForIdle();
+        click(robot, edt(() -> buttons(dialog).getOkButton()));
+        await(() -> !dialog.isVisible(), "VAT report dialog closes after the single native click");
         edt(() -> {
             assertFalse(dialog.isVisible());
             assertEquals(JOptionPane.OK_OPTION, dialog.getModalResult());

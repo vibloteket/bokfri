@@ -1,16 +1,15 @@
 package se.swedsoft.bookkeeping.gui.company;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.click;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.awt.GraphicsEnvironment;
-import java.awt.Point;
 import java.awt.Robot;
 import java.awt.Window;
-import java.awt.event.InputEvent;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.util.List;
@@ -18,7 +17,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import javax.swing.AbstractButton;
 import javax.swing.JCheckBox;
 import javax.swing.JList;
 import javax.swing.SwingUtilities;
@@ -208,18 +206,6 @@ class CompanyRoundingGuiTest {
         assertEquals(0, new BigDecimal(expectedOff ? "0" : "0.40")
                 .compareTo(SSSaleMath.getRounding(invoice, reloaded.isRoundingOff())));
         edt(() -> { opened.dispose(); return null; });
-    }
-
-    private static void click(Robot robot, AbstractButton button) throws Exception {
-        Point p = edt(() -> {
-            var point = button.getLocationOnScreen();
-            point.translate(button.getWidth() / 2, button.getHeight() / 2);
-            return point;
-        });
-        robot.mouseMove(p.x, p.y);
-        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-        robot.waitForIdle();
     }
 
     private static SSButtonPanel buttons(SSCompanySettingsDialog dialog) throws Exception {

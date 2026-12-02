@@ -12,6 +12,7 @@ on:
       - 'src/main/resources/book.properties'
       - 'src/test/java/se/swedsoft/bookkeeping/print/dialog/VatPeriodGuiTest.java'
       - 'src/test/java/se/swedsoft/bookkeeping/gui/company/CompanyRoundingGuiTest.java'
+      - 'src/test/java/se/swedsoft/bookkeeping/gui/util/NativeGuiTestSupport.java'
       - 'src/test/java/se/swedsoft/bookkeeping/calc/math/SSSaleRoundingTest.java'
       - 'src/test/java/org/fribok/bookkeeping/service/vat/VatReportingPeriodTest.java'
   workflow_dispatch:
@@ -61,4 +62,6 @@ jobs:
           path: |
             target/vat-period-artifacts/
             target/surefire-reports/
+            target/native-gui-diagnostics/
+            target/rounding-gui-timeout.png
           if-no-files-found: warn
