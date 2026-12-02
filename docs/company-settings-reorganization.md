@@ -110,3 +110,32 @@ tests must be recorded before this issue can be called complete.
   where deterministic; disclose any non-deterministic or unavailable verification.
 - Full local build and package verification pass; native results are checked, not
   assumed from a dispatched workflow. No release or merge without authorization.
+
+## Implementation and compatibility notes
+
+The active serialized company format keeps `serialVersionUID = 1`; two nullable
+string fields preserve both absent legacy metadata and unknown future identifiers.
+The frozen pre-change stream in `src/test/resources/compat/company` was generated
+with the unmodified base class, not the modified class. Tests also use real HSQLDB
+`OTHER` storage and the live-database backup/restore service.
+
+The paused normalized representation has no identity columns. Both staging
+converters and the normalized company writer reject non-null identity metadata
+before writing, rather than silently discarding it. This deliberately does not
+activate or extend the paused upgrade and is not support for converting identity
+metadata to that format.
+
+The miscellaneous page is replaced by the invoice/payment page; Java and form
+sources are changed together. Contact editors move into General. Empty legacy
+text values stay null when untouched. Navigation uses renderer/font metrics,
+pages live in a scroll pane, screen sizing is bounded, and keyboard focus scrolls
+the enclosing viewport instead of only a JTextField's text. Existing modal edit,
+current-company edit and new-company entry points no longer override this with
+700x550 dimensions. Existing GUI tests no longer enlarge the dialog to conceal
+clipped controls.
+
+The standalone modal layout regression fails on base e27591e1 with doubled fonts
+and passes on this implementation. The focused set (35 tests) passes at font
+scales 1 / 1.5 / 2, including native Save/Cancel and keyboard navigation. Full
+build/package and native multi-platform CI results must still be checked before
+calling the issue complete; Linux Xvfb does not prove native Windows DPI behavior.

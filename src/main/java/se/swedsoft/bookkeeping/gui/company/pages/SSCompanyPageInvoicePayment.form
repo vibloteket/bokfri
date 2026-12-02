@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form xmlns="http://www.intellij.com/uidesigner/form/" version="1" bind-to-class="se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPageInvoicePayment">
+  <grid id="page" binding="iPanel" row-count="19" column-count="3" same-size-horizontally="false" same-size-vertically="false" hgap="8" vgap="6">
+    <margin top="8" left="8" bottom="8" right="8"/>
+    <constraints>
+      <xy x="0" y="0" width="600" height="700"/>
+    </constraints>
+    <properties/>
+    <border type="none"/>
+    <children>
+      <component id="label14" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="0" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.invoice.interest"/>
+          <labelFor value="b2d7f"/>
+        </properties>
+      </component>
+      <component id="b2d7f" class="se.swedsoft.bookkeeping.gui.util.components.SSCurrencyTextField" binding="iDelayintrest">
+        <constraints>
+          <grid row="0" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties>
+          <text value="0,00" />
+        </properties>
+      </component>
+      <component id="label15" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="1" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.basic.reminderfee"/>
+          <labelFor value="23252"/>
+        </properties>
+      </component>
+      <component id="23252" class="se.swedsoft.bookkeeping.gui.util.components.SSCurrencyTextField" binding="iReminderfee">
+        <constraints>
+          <grid row="1" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties>
+          <text value="0,00" />
+        </properties>
+      </component>
+      <component id="label16" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="2" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.invoice.paymentterm"/>
+          <labelFor value="2d3f1"/>
+        </properties>
+      </component>
+      <component id="2d3f1" class="se.swedsoft.bookkeeping.gui.util.components.SSEditableTableComboBox" binding="iPaymentTerm">
+        <constraints>
+          <grid row="2" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="a431e" class="javax.swing.JCheckBox" binding="iRoundingOff">
+        <constraints>
+          <grid row="3" column="0" row-span="1" col-span="3" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.basic.round_total" />
+          <toolTipText resource-bundle="book" key="companypanel.basic.round_total.help" />
+        </properties>
+      </component>
+      <component id="help17" class="javax.swing.JTextArea">
+        <constraints>
+          <grid row="4" column="0" row-span="1" col-span="3" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties>
+          <editable value="false"/>
+          <focusable value="false"/>
+          <opaque value="false"/>
+          <lineWrap value="true"/>
+          <wrapStyleWord value="true"/>
+          <rows value="3"/>
+          <columns value="25"/>
+          <text resource-bundle="book" key="companypanel.basic.round_total.help"/>
+        </properties>
+      </component>
+      <component id="label18" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="5" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.basic.currency"/>
+          <labelFor value="58007"/>
+        </properties>
+      </component>
+      <component id="58007" class="se.swedsoft.bookkeeping.gui.util.components.SSEditableTableComboBox" binding="iCurrency">
+        <constraints>
+          <grid row="5" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label19" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="6" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.invoice.deliveryterm"/>
+          <labelFor value="546"/>
+        </properties>
+      </component>
+      <component id="546" class="se.swedsoft.bookkeeping.gui.util.components.SSEditableTableComboBox" binding="iDeliveryTerm">
+        <constraints>
+          <grid row="6" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label20" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="7" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.invoice.deliveryway"/>
+          <labelFor value="f7112"/>
+        </properties>
+      </component>
+      <component id="f7112" class="se.swedsoft.bookkeeping.gui.util.components.SSEditableTableComboBox" binding="iDeliveryWay">
+        <constraints>
+          <grid row="7" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label21" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="8" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.deliverytime"/>
+          <labelFor value="64463"/>
+        </properties>
+      </component>
+      <component id="64463" class="javax.swing.JTextField" binding="iEstimatedDelivery">
+        <constraints>
+          <grid row="8" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label22" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="9" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companyframe.volumeunit"/>
+          <labelFor value="1733e"/>
+        </properties>
+      </component>
+      <component id="1733e" class="javax.swing.JTextField" binding="iVolumeUnit">
+        <constraints>
+          <grid row="9" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label23" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="10" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companyframe.weightunit"/>
+          <labelFor value="fe85f"/>
+        </properties>
+      </component>
+      <component id="fe85f" class="javax.swing.JTextField" binding="iWeightUnit">
+        <constraints>
+          <grid row="10" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label24" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="11" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.basic.standardunit"/>
+          <labelFor value="328ee"/>
+        </properties>
+      </component>
+      <component id="328ee" class="se.swedsoft.bookkeeping.gui.util.components.SSEditableTableComboBox" binding="iStandardUnit">
+        <constraints>
+          <grid row="11" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label25" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="12" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.bank.bank"/>
+          <labelFor value="f4bce"/>
+        </properties>
+      </component>
+      <component id="f4bce" class="javax.swing.JTextField" binding="iBank">
+        <constraints>
+          <grid row="12" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label26" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="13" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.bank.bankaccount"/>
+          <labelFor value="21d33"/>
+        </properties>
+      </component>
+      <component id="21d33" class="javax.swing.JTextField" binding="iBankGiroNumber">
+        <constraints>
+          <grid row="13" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label27" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="14" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.bank.plusaccount"/>
+          <labelFor value="467b6"/>
+        </properties>
+      </component>
+      <component id="467b6" class="javax.swing.JTextField" binding="iPlusGiroNumber">
+        <constraints>
+          <grid row="14" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label28" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="15" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.bank.swiftcode"/>
+          <labelFor value="82240"/>
+        </properties>
+      </component>
+      <component id="82240" class="javax.swing.JTextField" binding="iSwiftCode">
+        <constraints>
+          <grid row="15" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label29" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="16" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.bank.iban"/>
+          <labelFor value="eaa53"/>
+        </properties>
+      </component>
+      <component id="eaa53" class="javax.swing.JTextField" binding="iIBAN">
+        <constraints>
+          <grid row="16" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties />
+      </component>
+      <component id="label30" class="javax.swing.JLabel">
+        <constraints>
+          <grid row="17" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.invoice.mailserver"/>
+          <labelFor value="ac680"/>
+        </properties>
+      </component>
+      <component id="ac680" class="javax.swing.JTextField" binding="severField">
+        <constraints>
+          <grid row="17" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties>
+          <editable value="false" />
+          <enabled value="false" />
+        </properties>
+      </component>
+      <component id="8d642" class="javax.swing.JButton" binding="iEditMailServerButton">
+        <constraints>
+          <grid row="17" column="2" row-span="1" col-span="1" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+        </constraints>
+        <properties>
+          <text resource-bundle="book" key="companypanel.basic.change_server" />
+        </properties>
+      </component>
+      <vspacer id="bottom">
+        <constraints>
+          <grid row="18" column="0" row-span="1" col-span="3" vsize-policy="6" hsize-policy="1" anchor="0" fill="2"/>
+        </constraints>
+      </vspacer>
+    </children>
+  </grid>
+</form>

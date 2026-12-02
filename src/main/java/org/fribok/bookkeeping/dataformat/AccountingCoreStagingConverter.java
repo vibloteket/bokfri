@@ -90,6 +90,7 @@ public final class AccountingCoreStagingConverter {
             while (result.next()) {
                 int id = result.getInt(1);
                 SSNewCompany company = (SSNewCompany) result.getObject(2);
+                NormalizedAccountingWriter.requireSupportedCompanyIdentity(company);
                 String currencyCode = company.getCurrency() == null
                         ? null : company.getCurrency().getName();
                 snapshot.companies.add(new CompanyRow(id, company.getName(),

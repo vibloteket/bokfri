@@ -190,6 +190,37 @@ public class LiveDatabaseBackupServiceTest {
         }
     }
 
+    @Test
+    public void companyIdentitySurvivesActualFullBackupAndRestore() throws Exception {
+        execute("CREATE TABLE tbl_company(id INTEGER PRIMARY KEY, company OTHER)");
+        var company = new se.swedsoft.bookkeeping.data.SSNewCompany();
+        company.setName("Identity backup");
+        company.setLegalForm("future-company-form");
+        company.setDeclarationType("ink3");
+        company.setRoundingOff(true);
+        company.setVatPeriod(3);
+        try (var insert = connection.prepareStatement("INSERT INTO tbl_company VALUES(1,?)")) {
+            insert.setObject(1, company);
+            insert.executeUpdate();
+        }
+        connection.commit();
+        new LiveDatabaseBackupService(connection).create(output);
+        Path restored = Files.createTempDirectory(temporary, "identity-restore-");
+        new BackupService(temporary).restore(output, restored, false, true);
+        try (Connection reopened = open(restored.resolve("db/JFSDB"))) {
+            try (var query = reopened.createStatement(); var rows = query.executeQuery("SELECT company FROM tbl_company")) {
+                assertTrue(rows.next());
+                var read = (se.swedsoft.bookkeeping.data.SSNewCompany) rows.getObject(1);
+                assertEquals("future-company-form", read.getLegalForm());
+                assertEquals("ink3", read.getDeclarationType());
+                assertEquals("Identity backup", read.getName());
+                assertTrue(read.isRoundingOff());
+                assertEquals(3, read.getVatPeriod());
+            }
+            try (var shutdown = reopened.createStatement()) { shutdown.execute("SHUTDOWN"); }
+        }
+    }
+
     private void addCommittedData() throws Exception {
         execute("INSERT INTO BOOKKEEPING VALUES(2, 'Committed after checkpoint åäö')");
         byte[] bytes = new byte[256 * 1024];

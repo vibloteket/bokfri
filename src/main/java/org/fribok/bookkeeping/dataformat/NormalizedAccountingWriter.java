@@ -29,6 +29,7 @@ public final class NormalizedAccountingWriter {
 
     /** Inserts a company with CLI creation settings/default accounts and returns the generated key. */
     public long addCompany(Connection connection, SSNewCompany company) throws SQLException {
+        requireSupportedCompanyIdentity(company);
         ensureCompanyLookups(connection, company);
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO company (legacy_id,name,corporate_id,vat_number,"
@@ -71,6 +72,14 @@ public final class NormalizedAccountingWriter {
         }
     }
 
+    // The normalized-format project is paused. Fail before writing rather than silently
+    // discarding identity metadata that its current schema cannot represent.
+    static void requireSupportedCompanyIdentity(SSNewCompany company) throws SQLException {
+        if (company.getLegalForm() != null || company.getDeclarationType() != null) {
+            throw new SQLException("Company identity metadata is not supported by the paused normalized format");
+        }
+    }
+
     private static void ensureCompanyLookups(Connection connection, SSNewCompany company) throws SQLException {
         if (company.getCurrency() != null) {
             var currency = company.getCurrency();
@@ -106,6 +115,7 @@ public final class NormalizedAccountingWriter {
 
     /** Updates the company identified by its legacy id. */
     public void updateCompany(Connection connection, SSNewCompany company) throws SQLException {
+        requireSupportedCompanyIdentity(company);
         try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE company SET name=?,corporate_id=?,vat_number=?,"
                         + "tax_rate_1=?,tax_rate_2=?,tax_rate_3=?,rounding_off=? WHERE legacy_id=?")) {

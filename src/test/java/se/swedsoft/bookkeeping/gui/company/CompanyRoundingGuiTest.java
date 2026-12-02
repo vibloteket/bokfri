@@ -34,7 +34,7 @@ import se.swedsoft.bookkeeping.data.common.SSTaxCode;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.data.system.SSDBTestFixture;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
-import se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPageAdditional;
+import se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPageInvoicePayment;
 import se.swedsoft.bookkeeping.gui.company.panel.SSCompanySettingsDialog;
 import se.swedsoft.bookkeeping.gui.util.SSButtonPanel;
 
@@ -75,7 +75,7 @@ class CompanyRoundingGuiTest {
             for (boolean storedOff : List.of(false, true)) {
                 var company = SSDB.getInstance().getCurrentCompany();
                 company.setRoundingOff(storedOff);
-                var page = new SSCompanyPageAdditional(null);
+                var page = new SSCompanyPageInvoicePayment(null);
                 page.setCompany(company);
                 var choice = (JCheckBox) field(page, "iRoundingOff");
                 assertEquals(!storedOff, choice.isSelected());
@@ -150,24 +150,9 @@ class CompanyRoundingGuiTest {
             assertTrue(checkbox.isShowing());
             assertTrue(checkbox.getWidth() >= checkbox.getPreferredSize().width,
                     "Positive checkbox label must fit the production dialog at this font scale");
-            // The existing 700x550 dialog can place its buttons outside its window at 2x fonts,
-            // including with the original negative label/form. That broader layout defect is #279.
-            // Check the new label in the original viewport above, then simulate a user resizing
-            // only when necessary so native Save/Cancel and persisted semantics can be tested.
-            var button = buttons(opened).getOkButton();
-            var buttonBounds = new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize());
-            var cancel = buttons(opened).getCancelButton();
-            var cancelBounds = new java.awt.Rectangle(cancel.getLocationOnScreen(), cancel.getSize());
-            if (!opened.getBounds().contains(buttonBounds) || !opened.getBounds().contains(cancelBounds)
-                    || !cancel.getVisibleRect().contains(0, 0, cancel.getWidth(), cancel.getHeight())) {
-                var preferred = opened.getPreferredSize();
-                System.out.println("Legacy dialog clipping (#279); resize test viewport to " + preferred);
-                opened.pack();
-                opened.setSize(Math.max(700, preferred.width),
-                        Math.max(550, preferred.height));
-                opened.validate();
-                buttonBounds = new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize());
-
+            for (var control : List.of(buttons(opened).getOkButton(), buttons(opened).getCancelButton())) {
+                assertTrue(opened.getBounds().contains(new java.awt.Rectangle(control.getLocationOnScreen(), control.getSize())));
+                assertTrue(control.getVisibleRect().contains(0, 0, control.getWidth(), control.getHeight()));
             }
             return checkbox;
         });
@@ -179,7 +164,7 @@ class CompanyRoundingGuiTest {
                         || !button.getVisibleRect().contains(0, 0, button.getWidth(), button.getHeight())) return false;
             }
             return true;
-        }, "Settings controls settle visibly after explicit viewport resize (#279)");
+        }, "Settings controls settle visibly in the production viewport (#279)");
         Robot robot = new Robot();
         robot.setAutoDelay(50);
         if (toggle) click(robot, choice);

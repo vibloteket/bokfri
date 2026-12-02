@@ -56,6 +56,7 @@ public final class CompanyDetailsStagingConverter {
             while (result.next()) {
                 int id = result.getInt(1);
                 SSNewCompany company = (SSNewCompany) result.getObject(2);
+                NormalizedAccountingWriter.requireSupportedCompanyIdentity(company);
                 SSMailServer mail = company.getMailServer();
                 snapshot.companies.add(new CompanyDetails(id, company.getPhone(), company.getPhone2(),
                         company.getTelefax(), company.getResidence(), company.getHomepage(), company.getSMTP(),
