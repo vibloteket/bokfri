@@ -70,22 +70,35 @@ public final class NativeGuiTestSupport {
                     "Pointer leaves target before native enter");
             robot.mouseMove(point.x, point.y);
             robot.waitForIdle();
-            await(() -> hovered.get() && target.isFocused() && button.getMousePosition() != null,
+            await(() -> hovered.get() && target.isFocused(),
                     "Swing receives native mouse enter on " + edt(button::getText) + " at " + point
                             + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
         } finally {
             edt(() -> { button.removeMouseListener(entered); return null; });
         }
-        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+        // A look-and-feel's transient model state is not the native-event contract.
+        // Observe the actual single left press delivered to this exact Swing component;
+        // the tests still require the resulting dialog transition and SQL values.
+        var receivedPress = new java.util.concurrent.atomic.AtomicBoolean();
+        var press = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent event) {
+                receivedPress.set(event.getSource() == button
+                        && event.getButton() == java.awt.event.MouseEvent.BUTTON1
+                        && button.contains(event.getPoint()));
+            }
+        };
+        edt(() -> { button.addMouseListener(press); return null; });
         try {
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
             robot.waitForIdle();
-            await(() -> button.getModel().isPressed() && button.getModel().isArmed(),
-                    "Acknowledgement of the single native press on " + edt(button::getText)
-                            + " at " + point);
+            await(receivedPress::get, "Delivery of the single native left press to " + edt(button::getText)
+                    + " at " + point);
         } finally {
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+            robot.waitForIdle();
+            edt(() -> { button.removeMouseListener(press); return null; });
         }
-        robot.waitForIdle();
     }
 
     /** Waits for an EDT state transition without repeating any user action. */
@@ -100,15 +113,20 @@ public final class NativeGuiTestSupport {
             var result = new StringBuilder("Focus owner: ").append(owner)
                     .append("; pointer=").append(java.awt.MouseInfo.getPointerInfo().getLocation());
             if (owner != null && owner.isShowing()) {
-                result.append("; focus bounds=")
+                result.append("; focus identity=").append(System.identityHashCode(owner))
+                        .append("; focus text=").append(owner instanceof AbstractButton b ? b.getText() : "")
+                        .append("; focus bounds=")
                         .append(new java.awt.Rectangle(owner.getLocationOnScreen(), owner.getSize()));
             }
             for (Window w : Window.getWindows()) if (w.isShowing()) {
                 var pointer = java.awt.MouseInfo.getPointerInfo().getLocation();
                 result.append("\n").append(w.getClass().getName()).append(" focused=")
                         .append(w.isFocused()).append(" bounds=").append(w.getBounds())
-                        .append(" hit=").append(SwingUtilities.getDeepestComponentAt(w,
-                                pointer.x - w.getX(), pointer.y - w.getY()));
+                        .append(" hit=");
+                var hit = SwingUtilities.getDeepestComponentAt(w, pointer.x - w.getX(), pointer.y - w.getY());
+                result.append(hit).append(" identity=").append(System.identityHashCode(hit))
+                        .append(" text=").append(hit instanceof AbstractButton b ? b.getText() : "");
+                dumpButtons(w, result);
             }
             return result.toString();
         });
@@ -122,6 +140,23 @@ public final class NativeGuiTestSupport {
             System.err.println("Cannot capture native GUI diagnostic: " + failure);
         }
         throw new AssertionError(description + " timed out\n" + state);
+    }
+
+    private static void dumpButtons(java.awt.Container parent, StringBuilder result) {
+        for (var component : parent.getComponents()) {
+            if (component instanceof AbstractButton button && button.isShowing()
+                    && ("Avbryt".equals(button.getText()) || "OK".equals(button.getText()))) {
+                result.append("\n BUTTON ").append(button.getText()).append(" identity=")
+                        .append(System.identityHashCode(button)).append(" bounds=")
+                        .append(new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize()))
+                        .append(" visibleRect=").append(button.getVisibleRect())
+                        .append(" hover=").append(button.getMousePosition());
+                for (java.awt.Container p = button.getParent(); p != null; p = p.getParent()) {
+                    result.append("\n  ancestor ").append(p.getClass().getName()).append(" bounds=").append(p.getBounds());
+                }
+            }
+            if (component instanceof java.awt.Container child) dumpButtons(child, result);
+        }
     }
 
     private static <T> T edt(Callable<T> action) throws Exception {

@@ -2,6 +2,7 @@ package se.swedsoft.bookkeeping.gui.company;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.click;
+import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.await;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -166,10 +167,19 @@ class CompanyRoundingGuiTest {
                         Math.max(550, preferred.height));
                 opened.validate();
                 buttonBounds = new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize());
-                assertTrue(opened.getBounds().contains(buttonBounds), "Save button must be visible after resize");
+
             }
             return checkbox;
         });
+        var controls = edt(() -> buttons(opened));
+        await(() -> {
+            for (var button : List.of(controls.getOkButton(), controls.getCancelButton())) {
+                var bounds = new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize());
+                if (!opened.getBounds().contains(bounds)
+                        || !button.getVisibleRect().contains(0, 0, button.getWidth(), button.getHeight())) return false;
+            }
+            return true;
+        }, "Settings controls settle visibly after explicit viewport resize (#279)");
         Robot robot = new Robot();
         robot.setAutoDelay(50);
         if (toggle) click(robot, choice);
