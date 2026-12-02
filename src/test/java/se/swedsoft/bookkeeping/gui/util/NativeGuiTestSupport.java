@@ -29,6 +29,18 @@ public final class NativeGuiTestSupport {
         });
         await(() -> target.isFocused() && button.isShowing() && button.isEnabled()
                 && button.getWidth() > 0 && button.getHeight() > 0, "Native button activation");
+        // Focus may arrive before the native resize/move finishes on Windows/macOS.
+        // Sample stable bounds before choosing a screen coordinate, rather than clicking again.
+        var previousBounds = new java.util.concurrent.atomic.AtomicReference<java.util.List<java.awt.Rectangle>>();
+        var stableSince = new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
+        await(() -> {
+            var bounds = java.util.List.of(target.getBounds(),
+                    new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize()));
+            if (!bounds.equals(previousBounds.getAndSet(bounds)) || !target.isFocused()) {
+                stableSince.set(System.nanoTime());
+            }
+            return System.nanoTime() - stableSince.get() >= 250_000_000L;
+        }, "Native button layout settles: " + edt(button::getText));
         robot.waitForIdle();
         Point point = edt(() -> {
             Point p = button.getLocationOnScreen();
@@ -36,11 +48,15 @@ public final class NativeGuiTestSupport {
             return p;
         });
         robot.mouseMove(point.x, point.y);
+        await(() -> target.isFocused() && button.getMousePosition() != null,
+                "Native pointer reaches button " + edt(button::getText) + " at " + point
+                        + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
         robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
         try {
             robot.waitForIdle();
             await(() -> button.getModel().isPressed() && button.getModel().isArmed(),
-                    "Acknowledgement of the single native press");
+                    "Acknowledgement of the single native press on " + edt(button::getText)
+                            + " at " + point);
         } finally {
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
         }
@@ -55,8 +71,13 @@ public final class NativeGuiTestSupport {
             Thread.sleep(80);
         } while (System.nanoTime() < deadline);
         String state = edt(() -> {
-            var result = new StringBuilder("Focus owner: ")
-                    .append(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+            var owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+            var result = new StringBuilder("Focus owner: ").append(owner)
+                    .append("; pointer=").append(java.awt.MouseInfo.getPointerInfo().getLocation());
+            if (owner != null && owner.isShowing()) {
+                result.append("; focus bounds=")
+                        .append(new java.awt.Rectangle(owner.getLocationOnScreen(), owner.getSize()));
+            }
             for (Window w : Window.getWindows()) if (w.isShowing()) {
                 result.append("\n").append(w.getClass().getName()).append(" focused=")
                         .append(w.isFocused()).append(" bounds=").append(w.getBounds());
