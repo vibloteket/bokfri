@@ -39,6 +39,18 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Keep the native desktop available for Robot (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Hosted runner log/browser windows can cover Java while Swing reports focus.
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+      - name: Keep the Dock away from test controls (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          defaults write com.apple.dock autohide -bool true
+          killall Dock || true
       - name: Native GUI with font scaling
         shell: bash
         run: |

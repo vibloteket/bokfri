@@ -22,11 +22,13 @@ public final class NativeGuiTestSupport {
         Window target = edt(() -> SwingUtilities.getWindowAncestor(button));
         if (target == null) throw new AssertionError("Native button has no window");
         edt(() -> {
+            keepOnUsableDesktop(target);
             target.toFront();
             target.requestFocus();
             button.requestFocusInWindow();
             return null;
         });
+        activateWindowsApplication();
         await(() -> target.isFocused() && button.isShowing() && button.isEnabled()
                 && button.getWidth() > 0 && button.getHeight() > 0, "Native button activation");
         // Focus may arrive before the native resize/move finishes on Windows/macOS.
@@ -140,6 +142,60 @@ public final class NativeGuiTestSupport {
             System.err.println("Cannot capture native GUI diagnostic: " + failure);
         }
         throw new AssertionError(description + " timed out\n" + state);
+    }
+
+    private static void keepOnUsableDesktop(Window window) {
+        var config = window.getGraphicsConfiguration();
+        var area = new java.awt.Rectangle(config.getBounds());
+        var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(config);
+        area.x += insets.left;
+        area.y += insets.top;
+        area.width -= insets.left + insets.right;
+        area.height -= insets.top + insets.bottom;
+        if (window.getWidth() > area.width || window.getHeight() > area.height) {
+            throw new AssertionError("Native test window exceeds usable desktop (#279): "
+                    + window.getBounds() + " desktop=" + area);
+        }
+        int x = Math.max(area.x, Math.min(window.getX(), area.x + area.width - window.getWidth()));
+        int y = Math.max(area.y, Math.min(window.getY(), area.y + area.height - window.getHeight()));
+        if (x != window.getX() || y != window.getY()) {
+            System.out.println("Move native test window inside usable desktop (#279): " + x + "," + y);
+            window.setLocation(x, y);
+        }
+    }
+
+    private static void activateWindowsApplication() throws Exception {
+        if (!System.getProperty("os.name").startsWith("Windows")) return;
+        // Java focus alone did not reflect the foreground desktop in runner screenshots.
+        // Activate this JVM through the OS and verify the actual foreground process before input.
+        String script = """
+                Add-Type @'
+                using System;
+                using System.Runtime.InteropServices;
+                public static class NativeGuiForeground {
+                  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+                  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+                }
+                '@
+                $wanted = [uint32]%d
+                $shell = New-Object -ComObject WScript.Shell
+                if (-not $shell.AppActivate([int]$wanted)) { throw "Cannot activate Java GUI process" }
+                for ($i=0; $i -lt 50; $i++) {
+                  [uint32]$owner = 0
+                  [NativeGuiForeground]::GetWindowThreadProcessId([NativeGuiForeground]::GetForegroundWindow(), [ref]$owner) | Out-Null
+                  if ($owner -eq $wanted) { exit 0 }
+                  Start-Sleep -Milliseconds 80
+                }
+                throw "Foreground process is $owner, expected Java GUI $wanted"
+                """.formatted(ProcessHandle.current().pid());
+        Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
+                "-WindowStyle", "Hidden", "-Command", script).redirectErrorStream(true).start();
+        if (!process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new AssertionError("Native Windows activation timed out");
+        }
+        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        if (process.exitValue() != 0) throw new AssertionError("Native Windows activation failed: " + output);
     }
 
     private static void dumpButtons(java.awt.Container parent, StringBuilder result) {
