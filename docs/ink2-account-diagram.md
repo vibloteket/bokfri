@@ -104,7 +104,24 @@ zero net, source exclusions and manual decisions. Native tests run on Windows,
 Linux and macOS with fonts 1 / 1.5 / 2, using the existing single-click/actual-event
 handshake, not injected application actions or test-only resizing.
 
-At implementation time, focused rule/storage/PDF tests and the three native GUI
-flows passed locally at all font scales. Final full build, packaged smoke tests
-and platform CI must be checked before declaring this step verified. See the PR
-for final results; earlier passing focused tests are not a full-build claim.
+### Final verification (2026-12-03)
+
+- Full clean Linux Xvfb Java 21 build passed: **1,995 tests** (1,577 unit and
+  418 integration), zero failures, errors or skips; fat JAR assembled/installed.
+- Fat-JAR CLI black-box and packaged GUI smoke tests passed.
+- Checkstyle target passed with 9,721 existing non-blocking findings, not lint-clean.
+- Native run **47084095249** passed Windows, macOS and Linux at font scales
+  1 / 1.5 / 2. Each platform's logs show three successful executions with
+  23 integration tests per scale, including the actual review/factory flows and
+  PDF rendering, with zero failures/errors/skips. This is native font-scale
+  verification, not manual testing of every Windows DPI configuration.
+- The 899x sign-basis mutation test fails when closing profit is incorrectly
+  treated as credit-positive financial income; restoring the debit-positive
+  closing basis passes. This is a mutation test, not a released-version claim.
+- The first full run caught a missing documentation entry in the report-template
+  inventory. That entry was generated and registered, the inventory test passed,
+  and the complete final clean build above passed. No tests were removed/relaxed.
+
+Final application/test source: `497bf27e7a90081ee9f2fe20e48bc8d9dbcc09b2`.
+Subsequent commits only register/report verification documentation; no application
+or test changes follow the native run. No merge or release was performed.
