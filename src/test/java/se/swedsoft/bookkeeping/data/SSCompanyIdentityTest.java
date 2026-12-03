@@ -21,6 +21,7 @@ class SSCompanyIdentityTest {
             var company = (SSNewCompany) new ObjectInputStream(input).readObject();
             assertNull(company.getLegalForm());
             assertNull(company.getDeclarationType());
+            assertTrue(company.getSruReportChoices().isEmpty());
             assertEquals("Legacy company before #279", company.getName());
             assertEquals("legacy-id", company.getCorporateID());
             assertEquals("0123", company.getPhone());
@@ -44,6 +45,31 @@ class SSCompanyIdentityTest {
     }
 
     @Test
+    void reportSuggestionsHaveDefensiveCopiesAndSurviveSerialization() throws Exception {
+        var choices = new java.util.HashMap<String, String>();
+        choices.put("ink2/future/4010", "future-choice");
+        var company = new SSNewCompany();
+        company.setSruReportChoices(choices);
+        choices.clear();
+        assertEquals(1, company.getSruReportChoices().size());
+        org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
+                () -> company.getSruReportChoices().clear());
+        var bytes = new ByteArrayOutputStream();
+        try (var output = new ObjectOutputStream(bytes)) { output.writeObject(company); }
+        var read = (SSNewCompany) new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray())).readObject();
+        assertEquals(company.getSruReportChoices(), read.getSruReportChoices());
+    }
+
+    @Test
+    void pausedNormalizedWriterRejectsSuggestionsBeforeAnyDatabaseWrite() {
+        var company = new SSNewCompany();
+        company.setSruReportChoices(java.util.Map.of("ink2/future/4010", "future-choice"));
+        var writer = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(java.time.Clock.systemUTC());
+        org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> writer.addCompany(null, company));
+        org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> writer.updateCompany(null, company));
+    }
+
+    @Test
     void currentDatabaseObjectColumnPreservesBothIndependentIds() throws Exception {
         try (var connection = DriverManager.getConnection("jdbc:hsqldb:mem:identity_" + UUID.randomUUID(), "SA", "")) {
             try (var statement = connection.createStatement()) {
@@ -53,6 +79,7 @@ class SSCompanyIdentityTest {
             company.setLegalForm("future-form");
             company.setDeclarationType("ink4");
             company.setVatPeriod(12);
+            company.setSruReportChoices(java.util.Map.of("ink2/future/4010", "future-choice"));
             try (var statement = connection.prepareStatement("INSERT INTO tbl_company VALUES(1,?)")) {
                 statement.setObject(1, company);
                 statement.executeUpdate();
@@ -63,6 +90,7 @@ class SSCompanyIdentityTest {
                 assertEquals("future-form", read.getLegalForm());
                 assertEquals("ink4", read.getDeclarationType());
                 assertEquals(12, read.getVatPeriod());
+                assertEquals(company.getSruReportChoices(), read.getSruReportChoices());
             }
         }
     }

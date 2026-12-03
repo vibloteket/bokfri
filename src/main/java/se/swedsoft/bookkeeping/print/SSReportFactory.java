@@ -3,6 +3,7 @@ package se.swedsoft.bookkeeping.print;
 
 import net.sf.jasperreports.engine.JRException;
 import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.service.sru.Ink2YearSnapshot;
 import se.swedsoft.bookkeeping.calc.SSOCRNumber;
 import se.swedsoft.bookkeeping.calc.math.*;
 import se.swedsoft.bookkeeping.calc.util.SSAutoIncrement;
@@ -659,6 +660,11 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
      * @param yearData
      */
     public static void buildAccountDiagramReport(final SSMainFrame iMainFrame, final ResourceBundle bundle, final SSNewAccountingYear yearData) {
+        var company = SSDB.getInstance().getCurrentCompany();
+        if ("ink2".equals(company.getDeclarationType())) {
+            buildInk2AccountDiagramReport(iMainFrame, bundle, yearData, company);
+            return;
+        }
         List<SSAccount> iAccounts = SSDB.getInstance().getAccounts();
 
         List<SSAccount> iAccountsWithoutSRUCode = SSAccountMath.getAccountsWithoutSRUCode(
@@ -678,10 +684,50 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
 
     }
 
-    /**
-     *
-     * @param iMainFrame
-     */
+    /** Reviews one explicit year's snapshot; suggestions are separate from legacy account/SIE mappings. */
+    private static void buildInk2AccountDiagramReport(SSMainFrame owner, ResourceBundle bundle,
+            SSNewAccountingYear year, SSNewCompany company) {
+        try {
+            var snapshot = Ink2YearSnapshot.capture(year, year.getVouchers());
+            var dialog = new SSInk2ReviewDialog(owner, snapshot, company.getSruReportChoices());
+            Optional<SSInk2ReviewDialog.Accepted> result;
+            try {
+                result = dialog.review();
+            } finally {
+                dialog.dispose();
+            }
+            if (result.isEmpty()) {
+                return;
+            }
+            var accepted = result.orElseThrow();
+            if (accepted.saveSuggestions() && !accepted.suggestions().equals(accepted.originalSuggestions())) {
+                var db = SSDB.getInstance();
+                var fresh = db.getCompany(company).orElseThrow();
+                if (!fresh.getSruReportChoices().equals(accepted.originalSuggestions())) {
+                    throw new IllegalStateException(bundle.getString("ink2review.changed_suggestions"));
+                }
+                fresh.setSruReportChoices(accepted.suggestions());
+                db.updateCompany(fresh);
+                // The legacy updater logs SQL failures; verify actual persistence before reporting saved suggestions.
+                if (!db.getCompany(fresh).orElseThrow().getSruReportChoices().equals(accepted.suggestions())) {
+                    throw new IllegalStateException(bundle.getString("ink2review.save_failed"));
+                }
+            }
+            var printer = new SSInk2AccountDiagramPrinter(company, accepted);
+            printer.setBundle(bundle);
+            SSProgressDialog.runProgress(owner, () -> printer.preview(owner));
+        } catch (IllegalArgumentException | IllegalStateException | java.util.NoSuchElementException failure) {
+            LOG.warn("INK2 underlay was not created", failure);
+            String detail = failure instanceof Ink2YearSnapshot.InputError invalid
+                    ? bundle.getString("ink2review.input." + invalid.issue().name()) + " " + invalid.detail()
+                    : failure instanceof IllegalStateException ? failure.getMessage()
+                    : bundle.getString("ink2review.input.INVALID");
+            JOptionPane.showMessageDialog(owner, bundle.getString("ink2review.cannot_build") + "\n" + detail,
+                    bundle.getString("ink2review.title"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /** Opens the order-list report for the main frame. */
     public static void OrderListReport(final SSMainFrame iMainFrame) {
         SSOrderListDialog iDialog = new SSOrderListDialog(iMainFrame);
 

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport name="Ink2Review" pageWidth="595" pageHeight="842" columnWidth="515" leftMargin="40" rightMargin="40" topMargin="30" bottomMargin="30">
+    <field name="code" class="java.lang.String"/>
+    <field name="label" class="java.lang.String"/>
+    <field name="evidence" class="java.lang.String"/>
+    <field name="amount" class="java.math.BigDecimal"/>
+    <columnHeader height="20">
+        <element kind="textField" x="0" y="0" width="80" height="16" fontSize="8.0" bold="true"><expression><![CDATA[$R{ink2review.report_code}]]></expression></element>
+        <element kind="textField" x="80" y="0" width="340" height="16" fontSize="8.0" bold="true"><expression><![CDATA[$R{ink2review.report_post}]]></expression></element>
+        <element kind="textField" x="430" y="0" width="85" height="16" fontSize="8.0" bold="true" hTextAlign="Right"><expression><![CDATA[$R{ink2review.report_amount}]]></expression></element>
+    </columnHeader>
+    <detail>
+        <band height="30" splitType="Stretch">
+            <element kind="textField" x="0" y="0" width="78" height="14" fontSize="8.0" blankWhenNull="true" textAdjust="StretchHeight"><expression><![CDATA[$F{code}]]></expression></element>
+            <element kind="textField" x="80" y="0" width="340" height="14" fontSize="9.0" blankWhenNull="true" textAdjust="StretchHeight"><expression><![CDATA[$F{label}]]></expression></element>
+            <element kind="textField" positionType="Float" x="80" y="14" width="340" height="12" fontSize="7.0" forecolor="#555555" blankWhenNull="true" textAdjust="StretchHeight"><expression><![CDATA[$F{evidence}]]></expression></element>
+            <element kind="textField" x="430" y="0" width="85" height="14" fontSize="9.0" hTextAlign="Right" pattern="#,##0.00" blankWhenNull="true"><expression><![CDATA[$F{amount}]]></expression></element>
+            <element kind="line" positionType="Float" x="0" y="29" width="515" height="1" forecolor="#DDDDDD"/>
+        </band>
+    </detail>
+</jasperReport>
