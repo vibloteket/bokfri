@@ -54,6 +54,35 @@ class CompanyDetailsStagingConverterTest {
         }
     }
 
+    @Test
+    void pausedConvertersRejectIdentityBeforeAnyDestinationWrites() throws Exception {
+        try (Connection legacy = connection("identity_legacy"); Connection target = connection("identity_target")) {
+            createLegacySchema(legacy);
+            new SchemaMigrationRunner(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))
+                    .migrate(target, NormalizedSchemaMigrations.load());
+            SSNewCompany company = company();
+            company.setLegalForm("future-form");
+            company.setDeclarationType("ink2");
+            try (var insert = legacy.prepareStatement("INSERT INTO tbl_company (id,company) VALUES (?,?)")) {
+                insert.setInt(1, 7);
+                insert.setObject(2, company);
+                insert.executeUpdate();
+                legacy.commit();
+            }
+            org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class,
+                    () -> new AccountingCoreStagingConverter().convert(legacy, target));
+            org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class,
+                    () -> new CompanyDetailsStagingConverter().convert(legacy, target));
+            var writer = new NormalizedAccountingWriter(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+            org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class,
+                    () -> writer.addCompany(target, company));
+            org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class,
+                    () -> writer.updateCompany(target, company));
+            assertThat(count(target, "company")).isZero();
+            assertThat(count(legacy, "tbl_company")).isEqualTo(1);
+        }
+    }
+
     private static SSNewCompany company() throws Exception {
         SSNewCompany c=new SSNewCompany();c.setId(7);c.setName("Exempel AB");
         c.setPhone("1");c.setPhone2("2");c.setTelefax("3");c.setResidence("Stockholm");

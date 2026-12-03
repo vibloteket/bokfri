@@ -110,6 +110,10 @@ public class SSNewCompany implements Serializable {    private static final Logg
 
     private boolean iRoundingOff;
 
+    // Optional string IDs: absent legacy fields deserialize as null; future IDs remain intact.
+    private String iLegalForm;
+    private String iDeclarationType;
+
     private Integer iVatPeriod;
 
     private SSMailServer iMailServer;
@@ -263,6 +267,26 @@ public class SSNewCompany implements Serializable {    private static final Logg
     }
 
     // ///////////////////////////////////////////////////
+
+    /** Returns the company legal-form ID, or null when it has not been specified. */
+    public String getLegalForm() {
+        return iLegalForm;
+    }
+
+    /** Stores an explicit legal-form ID without inferring or changing any other setting. */
+    public void setLegalForm(String legalForm) {
+        iLegalForm = legalForm;
+    }
+
+    /** Returns the company declaration-type ID, or null when it has not been specified. */
+    public String getDeclarationType() {
+        return iDeclarationType;
+    }
+
+    /** Stores an explicit declaration-type ID; unknown IDs are preserved for compatibility. */
+    public void setDeclarationType(String declarationType) {
+        iDeclarationType = declarationType;
+    }
 
     public boolean isRoundingOff() {
         return iRoundingOff;

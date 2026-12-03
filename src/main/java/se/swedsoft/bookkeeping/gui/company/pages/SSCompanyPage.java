@@ -57,7 +57,27 @@ public abstract class SSCompanyPage {
         this.iDialog = iDialog;
     }
 
-    // public static SSNewCompanyPage getInstance();
+    /** Keeps an absent legacy text value absent when its editor was left empty. */
+    protected static String editedText(String original, JTextField field) {
+        String edited = field.getText();
+        return original == null && edited.isEmpty() ? null : edited;
+    }
+
+    /** Preserves Enter-to-next-field navigation in the reorganized settings pages. */
+    protected static void followOnEnter(java.awt.Component... fields) {
+        for (int i = 0; i + 1 < fields.length; i++) {
+            java.awt.Component next = fields[i + 1];
+            fields[i].addKeyListener(new java.awt.event.KeyAdapter() {
+                @Override
+                public void keyPressed(java.awt.event.KeyEvent event) {
+                    if (event.getKeyCode() == java.awt.event.KeyEvent.VK_ENTER) {
+                        event.consume();
+                        SwingUtilities.invokeLater(next::requestFocusInWindow);
+                    }
+                }
+            });
+        }
+    }
 
     @Override
     public String toString() {

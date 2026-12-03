@@ -30,7 +30,6 @@ public class SSCompanyDialog {
         SSCompanySettingsDialog iDialog = new SSCompanySettingsDialog(iMainFrame,
                 bundle.getString("companyframe.edit.title"));
 
-        iDialog.setSize(700, 550);
         iDialog.setLocationRelativeTo(iMainFrame);
 
         iDialog.setCompany(pCompany);
@@ -73,7 +72,6 @@ public class SSCompanyDialog {
         SSCompanySettingsDialog iDialog = new SSCompanySettingsDialog(iMainFrame,
                 bundle.getString("companyframe.editcurrent.title"));
 
-        iDialog.setSize(700, 550);
         iDialog.setLocationRelativeTo(iMainFrame);
 
         iDialog.setCompany(pCompany);
@@ -113,7 +111,6 @@ public class SSCompanyDialog {
         SSCompanySettingsDialog iDialog = new SSCompanySettingsDialog(iMainFrame,
                 bundle.getString("companyframe.new.title"));
 
-        iDialog.setSize(700, 550);
         iDialog.setLocationRelativeTo(iMainFrame);
 
         iDialog.setCompany(new SSNewCompany());

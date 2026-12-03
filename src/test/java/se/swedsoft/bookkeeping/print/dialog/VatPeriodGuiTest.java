@@ -200,18 +200,9 @@ class VatPeriodGuiTest {
                 choice.setSelectedIndex(2);
                 assertTrue(choice.isShowing());
                 assertTrue(choice.getWidth() >= choice.getPreferredSize().width);
-                // The unrelated fixed-size layout defect remains #279. As in the rounding test,
-                // allow explicit user resizing if native controls are clipped on this platform.
                 var cancel = buttons(dialog).getCancelButton();
-                var bounds = new java.awt.Rectangle(cancel.getLocationOnScreen(), cancel.getSize());
-                if (!dialog.getBounds().contains(bounds)
-                        || !cancel.getVisibleRect().contains(0, 0, cancel.getWidth(), cancel.getHeight())) {
-                    var preferred = dialog.getPreferredSize();
-                    System.out.println("Legacy dialog clipping (#279); resize test viewport to " + preferred);
-                    dialog.pack();
-                    dialog.setSize(Math.max(700, preferred.width), Math.max(550, preferred.height));
-                    dialog.validate();
-                }
+                assertTrue(dialog.getBounds().contains(new java.awt.Rectangle(cancel.getLocationOnScreen(), cancel.getSize())));
+                assertTrue(cancel.getVisibleRect().contains(0, 0, cancel.getWidth(), cancel.getHeight()));
                 return null;
             });
             click(robot, edt(() -> save ? buttons(dialog).getOkButton() : buttons(dialog).getCancelButton()));

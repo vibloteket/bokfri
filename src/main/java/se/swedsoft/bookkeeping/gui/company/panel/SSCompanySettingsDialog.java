@@ -36,6 +36,8 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
     private JPanel iContainer;
 
     private JList<SSCompanyPage> iNavigator;
+    private JScrollPane iNavigationScroll;
+    private final JScrollPane iPageScroll = new JScrollPane();
 
     /**
      *
@@ -48,13 +50,11 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
         iPages = new LinkedList<>();
         iPages.add(new SSCompanyPageGeneral(this));
         iPages.add(new SSCompanyPageAddress(this));
-        iPages.add(new SSCompanyPageAdditional(this));
+        iPages.add(new SSCompanyPageInvoicePayment(this));
         iPages.add(new SSCompanyPageStandardText(this));
         iPages.add(new SSCompanyPageDefaultAccount(this));
         iPages.add(new SSCompanyPageTax(this));
         iPages.add(new SSCompanyPageAutoIncrement(this));
-
-        setPanel(iPanel);
 
         iButtonPanel.addOkActionListener(e -> closeDialog(JOptionPane.OK_OPTION));
 
@@ -63,14 +63,98 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
 	getRootPane().setDefaultButton(iButtonPanel.getOkButton());
 
         iContainer.setLayout(new BorderLayout());
+        iContainer.add(iPageScroll, BorderLayout.CENTER);
+        iPageScroll.getVerticalScrollBar().setUnitIncrement(iNavigator.getFontMetrics(iNavigator.getFont()).getHeight());
 
         iNavigator.setModel(new DefaultComboBoxModel<>(iPages.toArray(SSCompanyPage[]::new)));
         iNavigator.addListSelectionListener(this);
-        iNavigator.setFixedCellHeight(24);
-
         iNavigator.setCellRenderer(new NavigatorCellRenderer());
+        iNavigationScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        int navigationWidth = 0;
+        int navigationHeight = 0;
+        for (int index = 0; index < iPages.size(); index++) {
+            var cell = iNavigator.getCellRenderer().getListCellRendererComponent(
+                    iNavigator, iPages.get(index), index, false, false).getPreferredSize();
+            navigationWidth = Math.max(navigationWidth, cell.width);
+            navigationHeight = Math.max(navigationHeight, cell.height);
+            keepFocusedFieldsVisible(iPages.get(index).getPanel());
+        }
+        iNavigator.setFixedCellHeight(navigationHeight + 8);
+        navigationWidth += iNavigationScroll.getVerticalScrollBar().getPreferredSize().width + 12;
+        iNavigationScroll.setPreferredSize(new Dimension(navigationWidth, 0));
+        iNavigationScroll.setMinimumSize(new Dimension(navigationWidth, 0));
         iNavigator.setSelectedIndex(0);
+        setPanel(iPanel);
+        sizeToScreen();
+    }
 
+    private static void keepFocusedFieldsVisible(Container parent) {
+        for (Component component : parent.getComponents()) {
+            if (component instanceof JComponent field) {
+                field.addFocusListener(new java.awt.event.FocusAdapter() {
+                    @Override
+                    public void focusGained(java.awt.event.FocusEvent event) {
+                        SwingUtilities.invokeLater(() -> {
+                            // JTextField.scrollRectToVisible scrolls its text, not the enclosing viewport.
+                            // Scroll the editor's parent coordinates, and ignore stale focus notifications.
+                            if (field.isFocusOwner() && field.getParent() instanceof JComponent parent) {
+                                parent.scrollRectToVisible(field.getBounds());
+                            }
+                        });
+                    }
+                });
+            }
+            if (component instanceof Container child) keepFocusedFieldsVisible(child);
+        }
+    }
+
+    /** Sizes the real dialog from page/font metrics, bounded by the usable screen. */
+    public void sizeToScreen() {
+        Dimension page = new Dimension();
+        for (SSCompanyPage item : iPages) {
+            Dimension preferred = item.getPanel().getPreferredSize();
+            page.width = Math.max(page.width, preferred.width);
+            page.height = Math.max(page.height, preferred.height);
+        }
+        Rectangle available = usableScreen();
+        int navigationWidth = iNavigationScroll.getPreferredSize().width;
+        // Bound the viewport BEFORE packing. Packing an entire long page then shrinking
+        // queued an oversized native resize that could arrive after setSize on Windows/X11.
+        iPageScroll.setPreferredSize(new Dimension(
+                Math.min(page.width + 24, Math.max(1, available.width - navigationWidth - 48)),
+                Math.min(page.height + 8, Math.max(1, available.height - iButtonPanel.getPreferredSize().height - 80))));
+        pack();
+        Dimension desired = getSize();
+        desired.width = Math.min(desired.width, available.width);
+        desired.height = Math.min(desired.height, available.height);
+        setMinimumSize(new Dimension(Math.min(desired.width, navigationWidth + 180),
+                Math.min(desired.height, iButtonPanel.getPreferredSize().height + 120)));
+        setSize(desired);
+        keepInsideUsableScreen();
+    }
+
+    /** Centers relative to the owner without allowing an oversized owner to push actions offscreen. */
+    @Override
+    public void setLocationRelativeTo(Component owner) {
+        super.setLocationRelativeTo(owner);
+        keepInsideUsableScreen();
+    }
+
+    private Rectangle usableScreen() {
+        GraphicsConfiguration configuration = getGraphicsConfiguration();
+        Rectangle available = new Rectangle(configuration.getBounds());
+        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+        available.x += insets.left + 12;
+        available.y += insets.top + 12;
+        available.width -= insets.left + insets.right + 24;
+        available.height -= insets.top + insets.bottom + 24;
+        return available;
+    }
+
+    private void keepInsideUsableScreen() {
+        Rectangle available = usableScreen();
+        setLocation(Math.max(available.x, Math.min(getX(), available.x + available.width - getWidth())),
+                Math.max(available.y, Math.min(getY(), available.y + available.height - getHeight())));
     }
 
     /**
@@ -80,17 +164,17 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
      */
     public void valueChanged(ListSelectionEvent e) {
         int iSelected = iNavigator.getSelectedIndex();
+        if (e.getValueIsAdjusting() || iSelected < 0) return;
 
         SSCompanyPage iPage = iPages.get(iSelected);
 
         iPage.setDialog(this);
 
-        iContainer.removeAll();
-        iContainer.add(iPage.getPanel(), BorderLayout.CENTER);
-        // iContainer.setPreferredSize( iPage.getPanel().getPreferredSize() );
+        iPageScroll.setViewportView(iPage.getPanel());
+        iPageScroll.getViewport().setViewPosition(new Point());
+        iContainer.revalidate();
         iContainer.validate();
-        // iContainer.resize();
-
+        iPageScroll.validate();
         repaint();
     }
 
@@ -103,6 +187,8 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
         this.iCompany = iCompany;
 
         iPages.forEach(iPage -> iPage.setCompany(iCompany));
+        sizeToScreen();
+        setLocationRelativeTo(getOwner());
     }
 
     /**
