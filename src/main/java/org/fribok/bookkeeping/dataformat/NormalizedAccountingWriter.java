@@ -75,8 +75,9 @@ public final class NormalizedAccountingWriter {
     // The normalized-format project is paused. Fail before writing rather than silently
     // discarding identity metadata that its current schema cannot represent.
     static void requireSupportedCompanyIdentity(SSNewCompany company) throws SQLException {
-        if (company.getLegalForm() != null || company.getDeclarationType() != null) {
-            throw new SQLException("Company identity metadata is not supported by the paused normalized format");
+        if (company.getLegalForm() != null || company.getDeclarationType() != null
+                || !company.getSruReportChoices().isEmpty()) {
+            throw new SQLException("Company identity/report metadata is not supported by the paused normalized format");
         }
     }
 

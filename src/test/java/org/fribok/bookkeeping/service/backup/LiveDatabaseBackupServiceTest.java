@@ -195,6 +195,7 @@ public class LiveDatabaseBackupServiceTest {
         execute("CREATE TABLE tbl_company(id INTEGER PRIMARY KEY, company OTHER)");
         var company = new se.swedsoft.bookkeeping.data.SSNewCompany();
         company.setName("Identity backup");
+        company.setSruReportChoices(java.util.Map.of("ink2/future/4010", "future-choice"));
         company.setLegalForm("future-company-form");
         company.setDeclarationType("ink3");
         company.setRoundingOff(true);
@@ -214,6 +215,7 @@ public class LiveDatabaseBackupServiceTest {
                 assertEquals("future-company-form", read.getLegalForm());
                 assertEquals("ink3", read.getDeclarationType());
                 assertEquals("Identity backup", read.getName());
+                assertEquals(company.getSruReportChoices(), read.getSruReportChoices());
                 assertTrue(read.isRoundingOff());
                 assertEquals(3, read.getVatPeriod());
             }

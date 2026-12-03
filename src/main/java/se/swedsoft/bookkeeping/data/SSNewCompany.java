@@ -113,6 +113,7 @@ public class SSNewCompany implements Serializable {    private static final Logg
     // Optional string IDs: absent legacy fields deserialize as null; future IDs remain intact.
     private String iLegalForm;
     private String iDeclarationType;
+    private Map<String, String> iSruReportChoices;
 
     private Integer iVatPeriod;
 
@@ -286,6 +287,17 @@ public class SSNewCompany implements Serializable {    private static final Logg
     /** Stores an explicit declaration-type ID; unknown IDs are preserved for compatibility. */
     public void setDeclarationType(String declarationType) {
         iDeclarationType = declarationType;
+    }
+
+    /** Returns reusable report suggestions, versioned by declaration/rule edition; not historical approval. */
+    public Map<String, String> getSruReportChoices() {
+        return iSruReportChoices == null ? java.util.Map.of()
+                : java.util.Collections.unmodifiableMap(new HashMap<>(iSruReportChoices));
+    }
+
+    /** Stores suggestions without altering account mappings or bookkeeping. Unknown keys/values are preserved. */
+    public void setSruReportChoices(Map<String, String> choices) {
+        iSruReportChoices = choices == null || choices.isEmpty() ? null : new HashMap<>(choices);
     }
 
     public boolean isRoundingOff() {

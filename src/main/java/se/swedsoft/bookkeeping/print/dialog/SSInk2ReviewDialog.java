@@ -1,0 +1,174 @@
+package se.swedsoft.bookkeeping.print.dialog;
+
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.GridLayout;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
+import java.awt.Window;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultCellEditor;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.ListSelectionModel;
+import org.fribok.bookkeeping.service.sru.Ink2MappingReview;
+import org.fribok.bookkeeping.service.sru.Ink2ReviewModel;
+import org.fribok.bookkeeping.service.sru.Ink2RuleCatalogue;
+import org.fribok.bookkeeping.service.sru.Ink2YearSnapshot;
+import se.swedsoft.bookkeeping.gui.util.SSBundle;
+
+/** Explicit review gate for INK2; closing/cancelling never saves suggestions or changes accounts. */
+public final class SSInk2ReviewDialog extends JDialog {
+    private final Ink2ReviewModel model;
+    private final JTable table;
+    private final JCheckBox acknowledged = new JCheckBox(text("acknowledge"));
+    private final JCheckBox saveSuggestions = new JCheckBox(text("save_suggestions"));
+    private final JButton create = new JButton(text("create"));
+    private final JButton cancel = new JButton(text("cancel"));
+    private final JTextArea status = new JTextArea(2, 1);
+    private final Map<String, String> originalSuggestions;
+    private Accepted accepted;
+
+    /** Immutable reviewed input; printing must not recalculate against a changed ledger. */
+    public record Accepted(Ink2YearSnapshot snapshot, Ink2MappingReview.Result result,
+            Map<String, String> originalSuggestions, Map<String, String> suggestions, boolean saveSuggestions) {
+        public Accepted {
+            if (result.requiresReview() || !snapshot.annualResultReconciles(result)
+                    || !Ink2RuleCatalogue.VERSION.equals(result.version())
+                    || !snapshot.accounts().equals(
+                            result.assignments().stream().map(Ink2MappingReview.Assignment::account).toList())) {
+                throw new IllegalArgumentException("Unresolved or mismatched INK2 review snapshot");
+            }
+            originalSuggestions = Collections.unmodifiableMap(new LinkedHashMap<>(originalSuggestions));
+            suggestions = Collections.unmodifiableMap(new LinkedHashMap<>(suggestions));
+        }
+    }
+
+    public SSInk2ReviewDialog(Window owner, Ink2YearSnapshot snapshot, Map<String, String> savedSuggestions) {
+        super(owner, text("title"), ModalityType.APPLICATION_MODAL);
+        originalSuggestions = Collections.unmodifiableMap(new LinkedHashMap<>(savedSuggestions));
+        model = new Ink2ReviewModel(snapshot, savedSuggestions);
+        table = new JTable(model) {
+            @Override
+            public String getToolTipText(java.awt.event.MouseEvent event) {
+                int row = rowAtPoint(event.getPoint());
+                int column = columnAtPoint(event.getPoint());
+                if (row < 0 || column < 0) {
+                    return null;
+                }
+                Object value = getValueAt(row, column);
+                if (value == null) {
+                    return null;
+                }
+                String escaped = value.toString().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+                return "<html><div style='width:450px'>" + escaped + "</div></html>";
+            }
+        };
+        table.setToolTipText("");
+        table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        table.setRowHeight(table.getFontMetrics(table.getFont()).getHeight() + 10);
+        var choices = new JComboBox<>(model.choices().toArray(Ink2ReviewModel.Choice[] ::new));
+        choices.setMaximumRowCount(15);
+        table.getColumnModel().getColumn(5).setCellEditor(new DefaultCellEditor(choices));
+        int[] widths = {65, 170, 110, 100, 140, 280, 100, 340};
+        for (int column = 0; column < widths.length; column++) {
+            table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
+        }
+        var panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        var introduction = new JTextArea(String.format(text("introduction"), snapshot.from(), snapshot.to(),
+                Ink2RuleCatalogue.VERSION, Ink2RuleCatalogue.SOURCE_URL));
+        introduction.setEditable(false);
+        introduction.setLineWrap(true);
+        introduction.setWrapStyleWord(true);
+        introduction.setRows(5);
+        introduction.setBackground(panel.getBackground());
+        introduction.setFocusable(false);
+        introduction.setCaretPosition(0);
+        var introductionScroll = new JScrollPane(introduction);
+        introductionScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        panel.add(introductionScroll, BorderLayout.NORTH);
+        panel.add(new JScrollPane(table), BorderLayout.CENTER);
+        var bottom = new JPanel(new BorderLayout(8, 8));
+        var confirmations = new JPanel(new GridLayout(0, 1, 0, 4));
+        status.setEditable(false);
+        status.setFocusable(false);
+        status.setLineWrap(true);
+        status.setWrapStyleWord(true);
+        status.setBackground(panel.getBackground());
+        confirmations.add(status);
+        confirmations.add(acknowledged);
+        confirmations.add(saveSuggestions);
+        bottom.add(confirmations, BorderLayout.CENTER);
+        var buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        buttons.add(cancel);
+        buttons.add(create);
+        bottom.add(buttons, BorderLayout.SOUTH);
+        panel.add(bottom, BorderLayout.SOUTH);
+        setContentPane(panel);
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        getRootPane().setDefaultButton(create);
+        model.addTableModelListener(event -> {
+            acknowledged.setSelected(false);
+            refresh();
+        });
+        acknowledged.addActionListener(event -> refresh());
+        cancel.addActionListener(event -> dispose());
+        create.addActionListener(event -> {
+            if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
+                return;
+            }
+            if (!model.canAccept() || !acknowledged.isSelected()) {
+                return;
+            }
+            accepted = new Accepted(model.snapshot(), model.result(), originalSuggestions,
+                    model.mergeSuggestions(originalSuggestions), saveSuggestions.isSelected());
+            dispose();
+        });
+        var configuration = getGraphicsConfiguration();
+        Rectangle available = new Rectangle(configuration.getBounds());
+        var insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+        available.x += insets.left + 12;
+        available.y += insets.top + 12;
+        available.width -= insets.left + insets.right + 24;
+        available.height -= insets.top + insets.bottom + 24;
+        panel.setPreferredSize(
+                new Dimension(Math.min(1100, available.width - 32), Math.min(650, available.height - 64)));
+        pack();
+        setSize(Math.min(getWidth(), available.width), Math.min(getHeight(), available.height));
+        setLocationRelativeTo(owner);
+        setLocation(Math.max(available.x, Math.min(getX(), available.x + available.width - getWidth())),
+                Math.max(available.y, Math.min(getY(), available.y + available.height - getHeight())));
+        refresh();
+    }
+
+    /** Shows the review; an empty result means no permission to print or persist anything. */
+    public Optional<Accepted> review() {
+        setVisible(true);
+        return Optional.ofNullable(accepted);
+    }
+
+    private void refresh() {
+        status.setText(text(!model.mappingsResolved() ? "status.unresolved"
+                        : model.canAccept()           ? "status.ready"
+                                                      : "status.result_mismatch"));
+        create.setEnabled(model.canAccept() && acknowledged.isSelected());
+    }
+
+    private static String text(String key) {
+        return SSBundle.getBundle().getString("ink2review." + key);
+    }
+}
