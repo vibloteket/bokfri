@@ -128,6 +128,16 @@ STANDARD_SALES_VAT_OVERRIDES = {
     3004: "MF",
 }
 
+# Reviewed against account names in the checksum-pinned BAS 2026 workbook and
+# Bokfri's VAT-return definitions; historical-plan consensus missed these (#268).
+CROSS_BORDER_VAT_OVERRIDES = {
+    4535: "TFEU", 4536: "TFEU", 4537: "TFEU",
+    4531: "TFFU", 4532: "TFFU", 4533: "TFFU",
+    4515: "VFEU", 4516: "VFEU", 4517: "VFEU",
+    4545: "IBU1", 4546: "IBU2", 4547: "IBU3",
+    3108: "VTEU", 3105: "E", 3308: "FTEU", 3305: "OTTU",
+}
+
 VAT_OVERRIDES = {
     "ink2_ab": {**SETTLEMENT_VAT_OVERRIDES, **STANDARD_SALES_VAT_OVERRIDES,
                 3100: "", 3630: "", 3910: "", 3920: ""},
@@ -366,9 +376,9 @@ def read_old_vat_codes(defaults: Path, issues: list[Issue]) -> tuple[dict[int, s
     for path in sorted(defaults.glob("*.xlsx")):
         book = load_workbook(path, read_only=True, data_only=True)
         sheet = book.worksheets[0]
-        for row in range(6, sheet.max_row + 1):
-            number_text = str(sheet.cell(row, 1).value or "").strip().removesuffix(".0")
-            vat_code = str(sheet.cell(row, 3).value or "").strip()
+        for row in sheet.iter_rows(min_row=6, max_col=3, values_only=True):
+            number_text = str(row[0] or "").strip().removesuffix(".0")
+            vat_code = str(row[2] or "").strip()
             if re.fullmatch(r"\d{4}", number_text) and vat_code:
                 candidates[int(number_text)].add(vat_code)
     consensus = {number: next(iter(codes)) for number, codes in candidates.items() if len(codes) == 1}
@@ -379,6 +389,8 @@ def read_old_vat_codes(defaults: Path, issues: list[Issue]) -> tuple[dict[int, s
 def apply_vat_codes(accounts: dict[int, Account], vat_codes: dict[int, str], plan: str) -> int:
     applied = 0
     overrides = VAT_OVERRIDES.get(plan, {})
+    if plan != "ne_k1":
+        overrides = {**CROSS_BORDER_VAT_OVERRIDES, **overrides}
     for number, account in accounts.items():
         if number in overrides:
             account.vat_code = overrides[number]
@@ -411,9 +423,9 @@ def write_xlsx(path: Path, name: str, accounts: Iterable[Account]) -> None:
 def verify_xlsx(path: Path, expected: dict[int, Account]) -> None:
     sheet = load_workbook(path, read_only=True, data_only=True).worksheets[0]
     actual: dict[int, tuple[str, str, str, str]] = {}
-    for row in range(6, sheet.max_row + 1):
-        number = int(sheet.cell(row, 1).value)
-        actual[number] = tuple(str(sheet.cell(row, col).value or "").strip() for col in range(2, 6))
+    for row in sheet.iter_rows(min_row=6, max_col=5, values_only=True):
+        number = int(row[0])
+        actual[number] = tuple(str(value or "").strip() for value in row[1:])
     if set(actual) != set(expected):
         raise RuntimeError(f"Round-trip account mismatch in {path}")
     for number, account in expected.items():

@@ -23,6 +23,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Tydligare momsperiod**: Inställningen finns nu under Moms med valen Månad, Kvartal och År. Rapportdialogen föreslår avslutad kalendermånad/kalenderkvartal eller ett känt avslutat räkenskapsårs faktiska datum, inte ett rullande antal månader. Okända äldre värden eller osäker årshistorik kräver manuell granskning; datum utanför aktivt bokföringsår kan inte godkännas. Befintliga giltiga värden och momsberäkningar ändras inte (#5). Se `docs/vat-periods.md`.
 
 ### Fixed
+- **BAS 2026 – momskopplingar och SIE-export**: Sexton konton för EU-/utlandsköp, import och försäljning har fått uttryckliga momskoder i de fem fullständiga medföljande kontoplanerna. SIE-exporten skriver inte längre ofullständiga `#SRU`-rader för tomma koder (#268). Befintliga sparade kontoplaner och år ändras inte automatiskt. SRU-kopplingar med flera möjliga BAS-koder lämnas fortsatt tomma; fullständig SRU-mappning är inte löst. Se `docs/bas-2026-mappings.md` för granskning och uppdateringsråd.
+
+### Fixed
 - **Momsavräkning vid omvänd skattskyldighet**: Momskoderna U1MI, U2MI och U3MI tas nu med när momsavräkningsverifikationen skapas och momsnettot beräknas. Utgående moms nollas därmed även för dessa konton, utan felaktig momsfordran när ingående och utgående moms tar ut varandra (#269). Befintliga verifikationer och kontoplanernas momskoder ändras inte.
 
 ### Fixed
