@@ -53,6 +53,9 @@ Den senaste publicerade versionen finns på
 [bokfri.viblo.se/download](https://bokfri.viblo.se/download/) och under
 [GitHub Releases](https://github.com/vibloteket/bokfri/releases).
 
+För underhållare: följ [releasechecklistan](RELEASING.md) för hela flödet,
+inklusive webbpublicering och kontroll av den publika download-sidan.
+
 ## Kommandoradsgränssnitt
 
 Bokfri innehåller ett engelskspråkigt, headless kommandoradsgränssnitt för

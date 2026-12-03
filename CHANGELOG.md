@@ -30,6 +30,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - Keep local database trigger callbacks on the writing thread to avoid a connection/session deadlock during company rollback and deletion after merging the 1.2.1 hotfixes.
 
 ### Added
+- Expand the maintainer release checklist with hotfix branches, GitHub Release verification,
+  mandatory website deployment and live download-link checks; link it from README and agent instructions.
+  End the checklist by asking vb to announce the release in the forum; AI agents must not publish it themselves.
 - Explicit transactional VAT history evidence recording (#75), with immutable scoped claims,
   savepoint-protected inserts and exact read-back. This records unaccepted evidence only: no
   baseline acceptance, owner/UI/CLI integration, voucher posting or startup-guard change.
