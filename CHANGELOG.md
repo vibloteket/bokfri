@@ -20,7 +20,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Anpassad inställningsdialog**: Navigeringen dimensioneras efter sidnamn och textstorlek; dialogen ryms på skärmen, långa sidor går att rulla och tangentbordsfokus hålls synligt. Spara/Avbryt kräver ingen manuell förstoring (#279).
 
 ### Changed
-- **Tydligare fakturaavrundning**: Företagsinställningen heter nu ”Avrunda slutsumman till hela kronor”, där kryss betyder aktiverad avrundning. Befintliga sparade värden behåller samma betydelse och en hjälptext skiljer inställningen från momsrapportens avrundning. Ingen avrundningsalgoritm ändras (#278). Placering och större layoutförändringar hanteras separat i #279.
+- **Tydligare fakturaavrundning**: Företagsinställningen heter nu ”Avrunda slutsumman till hela kronor”, där kryss betyder aktiverad avrundning. Befintliga sparade värden behåller samma betydelse och etiketten anger att avrundningen gäller försäljningsdokument. Ingen avrundningsalgoritm ändras (#278). Placering och större layoutförändringar hanteras separat i #279.
 
 ### Fixed
 - **Tydligare momsperiod**: Inställningen finns nu under Moms med valen Månad, Kvartal och År. Rapportdialogen föreslår avslutad kalendermånad/kalenderkvartal eller ett känt avslutat räkenskapsårs faktiska datum, inte ett rullande antal månader. Okända äldre värden eller osäker årshistorik kräver manuell granskning; datum utanför aktivt bokföringsår kan inte godkännas. Befintliga giltiga värden och momsberäkningar ändras inte (#5). Se `docs/vat-periods.md`.
