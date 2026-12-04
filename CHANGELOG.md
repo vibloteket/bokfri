@@ -13,7 +13,8 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
-- **Granskat INK2-underlag i Räkenskapsschema**: Fyrställiga BAS-fält med versionsbunden källa, gruppnettning och uttryckliga företagsval. Olösta kopplingar och avvikande årsresultat stoppar utskrift; granskade val kan sparas som förslag utan att kontonas SRU-koder eller bokföringen ändras. PDF visar källa, år, valuta och kopplingsunderlag. INK2 måste vara vald i företagsinställningarna; övriga deklarationstyper och SIE-exporten återstår i #268. Se `docs/ink2-account-diagram.md`.
+- **Granskat INK3-underlag i Räkenskapsschema**: Egen versionsbunden BAS-katalog, granskning av föreningens intäktskopplingar och avstämning av årets resultat för vald deklarationstyp INK3 (#268). SIE-export och kontokoder ändras inte. Se `docs/ink3-account-diagram.md`.
+- **Granskat INK2-underlag i Räkenskapsschema**: Fyrställiga BAS-fält med versionsbunden källa, gruppnettning och uttryckliga företagsval. Olösta kopplingar och avvikande årsresultat stoppar utskrift; granskade val kan sparas som förslag utan att kontonas SRU-koder eller bokföringen ändras. PDF visar källa, år, valuta och kopplingsunderlag. INK2 måste vara vald i företagsinställningarna; SIE-exporten hanteras separat i #268. Se `docs/ink2-account-diagram.md`.
 
 ### Changed
 - **Överskådligare företagsinställningar**: Grunduppgifter samlar företagsidentitet och kontaktuppgifter. Villkor, ränta, valuta, leverans, bankuppgifter, e-postserver och avrundning finns under Fakturering och betalning. Bolagsform och deklarationstyp kan anges separat, med uttryckligt accepterade förslag och Ej angiven för befintliga företag. Kontoplan, bokföring, momsberäkningar och SRU-kopplingar ändras inte (#279).

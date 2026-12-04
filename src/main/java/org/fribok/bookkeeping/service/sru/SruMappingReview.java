@@ -13,8 +13,8 @@ import java.util.Set;
 /**
  * Pure, review-first allocation of already calculated debit-positive account balances. No database or export writes.
  */
-public final class Ink2MappingReview {
-    private final Ink2RuleCatalogue catalogue;
+public final class SruMappingReview {
+    private final SruRuleCatalogue catalogue;
 
     /** Input balances must already have the correct balance/result period and opening-balance treatment. */
     public record Account(int number, String name, BigDecimal debitNet, String storedSruCode) {
@@ -42,6 +42,7 @@ public final class Ink2MappingReview {
         COMPANY_CHOICE,
         STORED_CONFLICT,
         GROUP_STORED_CONFLICT,
+        SOURCE_OVERLAP,
         SOURCE_CONDITION_AMBIGUOUS
     }
 
@@ -57,7 +58,7 @@ public final class Ink2MappingReview {
 
     /** Source group and explicit net basis remain visible for audit. */
     public record Group(Set<Integer> sourceAccounts, List<Integer> includedAccounts, List<Integer> excludedByReview,
-            BigDecimal net, Basis basis, String fieldCode, boolean blocked) {
+        BigDecimal net, Basis basis, String fieldCode, boolean blocked) {
         public Group {
             sourceAccounts = Collections.unmodifiableSet(new java.util.TreeSet<>(sourceAccounts));
             includedAccounts = List.copyOf(includedAccounts);
@@ -67,7 +68,7 @@ public final class Ink2MappingReview {
 
     /** A review result is not certification of a return, declaration year or filing. */
     public record Result(String version, List<Assignment> assignments, Map<String, BigDecimal> fieldAmounts,
-            List<Group> groups, Map<Integer, String> reviewedFields, Set<Integer> reviewedBasRules) {
+        List<Group> groups, Map<Integer, String> reviewedFields, Set<Integer> reviewedBasRules) {
         public Result {
             assignments = List.copyOf(assignments);
             fieldAmounts = Collections.unmodifiableMap(new LinkedHashMap<>(fieldAmounts));
@@ -81,7 +82,7 @@ public final class Ink2MappingReview {
         }
     }
 
-    public Ink2MappingReview(Ink2RuleCatalogue catalogue) {
+    public SruMappingReview(SruRuleCatalogue catalogue) {
         this.catalogue = Objects.requireNonNull(catalogue);
     }
 
@@ -106,7 +107,7 @@ public final class Ink2MappingReview {
         for (var entry : choices.entrySet()) {
             if (!accounts.containsKey(entry.getKey()) || !catalogue.fields().containsKey(entry.getValue())) {
                 throw new IllegalArgumentException(
-                        "Review choice must reference an input account and known INK2 field");
+                    "Review choice must reference an input account and known declaration field");
             }
         }
         if (!accounts.keySet().containsAll(useBas) || useBas.stream().anyMatch(choices::containsKey)) {
@@ -116,31 +117,32 @@ public final class Ink2MappingReview {
         var totals = new LinkedHashMap<String, BigDecimal>();
         catalogue.fields().keySet().forEach(code -> totals.put(code, BigDecimal.ZERO));
         var pendingGroups = new LinkedHashMap<Set<Integer>, List<Account>>();
-        var pairs = new LinkedHashMap<Set<Integer>, List<Ink2RuleCatalogue.Segment>>();
+        var pairs = new LinkedHashMap<Set<Integer>, List<SruRuleCatalogue.Segment>>();
         catalogue.segments()
-                .stream()
-                .filter(segment -> segment.sign() != 0)
-                .forEach(segment -> pairs.computeIfAbsent(segment.accounts(), key -> new ArrayList<>()).add(segment));
+            .stream()
+            .filter(segment -> segment.sign() != 0)
+            .forEach(segment -> pairs.computeIfAbsent(segment.accounts(), key -> new ArrayList<>()).add(segment));
         for (Account account : accounts.values()) {
-            var segments = catalogue.segments()
-                                   .stream()
-                                   .filter(segment -> segment.accounts().contains(account.number()))
-                                   .toList();
+            var segments =
+                catalogue.segments().stream().filter(segment -> segment.accounts().contains(account.number())).toList();
             var candidates = new LinkedHashSet<String>();
             segments.forEach(segment -> candidates.add(segment.fieldCode()));
+            var sourceCandidates = new LinkedHashSet<>(candidates);
+            var companyAlternatives = catalogue.additionalChoices(sourceCandidates);
+            candidates.addAll(companyAlternatives);
             if (choices.containsKey(account.number())) {
                 allocate(assignments, totals, account, choices.get(account.number()), Status.REVIEWED_CHOICE,
-                        candidates, Reason.EXPLICIT_FIELD);
+                    candidates, Reason.EXPLICIT_FIELD);
                 continue;
             }
             var conditional = segments.stream().filter(segment -> segment.sign() != 0).toList();
             if (!conditional.isEmpty()) {
-                var sets = conditional.stream().map(Ink2RuleCatalogue.Segment::accounts).distinct().toList();
-                var pair = sets.size() == 1 ? pairs.get(sets.getFirst()) : List.<Ink2RuleCatalogue.Segment>of();
+                var sets = conditional.stream().map(SruRuleCatalogue.Segment::accounts).distinct().toList();
+                var pair = sets.size() == 1 ? pairs.get(sets.getFirst()) : List.<SruRuleCatalogue.Segment>of();
                 // The source's 886x-889x / 884x asymmetry needs policy verification. Never manufacture a symmetric
                 // pair.
                 boolean exactPair =
-                        pair.size() == 2 && pair.stream().mapToInt(Ink2RuleCatalogue.Segment::sign).sum() == 0;
+                    pair.size() == 2 && pair.stream().mapToInt(SruRuleCatalogue.Segment::sign).sum() == 0;
                 if (!exactPair || conditional.size() != segments.size()) {
                     pending(assignments, account, candidates, Reason.SOURCE_CONDITION_AMBIGUOUS);
                 } else {
@@ -149,20 +151,28 @@ public final class Ink2MappingReview {
                 continue;
             }
             String stored = useBas.contains(account.number()) ? null : account.storedSruCode();
+            if (!companyAlternatives.isEmpty() && !useBas.contains(account.number())
+                && (stored == null || stored.isBlank())) {
+                pending(assignments, account, candidates, Reason.COMPANY_CHOICE);
+                continue;
+            }
+            // A fixed source overlap has no sign condition. A matching stored choice or explicit field can resolve it.
             if (stored != null && !stored.isBlank()) {
                 if (candidates.contains(stored)) {
                     allocate(assignments, totals, account, stored, Status.EXISTING_CHOICE, candidates,
-                            Reason.MATCHING_STORED);
+                        Reason.MATCHING_STORED);
                 } else {
                     pending(assignments, account, candidates, Reason.STORED_CONFLICT);
                 }
-            } else if (candidates.size() == 1) {
-                allocate(assignments, totals, account, candidates.iterator().next(),
-                        useBas.contains(account.number()) ? Status.REVIEWED_BAS_RULE : Status.BAS_RULE, candidates,
-                        useBas.contains(account.number()) ? Reason.EXPLICIT_BAS_FIXED : Reason.FIXED_SOURCE);
+            } else if (sourceCandidates.size() == 1) {
+                allocate(assignments, totals, account, sourceCandidates.iterator().next(),
+                    useBas.contains(account.number()) ? Status.REVIEWED_BAS_RULE : Status.BAS_RULE, candidates,
+                    useBas.contains(account.number()) ? Reason.EXPLICIT_BAS_FIXED : Reason.FIXED_SOURCE);
             } else {
                 pending(assignments, account, candidates,
-                        candidates.isEmpty() ? Reason.UNMAPPED : Reason.COMPANY_CHOICE);
+                    candidates.isEmpty()                               ? Reason.UNMAPPED
+                        : catalogue.hasSourceOverlap(sourceCandidates) ? Reason.SOURCE_OVERLAP
+                                                                       : Reason.COMPANY_CHOICE);
             }
         }
         var groups = new ArrayList<Group>();
@@ -172,48 +182,45 @@ public final class Ink2MappingReview {
             var candidates = new LinkedHashSet<String>();
             pair.forEach(segment -> candidates.add(segment.fieldCode()));
             boolean blocked = groupAccounts.stream().anyMatch(account
-                    -> !useBas.contains(account.number()) && account.storedSruCode() != null
-                            && !account.storedSruCode().isBlank());
-            Basis basis = candidates.contains("7450") ? Basis.DEBIT_MINUS_CREDIT : Basis.CREDIT_MINUS_DEBIT;
+                -> !useBas.contains(account.number()) && account.storedSruCode() != null
+                    && !account.storedSruCode().isBlank());
+            Basis basis = catalogue.closingPair(candidates) ? Basis.DEBIT_MINUS_CREDIT : Basis.CREDIT_MINUS_DEBIT;
             BigDecimal debitNet =
-                    groupAccounts.stream().map(Account::debitNet).reduce(BigDecimal.ZERO, BigDecimal::add);
+                groupAccounts.stream().map(Account::debitNet).reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal net = basis == Basis.DEBIT_MINUS_CREDIT ? debitNet : debitNet.negate();
-            String selected = blocked || net.signum() == 0 ? null
-                                                           : pair.stream()
-                                                                     .filter(segment -> segment.sign() == net.signum())
-                                                                     .findFirst()
-                                                                     .orElseThrow()
-                                                                     .fieldCode();
+            String selected = blocked || net.signum() == 0
+                ? null
+                : pair.stream().filter(segment -> segment.sign() == net.signum()).findFirst().orElseThrow().fieldCode();
             groups.add(new Group(entry.getKey(), groupAccounts.stream().map(Account::number).toList(),
-                    accounts.keySet()
-                            .stream()
-                            .filter(number -> entry.getKey().contains(number) && choices.containsKey(number))
-                            .toList(),
-                    net, basis, selected, blocked));
+                accounts.keySet()
+                    .stream()
+                    .filter(number -> entry.getKey().contains(number) && choices.containsKey(number))
+                    .toList(),
+                net, basis, selected, blocked));
             for (Account account : groupAccounts) {
                 if (blocked) {
                     pending(assignments, account, candidates, Reason.GROUP_STORED_CONFLICT);
                 } else if (selected == null) {
                     assignments.put(account.number(),
-                            new Assignment(account, Status.ZERO_GROUP, null, candidates, Reason.ZERO_GROUP));
+                        new Assignment(account, Status.ZERO_GROUP, null, candidates, Reason.ZERO_GROUP));
                 } else {
                     allocate(assignments, totals, account, selected,
-                            useBas.contains(account.number()) ? Status.REVIEWED_BAS_RULE : Status.BAS_RULE, candidates,
-                            useBas.contains(account.number()) ? Reason.REVIEWED_GROUP_NET : Reason.GROUP_NET);
+                        useBas.contains(account.number()) ? Status.REVIEWED_BAS_RULE : Status.BAS_RULE, candidates,
+                        useBas.contains(account.number()) ? Reason.REVIEWED_GROUP_NET : Reason.GROUP_NET);
                 }
             }
         }
-        return new Result(Ink2RuleCatalogue.VERSION, accounts.keySet().stream().map(assignments::get).toList(), totals,
-                groups, choices, useBas);
+        return new Result(catalogue.version(), accounts.keySet().stream().map(assignments::get).toList(), totals,
+            groups, choices, useBas);
     }
 
     private static void pending(
-            Map<Integer, Assignment> assignments, Account account, Set<String> candidates, Reason reason) {
+        Map<Integer, Assignment> assignments, Account account, Set<String> candidates, Reason reason) {
         assignments.put(account.number(), new Assignment(account, Status.NEEDS_REVIEW, null, candidates, reason));
     }
 
     private void allocate(Map<Integer, Assignment> assignments, Map<String, BigDecimal> totals, Account account,
-            String code, Status status, Set<String> candidates, Reason reason) {
+        String code, Status status, Set<String> candidates, Reason reason) {
         assignments.put(account.number(), new Assignment(account, status, code, candidates, reason));
         totals.merge(code, catalogue.fields().get(code).amount(account.debitNet()), BigDecimal::add);
     }

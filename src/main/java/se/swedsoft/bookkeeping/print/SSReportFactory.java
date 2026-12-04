@@ -3,7 +3,8 @@ package se.swedsoft.bookkeeping.print;
 
 import net.sf.jasperreports.engine.JRException;
 import org.fribok.bookkeeping.app.Path;
-import org.fribok.bookkeeping.service.sru.Ink2YearSnapshot;
+import org.fribok.bookkeeping.service.sru.SruRuleCatalogue;
+import org.fribok.bookkeeping.service.sru.SruYearSnapshot;
 import se.swedsoft.bookkeeping.calc.SSOCRNumber;
 import se.swedsoft.bookkeeping.calc.math.*;
 import se.swedsoft.bookkeeping.calc.util.SSAutoIncrement;
@@ -661,8 +662,9 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
      */
     public static void buildAccountDiagramReport(final SSMainFrame iMainFrame, final ResourceBundle bundle, final SSNewAccountingYear yearData) {
         var company = SSDB.getInstance().getCurrentCompany();
-        if ("ink2".equals(company.getDeclarationType())) {
-            buildInk2AccountDiagramReport(iMainFrame, bundle, yearData, company);
+        var catalogue = SruRuleCatalogue.forDeclaration(company.getDeclarationType());
+        if (catalogue.isPresent()) {
+            buildSruAccountDiagramReport(iMainFrame, bundle, yearData, company, catalogue.orElseThrow());
             return;
         }
         List<SSAccount> iAccounts = SSDB.getInstance().getAccounts();
@@ -685,12 +687,12 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
     }
 
     /** Reviews one explicit year's snapshot; suggestions are separate from legacy account/SIE mappings. */
-    private static void buildInk2AccountDiagramReport(SSMainFrame owner, ResourceBundle bundle,
-            SSNewAccountingYear year, SSNewCompany company) {
+    private static void buildSruAccountDiagramReport(SSMainFrame owner, ResourceBundle bundle,
+            SSNewAccountingYear year, SSNewCompany company, SruRuleCatalogue catalogue) {
         try {
-            var snapshot = Ink2YearSnapshot.capture(year, year.getVouchers());
-            var dialog = new SSInk2ReviewDialog(owner, snapshot, company.getSruReportChoices());
-            Optional<SSInk2ReviewDialog.Accepted> result;
+            var snapshot = SruYearSnapshot.capture(year, year.getVouchers());
+            var dialog = new SSSruReviewDialog(owner, catalogue, snapshot, company.getSruReportChoices());
+            Optional<SSSruReviewDialog.Accepted> result;
             try {
                 result = dialog.review();
             } finally {
@@ -703,7 +705,8 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
             if (accepted.saveSuggestions() && !accepted.suggestions().equals(accepted.originalSuggestions())) {
                 var db = SSDB.getInstance();
                 var fresh = db.getCompany(company).orElseThrow();
-                if (!fresh.getSruReportChoices().equals(accepted.originalSuggestions())) {
+                if (!catalogue.declaration().equals(fresh.getDeclarationType())
+                        || !fresh.getSruReportChoices().equals(accepted.originalSuggestions())) {
                     throw new IllegalStateException(bundle.getString("ink2review.changed_suggestions"));
                 }
                 fresh.setSruReportChoices(accepted.suggestions());
@@ -713,17 +716,18 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
                     throw new IllegalStateException(bundle.getString("ink2review.save_failed"));
                 }
             }
-            var printer = new SSInk2AccountDiagramPrinter(company, accepted);
+            var printer = new SSSruAccountDiagramPrinter(company, accepted);
             printer.setBundle(bundle);
             SSProgressDialog.runProgress(owner, () -> printer.preview(owner));
         } catch (IllegalArgumentException | IllegalStateException | java.util.NoSuchElementException failure) {
-            LOG.warn("INK2 underlay was not created", failure);
-            String detail = failure instanceof Ink2YearSnapshot.InputError invalid
+            LOG.warn("{} underlay was not created", catalogue.displayName(), failure);
+            String detail = failure instanceof SruYearSnapshot.InputError invalid
                     ? bundle.getString("ink2review.input." + invalid.issue().name()) + " " + invalid.detail()
                     : failure instanceof IllegalStateException ? failure.getMessage()
                     : bundle.getString("ink2review.input.INVALID");
-            JOptionPane.showMessageDialog(owner, bundle.getString("ink2review.cannot_build") + "\n" + detail,
-                    bundle.getString("ink2review.title"), JOptionPane.ERROR_MESSAGE);
+            String message = String.format(bundle.getString("ink2review.cannot_build"), catalogue.displayName());
+            String title = String.format(bundle.getString("ink2review.title"), catalogue.displayName());
+            JOptionPane.showMessageDialog(owner, message + "\n" + detail, title, JOptionPane.ERROR_MESSAGE);
         }
     }
 

@@ -28,8 +28,10 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.plaf.FontUIResource;
 import net.sf.jasperreports.engine.JasperPrint;
-import org.fribok.bookkeeping.service.sru.Ink2ReviewModel;
-import org.fribok.bookkeeping.service.sru.Ink2YearSnapshot;
+import org.fribok.bookkeeping.service.sru.Ink2RuleCatalogue;
+import org.fribok.bookkeeping.service.sru.SruReviewModel;
+import org.fribok.bookkeeping.service.sru.SruRuleCatalogue;
+import org.fribok.bookkeeping.service.sru.SruYearSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -43,7 +45,7 @@ import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.data.system.SSDBTestFixture;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
-import se.swedsoft.bookkeeping.print.dialog.SSInk2ReviewDialog;
+import se.swedsoft.bookkeeping.print.dialog.SSSruReviewDialog;
 import se.swedsoft.bookkeeping.print.view.SSJasperPreviewFrame;
 
 @Tag("integration")
@@ -78,11 +80,11 @@ class Ink2ReviewGuiTest {
 
     @Test
     void nativeAcknowledgementIsRequiredAgainAfterDecisionChangesWithoutResizingTheDialog() throws Exception {
-        var opened = new AtomicReference<SSInk2ReviewDialog>();
-        var result = new AtomicReference<Optional<SSInk2ReviewDialog.Accepted>>();
+        var opened = new AtomicReference<SSSruReviewDialog>();
+        var result = new AtomicReference<Optional<SSSruReviewDialog.Accepted>>();
         var done = new AtomicBoolean();
         SwingUtilities.invokeLater(() -> {
-            var dialog = new SSInk2ReviewDialog(null, snapshot(), Map.of());
+            var dialog = new SSSruReviewDialog(null, Ink2RuleCatalogue.load(), snapshot(), Map.of());
             opened.set(dialog);
             try {
                 result.set(dialog.review());
@@ -92,7 +94,7 @@ class Ink2ReviewGuiTest {
         });
         await(() -> opened.get() != null && opened.get().isShowing(), "INK2 review opens");
         var dialog = opened.get();
-        var model = edt(() -> (Ink2ReviewModel) field(dialog, "model"));
+        var model = edt(() -> (SruReviewModel) field(dialog, "model"));
         var create = edt(() -> (JButton) field(dialog, "create"));
         var acknowledge = edt(() -> (JCheckBox) field(dialog, "acknowledged"));
         assertFalse(edt(create::isEnabled));
@@ -117,39 +119,47 @@ class Ink2ReviewGuiTest {
         await(done::get, "Native create closes the review");
         assertTrue(result.get().isPresent());
         assertEquals("7512",
-                result.get()
-                        .orElseThrow()
-                        .result()
-                        .assignments()
-                        .stream()
-                        .filter(row -> row.account().number() == 4010)
-                        .findFirst()
-                        .orElseThrow()
-                        .fieldCode());
+            result.get()
+                .orElseThrow()
+                .result()
+                .assignments()
+                .stream()
+                .filter(row -> row.account().number() == 4010)
+                .findFirst()
+                .orElseThrow()
+                .fieldCode());
         assertFalse(result.get().orElseThrow().saveSuggestions());
     }
 
     @Test
     void actualFactoryCancelDoesNotPersistSuggestionsOrCreateAPreview() throws Exception {
-        actualFactory(false);
+        actualFactory(false, false);
     }
 
     @Test
     void actualFactorySavePersistsSuggestionsButNotAccountCodesAndPrintsTheSelectedYear() throws Exception {
-        actualFactory(true);
+        actualFactory(true, false);
     }
 
-    private void actualFactory(boolean save) throws Exception {
+    @Test
+    void actualFactoryReviewsAndPrintsInk3WithItsOwnFields() throws Exception {
+        actualFactory(true, true);
+    }
+
+    private void actualFactory(boolean save, boolean ink3) throws Exception {
+        var catalogue = SruRuleCatalogue.forDeclaration(ink3 ? "ink3" : "ink2").orElseThrow();
+        int reviewedAccount = ink3 ? 3890 : 4010;
+        String reviewedField = ink3 ? "8652" : "7511";
         var db = SSDB.getInstance();
         var original = db.getCompany(db.getCurrentCompany()).orElseThrow();
         var baseline = db.getCompany(db.getCurrentCompany()).orElseThrow();
-        baseline.setDeclarationType("ink2");
+        baseline.setDeclarationType(catalogue.declaration());
         baseline.setSruReportChoices(Map.of("ink4/future/4010", "future-choice"));
         db.updateCompany(baseline);
-        var year = selectedYear();
+        var year = selectedYear(ink3);
         int vouchers = db.getVouchers().size();
         int invoices = db.getInvoices().size();
-        var opened = new AtomicReference<SSInk2ReviewDialog>();
+        var opened = new AtomicReference<SSSruReviewDialog>();
         var done = new AtomicBoolean();
         var failure = new AtomicReference<Throwable>();
         try {
@@ -164,18 +174,19 @@ class Ink2ReviewGuiTest {
             });
             await(() -> {
                 for (Window window : Window.getWindows()) {
-                    if (window instanceof SSInk2ReviewDialog dialog && dialog.isShowing()) {
+                    if (window instanceof SSSruReviewDialog dialog && dialog.isShowing()) {
                         opened.set(dialog);
                     }
                 }
                 return opened.get() != null || failure.get() != null;
-            }, "Actual report factory opens INK2 review");
+            }, "Actual report factory opens " + catalogue.displayName() + " review");
             if (failure.get() != null) {
                 throw new AssertionError(failure.get());
             }
             var dialog = opened.get();
+            assertTrue(edt(dialog::getTitle).contains(catalogue.displayName()));
             edt(() -> {
-                choose((Ink2ReviewModel) field(dialog, "model"), "7511");
+                choose((SruReviewModel) field(dialog, "model"), reviewedAccount, reviewedField);
                 return null;
             });
             Robot robot = robot();
@@ -189,7 +200,8 @@ class Ink2ReviewGuiTest {
             var persisted = db.getCompany(original).orElseThrow();
             assertEquals("future-choice", persisted.getSruReportChoices().get("ink4/future/4010"));
             if (save) {
-                assertEquals("7511", persisted.getSruReportChoices().get(Ink2ReviewModel.key(4010)));
+                assertEquals(
+                    reviewedField, persisted.getSruReportChoices().get(SruReviewModel.key(catalogue, reviewedAccount)));
                 var preview = new AtomicReference<JasperPrint>();
                 await(() -> {
                     for (var frame : SSMainFrame.getInstance().getDesktopPane().getAllFrames()) {
@@ -207,25 +219,27 @@ class Ink2ReviewGuiTest {
                 byte[] pdf = net.sf.jasperreports.engine.JasperExportManager.exportReportToPdf(preview.get());
                 try (var document = org.apache.pdfbox.Loader.loadPDF(pdf)) {
                     String text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
-                    for (String expected : List.of("2026-01-01", "2026-12-31", "7511", "7550")) {
+                    for (String expected : List.of("2026-01-01", "2026-12-31", catalogue.displayName(), reviewedField,
+                             ink3 ? "8665" : "7550", catalogue.publishedFor())) {
                         assertTrue(text.contains(expected), expected + " missing from actual factory preview");
+                    }
+                    if (ink3) {
+                        assertFalse(text.contains("3.27 / 7550"));
+                        assertTrue(text.contains("5.11 / 8730"));
                     }
                 }
                 await(()
-                                -> java.util.Arrays.stream(Window.getWindows())
-                                        .noneMatch(window
-                                                -> window
-                                                                instanceof se.swedsoft.bookkeeping.gui.util.dialogs
-                                                                        .SSProgressDialog
-                                                        && window.isShowing()),
-                        "Preview worker finishes before cleanup");
+                          -> java.util.Arrays.stream(Window.getWindows())
+                              .noneMatch(window
+                                  -> window instanceof se.swedsoft.bookkeeping.gui.util.dialogs.SSProgressDialog
+                                      && window.isShowing()),
+                    "Preview worker finishes before cleanup");
             } else {
                 assertEquals(baseline.getSruReportChoices(), persisted.getSruReportChoices());
-                assertTrue(edt(
-                        ()
-                                -> java.util.Arrays.stream(SSMainFrame.getInstance().getDesktopPane().getAllFrames())
-                                        .noneMatch(
-                                                frame -> frame instanceof SSJasperPreviewFrame && frame.isVisible())));
+                assertTrue(
+                    edt(()
+                            -> java.util.Arrays.stream(SSMainFrame.getInstance().getDesktopPane().getAllFrames())
+                                .noneMatch(frame -> frame instanceof SSJasperPreviewFrame && frame.isVisible())));
             }
             assertEquals(original.isRoundingOff(), persisted.isRoundingOff());
             assertEquals(original.getVatPeriod(), persisted.getVatPeriod());
@@ -233,12 +247,12 @@ class Ink2ReviewGuiTest {
             assertEquals(vouchers, db.getVouchers().size());
             assertEquals(invoices, db.getInvoices().size());
             assertEquals(null,
-                    year.getAccounts()
-                            .stream()
-                            .filter(account -> account.getNumber() == 4010)
-                            .findFirst()
-                            .orElseThrow()
-                            .getSRUCode());
+                year.getAccounts()
+                    .stream()
+                    .filter(account -> account.getNumber() == reviewedAccount)
+                    .findFirst()
+                    .orElseThrow()
+                    .getSRUCode());
         } finally {
             if (opened.get() != null) {
                 edt(() -> {
@@ -256,32 +270,36 @@ class Ink2ReviewGuiTest {
         }
     }
 
-    private static void choose(Ink2ReviewModel model, String code) {
+    private static void choose(SruReviewModel model, String code) {
+        choose(model, 4010, code);
+    }
+
+    private static void choose(SruReviewModel model, int account, String code) {
         var choice = model.choices().stream().filter(value -> code.equals(value.id())).findFirst().orElseThrow();
         for (int row = 0; row < model.getRowCount(); row++) {
-            if (Integer.valueOf(4010).equals(model.getValueAt(row, 0))) {
+            if (Integer.valueOf(account).equals(model.getValueAt(row, 0))) {
                 model.setValueAt(choice, row, 5);
                 return;
             }
         }
-        throw new AssertionError("Missing purchase account");
+        throw new AssertionError("Missing account " + account);
     }
 
-    private static Ink2YearSnapshot snapshot() {
-        var year = selectedYear();
-        return Ink2YearSnapshot.capture(year, year.getVouchers());
+    private static SruYearSnapshot snapshot() {
+        var year = selectedYear(false);
+        return SruYearSnapshot.capture(year, year.getVouchers());
     }
 
-    private static SSNewAccountingYear selectedYear() {
+    private static SSNewAccountingYear selectedYear(boolean ink3) {
         var year = new SSNewAccountingYear();
         year.setLocalFrom(LocalDate.of(2026, 1, 1));
         year.setLocalTo(LocalDate.of(2026, 12, 31));
         var plan = new SSAccountPlan();
-        for (int number : new int[] {1930, 2081, 2099, 4010, 8999}) {
+        for (int number : ink3 ? new int[] {1930, 2061, 2069, 3890, 8999} : new int[] {1930, 2081, 2099, 4010, 8999}) {
             var account = new SSAccount(number);
             account.setDescription("Synthetic " + number);
             account.setSRUCode(switch (number) {
-                case 1930 -> "7281";
+                case 1930 -> ink3 ? "8730" : "7281";
                 case 2081 -> "7301";
                 case 2099 -> "7302";
                 default -> null;
@@ -290,10 +308,10 @@ class Ink2ReviewGuiTest {
         }
         year.setAccountPlan(plan);
         year.setInBalance(Map.of(
-                plan.getAccounts().get(0), new BigDecimal("200"), plan.getAccounts().get(1), new BigDecimal("-200")));
-        var purchase = voucher(1, 4010, 1930);
-        var closing = voucher(2, 2099, 8999);
-        year.setVouchers(List.of(purchase, closing));
+            plan.getAccounts().get(0), new BigDecimal("200"), plan.getAccounts().get(1), new BigDecimal("-200")));
+        var operation = ink3 ? voucher(1, 1930, 3890) : voucher(1, 4010, 1930);
+        var closing = ink3 ? voucher(2, 8999, 2069) : voucher(2, 2099, 8999);
+        year.setVouchers(List.of(operation, closing));
         return year;
     }
 
@@ -312,7 +330,7 @@ class Ink2ReviewGuiTest {
         return voucher;
     }
 
-    private static void assertBounded(SSInk2ReviewDialog dialog, AbstractButton... buttons) throws Exception {
+    private static void assertBounded(SSSruReviewDialog dialog, AbstractButton... buttons) throws Exception {
         var table = edt(() -> (javax.swing.JTable) field(dialog, "table"));
         await(() -> {
             Rectangle screen = new Rectangle(dialog.getGraphicsConfiguration().getBounds());
@@ -326,8 +344,8 @@ class Ink2ReviewGuiTest {
             }
             for (var button : buttons) {
                 if (!button.isShowing()
-                        || !dialog.getBounds().contains(new Rectangle(button.getLocationOnScreen(), button.getSize()))
-                        || !button.getVisibleRect().contains(0, 0, button.getWidth(), button.getHeight())) {
+                    || !dialog.getBounds().contains(new Rectangle(button.getLocationOnScreen(), button.getSize()))
+                    || !button.getVisibleRect().contains(0, 0, button.getWidth(), button.getHeight())) {
                     return false;
                 }
             }

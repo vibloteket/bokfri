@@ -25,3 +25,12 @@ https://www.bas.se/wp-content/uploads/2024/11/INK2_P1-231002_241119.xlsx
 (SHA256 `87f6be573b2e3709c659e3b63c68497a289f6189f26b0ec46460f0aebb28c79b`).
 The positive `886x–889x` versus negative `886x–889x, 884x` expression is not
 silently made symmetric: automatic allocation of those accounts requires review.
+
+## INK3 interval source fixture
+
+- Unmodified workbook: https://www.bas.se/wp-content/uploads/2024/11/INK3_P1_Intervall-241119.xlsx
+- SHA256: `414d153dd0f5812cfd6864462e3e2223f6bbaba12b648a023183f79a9b6711c5`
+- Workbook heading: **Konton i BAS 2024**; file edition: 2024-11-19.
+- `Ink3MappingReviewTest` checks all 44 numeric field rows from sheet 1 using the same
+  workbook comparison as INK2. The source note in row 66 leaves the accounts for
+  8650–8652 to the organization; the `(1)` expressions are not account intervals.

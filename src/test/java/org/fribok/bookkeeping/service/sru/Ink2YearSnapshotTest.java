@@ -28,11 +28,11 @@ class Ink2YearSnapshotTest {
         var crossed = row(9999, "999", null);
         crossed.setCrossed(true);
         voucher.addVoucherRow(crossed);
-        var snapshot = Ink2YearSnapshot.capture(year, List.of(voucher));
+        var snapshot = SruYearSnapshot.capture(year, List.of(voucher));
         assertEquals(42, snapshot.lastVoucherNumber());
         assertEquals(year.getLocalFrom(), snapshot.from());
         assertEquals(year.getLocalTo(), snapshot.to());
-        assertEquals(List.of(1930, 3010), snapshot.accounts().stream().map(Ink2MappingReview.Account::number).toList());
+        assertEquals(List.of(1930, 3010), snapshot.accounts().stream().map(SruMappingReview.Account::number).toList());
         assertEquals(0, new BigDecimal("600").compareTo(snapshot.accounts().getFirst().debitNet()));
         assertEquals(0, new BigDecimal("-100").compareTo(snapshot.accounts().getLast().debitNet()));
         year.getAccounts().getLast().setSRUCode("future-code");
@@ -45,12 +45,12 @@ class Ink2YearSnapshotTest {
     void resultOpeningBalancesAndOutOfYearVouchersCannotLeakIntoTheUnderlay() {
         var year = year();
         year.setInBalance(Map.of(year.getAccounts().getLast(), BigDecimal.ONE));
-        assertThrows(IllegalArgumentException.class, () -> Ink2YearSnapshot.capture(year, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> SruYearSnapshot.capture(year, List.of()));
         year.setInBalance(Map.of());
         assertThrows(IllegalArgumentException.class,
-                () -> Ink2YearSnapshot.capture(year, List.of(voucher(year.getLocalTo().plusDays(1)))));
+            () -> SruYearSnapshot.capture(year, List.of(voucher(year.getLocalTo().plusDays(1)))));
         assertThrows(IllegalArgumentException.class,
-                () -> Ink2YearSnapshot.capture(year, List.of(voucher(year.getLocalFrom().minusDays(1)))));
+            () -> SruYearSnapshot.capture(year, List.of(voucher(year.getLocalFrom().minusDays(1)))));
     }
 
     @Test
@@ -58,11 +58,11 @@ class Ink2YearSnapshotTest {
         var year = year();
         var voucher = voucher(year.getLocalTo());
         voucher.addVoucherRow(row(3010, "100", "100"));
-        var snapshot = Ink2YearSnapshot.capture(year, List.of(voucher));
+        var snapshot = SruYearSnapshot.capture(year, List.of(voucher));
         assertEquals(1, snapshot.accounts().size());
         assertEquals(3010, snapshot.accounts().getFirst().number());
         assertEquals(0, snapshot.accounts().getFirst().debitNet().signum());
-        assertTrue(new Ink2ReviewModel(snapshot, Map.of()).canAccept());
+        assertTrue(new SruReviewModel(Ink2RuleCatalogue.load(), snapshot, Map.of()).canAccept());
     }
 
     @Test
@@ -70,9 +70,9 @@ class Ink2YearSnapshotTest {
         var year = year();
         var voucher = voucher(year.getLocalFrom());
         voucher.addVoucherRow(row(1930, "1", null));
-        assertThrows(IllegalArgumentException.class, () -> Ink2YearSnapshot.capture(year, List.of(voucher)));
+        assertThrows(IllegalArgumentException.class, () -> SruYearSnapshot.capture(year, List.of(voucher)));
         voucher.addVoucherRow(row(9999, null, "1"));
-        assertThrows(IllegalArgumentException.class, () -> Ink2YearSnapshot.capture(year, List.of(voucher)));
+        assertThrows(IllegalArgumentException.class, () -> SruYearSnapshot.capture(year, List.of(voucher)));
     }
 
     private static SSNewAccountingYear year() {

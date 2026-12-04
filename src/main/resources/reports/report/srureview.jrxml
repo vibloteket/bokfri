@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<jasperReport name="Ink2Review" pageWidth="595" pageHeight="842" columnWidth="515" leftMargin="40" rightMargin="40" topMargin="30" bottomMargin="30">
+<jasperReport name="SruReview" pageWidth="595" pageHeight="842" columnWidth="515" leftMargin="40" rightMargin="40" topMargin="30" bottomMargin="30">
     <field name="code" class="java.lang.String"/>
     <field name="label" class="java.lang.String"/>
     <field name="evidence" class="java.lang.String"/>
