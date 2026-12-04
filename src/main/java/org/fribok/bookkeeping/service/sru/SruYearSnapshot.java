@@ -12,16 +12,16 @@ import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 
 /** Immutable annual report input. Opening balances belong only to balance-sheet accounts. */
-public record Ink2YearSnapshot(
-        LocalDate from, LocalDate to, List<Ink2MappingReview.Account> accounts, int lastVoucherNumber) {
-    public Ink2YearSnapshot {
+public record SruYearSnapshot(
+    LocalDate from, LocalDate to, List<SruMappingReview.Account> accounts, int lastVoucherNumber) {
+    public SruYearSnapshot {
         if (from == null || to == null || from.isAfter(to)) {
             throw new InputError(Issue.YEAR_DATES, null);
         }
         accounts = List.copyOf(accounts);
     }
 
-    public Ink2YearSnapshot(LocalDate from, LocalDate to, List<Ink2MappingReview.Account> accounts) {
+    public SruYearSnapshot(LocalDate from, LocalDate to, List<SruMappingReview.Account> accounts) {
         this(from, to, accounts, 0);
     }
 
@@ -55,7 +55,7 @@ public record Ink2YearSnapshot(
     }
 
     /** Captures explicit vouchers once; subsequent review and printing must use this same snapshot. */
-    public static Ink2YearSnapshot capture(SSNewAccountingYear year, List<SSVoucher> vouchers) {
+    public static SruYearSnapshot capture(SSNewAccountingYear year, List<SSVoucher> vouchers) {
         LocalDate from = year.getLocalFrom();
         LocalDate to = year.getLocalTo();
         if (from == null || to == null || from.isAfter(to)) {
@@ -111,40 +111,33 @@ public record Ink2YearSnapshot(
                 throw new InputError(Issue.UNBALANCED_VOUCHER, date);
             }
         }
-        var result = new ArrayList<Ink2MappingReview.Account>();
+        var result = new ArrayList<SruMappingReview.Account>();
         for (var entry : plan.entrySet()) {
             if (!balances.containsKey(entry.getKey())) {
                 continue; // Include activity even when the final net is zero.
             }
             var account = entry.getValue();
-            result.add(new Ink2MappingReview.Account(
-                    entry.getKey(), account.getDescription(), balances.get(entry.getKey()), account.getSRUCode()));
+            result.add(new SruMappingReview.Account(
+                entry.getKey(), account.getDescription(), balances.get(entry.getKey()), account.getSRUCode()));
         }
-        return new Ink2YearSnapshot(from, to, result, lastVoucherNumber);
+        return new SruYearSnapshot(from, to, result, lastVoucherNumber);
     }
 
     /** Both the ledger closing entry and mapped result rows must reconcile; no result is fabricated or posted. */
-    public boolean annualResultReconciles(Ink2MappingReview.Result result) {
+    public boolean annualResultReconciles(SruMappingReview.Result result) {
         BigDecimal operating = accounts.stream()
-                                       .filter(account -> account.number() >= 3000 && account.number() < 8990)
-                                       .map(Ink2MappingReview.Account::debitNet)
-                                       .reduce(BigDecimal.ZERO, BigDecimal::add)
-                                       .negate();
+                                   .filter(account -> account.number() >= 3000 && account.number() < 8990)
+                                   .map(SruMappingReview.Account::debitNet)
+                                   .reduce(BigDecimal.ZERO, BigDecimal::add)
+                                   .negate();
         BigDecimal closing = accounts.stream()
-                                     .filter(account -> account.number() >= 8990 && account.number() <= 8999)
-                                     .map(Ink2MappingReview.Account::debitNet)
-                                     .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal mapped = BigDecimal.ZERO;
-        for (var entry : result.fieldAmounts().entrySet()) {
-            int code = Integer.parseInt(entry.getKey());
-            if (code >= 7410 && code < 7450) {
-                mapped = mapped.add(entry.getValue());
-            } else if (code >= 7510 && code < 7550) {
-                mapped = mapped.subtract(entry.getValue());
-            }
-        }
-        BigDecimal declared = result.fieldAmounts().get("7450").subtract(result.fieldAmounts().get("7550"));
-        return operating.compareTo(closing) == 0 && mapped.compareTo(closing) == 0 && declared.compareTo(closing) == 0;
+                                 .filter(account -> account.number() >= 8990 && account.number() <= 8999)
+                                 .map(SruMappingReview.Account::debitNet)
+                                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        var catalogue = SruRuleCatalogue.forVersion(result.version());
+        return operating.compareTo(closing) == 0
+            && catalogue.mappedOperatingProfit(result.fieldAmounts()).compareTo(closing) == 0
+            && catalogue.declaredResult(result.fieldAmounts()).compareTo(closing) == 0;
     }
 
     private static int requireAccount(SSAccount account, Map<Integer, SSAccount> plan) {

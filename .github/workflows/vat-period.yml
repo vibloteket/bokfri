@@ -1,4 +1,4 @@
-name: Company settings and INK2 GUI
+name: Company settings and SRU GUI
 
 on:
   pull_request:
@@ -14,13 +14,14 @@ on:
       - 'src/main/java/se/swedsoft/bookkeeping/print/SSReportFactory.java'
       - 'src/main/java/se/swedsoft/bookkeeping/print/SSPrinter.java'
       - 'src/main/java/se/swedsoft/bookkeeping/print/SSReport.java'
-      - 'src/main/java/se/swedsoft/bookkeeping/print/dialog/SSInk2ReviewDialog.java'
-      - 'src/main/java/se/swedsoft/bookkeeping/print/report/SSInk2AccountDiagramPrinter.java'
-      - 'src/main/resources/reports/report/ink2review.jrxml'
+      - 'src/main/java/se/swedsoft/bookkeeping/print/dialog/SSSruReviewDialog.java'
+      - 'src/main/java/se/swedsoft/bookkeeping/print/report/SSSruAccountDiagramPrinter.java'
+      - 'src/main/resources/reports/report/srureview.jrxml'
       - 'src/main/resources/sru/**'
       - 'src/test/resources/sru/**'
       - 'src/test/java/org/fribok/bookkeeping/service/sru/**'
       - 'src/test/java/se/swedsoft/bookkeeping/print/Ink2*Test.java'
+      - 'src/test/java/se/swedsoft/bookkeeping/print/Ink3*Test.java'
       - 'src/test/java/se/swedsoft/bookkeeping/print/dialog/VatPeriodGuiTest.java'
       - 'src/main/java/se/swedsoft/bookkeeping/data/SSNewCompany.java'
       - 'src/test/java/se/swedsoft/bookkeeping/data/SSCompanyIdentityTest.java'
@@ -73,9 +74,9 @@ jobs:
           for scale in 1 1.5 2; do
             log="target/vat-period-artifacts/font-$scale.log"
             if [ "$RUNNER_OS" = Linux ]; then
-              xvfb-run -a mvn -B test -Dtest=Ink2*Test,VatReportingPeriodTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest,SSCompanyIdentityTest,SSSaleRoundingTest,NativeGuiTestSupportTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+              xvfb-run -a mvn -B test -Dtest=Ink2*Test,Ink3*Test,VatReportingPeriodTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest,SSCompanyIdentityTest,SSSaleRoundingTest,NativeGuiTestSupportTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
             else
-              mvn -B test -Dtest=Ink2*Test,VatReportingPeriodTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest,SSCompanyIdentityTest,SSSaleRoundingTest,NativeGuiTestSupportTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+              mvn -B test -Dtest=Ink2*Test,Ink3*Test,VatReportingPeriodTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest,SSCompanyIdentityTest,SSSaleRoundingTest,NativeGuiTestSupportTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
             fi
             cp -R target/surefire-reports "target/vat-period-artifacts/reports-$scale"
             tail -20 "$log"
