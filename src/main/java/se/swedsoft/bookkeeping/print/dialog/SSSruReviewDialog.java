@@ -22,15 +22,18 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.ListSelectionModel;
-import org.fribok.bookkeeping.service.sru.Ink2MappingReview;
-import org.fribok.bookkeeping.service.sru.Ink2ReviewModel;
-import org.fribok.bookkeeping.service.sru.Ink2RuleCatalogue;
-import org.fribok.bookkeeping.service.sru.Ink2YearSnapshot;
+import org.fribok.bookkeeping.service.sru.SruMappingReview;
+import org.fribok.bookkeeping.service.sru.SruReviewModel;
+import org.fribok.bookkeeping.service.sru.SruRuleCatalogue;
+import org.fribok.bookkeeping.service.sru.SruYearSnapshot;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
-/** Explicit review gate for INK2; closing/cancelling never saves suggestions or changes accounts. */
-public final class SSInk2ReviewDialog extends JDialog {
-    private final Ink2ReviewModel model;
+/**
+ * Explicit review gate for a versioned SRU declaration; closing/cancelling never saves suggestions or changes
+ * accounts.
+ */
+public final class SSSruReviewDialog extends JDialog {
+    private final SruReviewModel model;
     private final JTable table;
     private final JCheckBox acknowledged = new JCheckBox(text("acknowledge"));
     private final JCheckBox saveSuggestions = new JCheckBox(text("save_suggestions"));
@@ -41,24 +44,24 @@ public final class SSInk2ReviewDialog extends JDialog {
     private Accepted accepted;
 
     /** Immutable reviewed input; printing must not recalculate against a changed ledger. */
-    public record Accepted(Ink2YearSnapshot snapshot, Ink2MappingReview.Result result,
-            Map<String, String> originalSuggestions, Map<String, String> suggestions, boolean saveSuggestions) {
+    public record Accepted(SruYearSnapshot snapshot, SruMappingReview.Result result,
+        Map<String, String> originalSuggestions, Map<String, String> suggestions, boolean saveSuggestions) {
         public Accepted {
             if (result.requiresReview() || !snapshot.annualResultReconciles(result)
-                    || !Ink2RuleCatalogue.VERSION.equals(result.version())
-                    || !snapshot.accounts().equals(
-                            result.assignments().stream().map(Ink2MappingReview.Assignment::account).toList())) {
-                throw new IllegalArgumentException("Unresolved or mismatched INK2 review snapshot");
+                || !snapshot.accounts().equals(
+                    result.assignments().stream().map(SruMappingReview.Assignment::account).toList())) {
+                throw new IllegalArgumentException("Unresolved or mismatched SRU review snapshot");
             }
             originalSuggestions = Collections.unmodifiableMap(new LinkedHashMap<>(originalSuggestions));
             suggestions = Collections.unmodifiableMap(new LinkedHashMap<>(suggestions));
         }
     }
 
-    public SSInk2ReviewDialog(Window owner, Ink2YearSnapshot snapshot, Map<String, String> savedSuggestions) {
-        super(owner, text("title"), ModalityType.APPLICATION_MODAL);
+    public SSSruReviewDialog(
+        Window owner, SruRuleCatalogue catalogue, SruYearSnapshot snapshot, Map<String, String> savedSuggestions) {
+        super(owner, String.format(text("title"), catalogue.displayName()), ModalityType.APPLICATION_MODAL);
         originalSuggestions = Collections.unmodifiableMap(new LinkedHashMap<>(savedSuggestions));
-        model = new Ink2ReviewModel(snapshot, savedSuggestions);
+        model = new SruReviewModel(catalogue, snapshot, savedSuggestions);
         table = new JTable(model) {
             @Override
             public String getToolTipText(java.awt.event.MouseEvent event) {
@@ -80,7 +83,7 @@ public final class SSInk2ReviewDialog extends JDialog {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setRowHeight(table.getFontMetrics(table.getFont()).getHeight() + 10);
-        var choices = new JComboBox<>(model.choices().toArray(Ink2ReviewModel.Choice[] ::new));
+        var choices = new JComboBox<>(model.choices().toArray(SruReviewModel.Choice[] ::new));
         choices.setMaximumRowCount(15);
         table.getColumnModel().getColumn(5).setCellEditor(new DefaultCellEditor(choices));
         int[] widths = {65, 170, 110, 100, 140, 280, 100, 340};
@@ -90,7 +93,8 @@ public final class SSInk2ReviewDialog extends JDialog {
         var panel = new JPanel(new BorderLayout(8, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         var introduction = new JTextArea(String.format(text("introduction"), snapshot.from(), snapshot.to(),
-                Ink2RuleCatalogue.VERSION, Ink2RuleCatalogue.SOURCE_URL));
+                                             catalogue.version(), catalogue.publishedFor(), catalogue.sourceUrl())
+            + ("ink3".equals(catalogue.declaration()) ? "\n" + text("ink3_company_fields") : ""));
         introduction.setEditable(false);
         introduction.setLineWrap(true);
         introduction.setWrapStyleWord(true);
@@ -135,7 +139,7 @@ public final class SSInk2ReviewDialog extends JDialog {
                 return;
             }
             accepted = new Accepted(model.snapshot(), model.result(), originalSuggestions,
-                    model.mergeSuggestions(originalSuggestions), saveSuggestions.isSelected());
+                model.mergeSuggestions(originalSuggestions), saveSuggestions.isSelected());
             dispose();
         });
         var configuration = getGraphicsConfiguration();
@@ -146,12 +150,12 @@ public final class SSInk2ReviewDialog extends JDialog {
         available.width -= insets.left + insets.right + 24;
         available.height -= insets.top + insets.bottom + 24;
         panel.setPreferredSize(
-                new Dimension(Math.min(1100, available.width - 32), Math.min(650, available.height - 64)));
+            new Dimension(Math.min(1100, available.width - 32), Math.min(650, available.height - 64)));
         pack();
         setSize(Math.min(getWidth(), available.width), Math.min(getHeight(), available.height));
         setLocationRelativeTo(owner);
         setLocation(Math.max(available.x, Math.min(getX(), available.x + available.width - getWidth())),
-                Math.max(available.y, Math.min(getY(), available.y + available.height - getHeight())));
+            Math.max(available.y, Math.min(getY(), available.y + available.height - getHeight())));
         refresh();
     }
 
@@ -163,7 +167,7 @@ public final class SSInk2ReviewDialog extends JDialog {
 
     private void refresh() {
         status.setText(text(!model.mappingsResolved() ? "status.unresolved"
-                        : model.canAccept()           ? "status.ready"
+                : model.canAccept()                   ? "status.ready"
                                                       : "status.result_mismatch"));
         create.setEnabled(model.canAccept() && acknowledged.isSelected());
     }

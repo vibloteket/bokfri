@@ -1,0 +1,48 @@
+# BAS INK3, edition 2024-11-19; source labels accounts BAS 2024.
+# Source: https://www.bas.se/wp-content/uploads/2024/11/INK3_P1_Intervall-241119.xlsx
+# SHA256: 414d153dd0f5812cfd6864462e3e2223f6bbaba12b648a023183f79a9b6711c5
+# source-row	field-code	declaration-row	description	account-expression
+9	8720	5.1	Immateriella anläggningstillgångar	10xx
+10	8721	5.2	Byggnader och markanläggningar	1100-1129, 1131-1199
+11	8722	5.3	Mark och andra tillgångar som inte får skrivas av	1130, 1291
+12	8723	5.4	Maskiner och inventarier	121x-128x
+13	8724	5.5	Finansiella anläggningstillgångar	13xx
+14	8725	5.6	Övriga anläggningstillgångar	1290, 1292-1299
+17	8726	5.7	Varulager m.m.	14xx
+18	8727	5.8	Kundfordringar	151x-155x, 158x
+19	8728	5.9	Övriga fordringar och kortfristiga placeringar	156x-157x, 16xx, 18xx
+20	8729	5.10	Upplupna intäkter och förutbetalda kostnader	17xx
+21	8730	5.11	Kassa och bank	19xx
+24	8735	5.12	Eget kapital	206x-207x
+27	8736	5.13	Periodiseringsfonder	211x-213x
+28	8737	5.14	Övriga obeskattade reserver	215x-219x
+31	8738	5.15	Avsättningar för pensioner och liknande förpliktelser	221x, 223x
+32	8739	5.16	Övriga avsättningar	222x, 224x-229x
+35	8740	5.17	Låneskulder	23xx, 241x-243x, 245x, 248x-249x
+36	8741	5.18	Skatteskulder	25xx
+37	8742	5.19	Leverantörsskulder	244x
+38	8743	5.20	Övriga skulder	246x-247x, 26xx, 27xx, 28xx
+39	8744	5.21	Upplupna kostnader och förutbetalda intäkter	29xx
+42	8650	6.1	Medlemsavgifter	(1)
+43	8651	6.2	Serviceavgifter	(1)
+44	8652	6.3	Gåvor och bidrag	(1)
+45	8653	6.4	Nettoomsättning	30xx-37xx
+46	8654	6.5	Övriga intäkter	38xx-39xx
+47	8750	6.6	Varor och legoarbeten	40xx-49xx
+48	8751	6.7	Övriga externa kostnader	50xx-69xx
+49	8752	6.8	Personalkostnader	70xx-76xx
+50	8753	6.9	Av- och nedskrivningar	771x-773x, 775x-778x, 78xx
+51	8754	6.10	Övriga rörelsekostnader	774x, 779x, 79xx
+52	8655	6.11	Resultat från andelar i koncernföretag, intresseföretag, gemensamt styrda företag och övriga företag som det finns ett ägarintresse i	801x-803x, 811x-813x (Om netto +)
+53	8755	6.11	Resultat från andelar i koncernföretag, intresseföretag, gemensamt styrda företag och övriga företag som det finns ett ägarintresse i	801x-803x, 811x-813x (Om netto -)
+54	8656	6.12	Resultat från övriga finansiella anläggningstillgångar	821x-826x, 829x (Om netto +)
+55	8756	6.12	Resultat från övriga finansiella anläggningstillgångar	821x-826x, 829x (Om netto -)
+56	8657	6.13	Övriga finansiella intäkter t.ex. ränteintäkter och utdelningar	8300-8369, 8390-8399
+57	8757	6.14	Nedskrivning av finansiella anläggningstillgångar och kortfristiga placeringar	807x-808x, 817x-818x, 827x-828x, 837x-838x
+58	8758	6.15	Räntekostnader och liknande resultatposter	84xx
+59	8659	6.16	Bokslutsdispositioner m.m.	8810, 8819
+60	8760	6.17	Avsättning till periodiseringsfond	8810, 8811
+61	8660	6.18	Övriga bokslutsdispositioner t.ex. mottagna koncernbidrag	882x, 885x, 8860, 8865-8869, 889x
+62	8761	6.18	Övriga bokslutsdispositioner t.ex. mottagna koncernbidrag	883x, 885x, 8860, 8861-8864, 889x
+63	8762	6.19	Skatter	890x-898x
+64	8665	6.20	Resultat enligt redovisning	899x

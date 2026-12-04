@@ -10,12 +10,12 @@ import javax.swing.table.AbstractTableModel;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 /** Editable review decisions; never changes the captured ledger or account SRU properties. */
-public final class Ink2ReviewModel extends AbstractTableModel {
+public final class SruReviewModel extends AbstractTableModel {
     public static final String USE_BAS = "@bas";
-    private final Ink2YearSnapshot snapshot;
-    private final Ink2RuleCatalogue catalogue = Ink2RuleCatalogue.load();
+    private final SruYearSnapshot snapshot;
+    private final SruRuleCatalogue catalogue;
     private final Map<Integer, String> decisions = new LinkedHashMap<>();
-    private Ink2MappingReview.Result result;
+    private SruMappingReview.Result result;
     private boolean unknownChoice;
 
     /** A null ID means automatic source/stored handling, not acceptance of an unresolved mapping. */
@@ -26,16 +26,18 @@ public final class Ink2ReviewModel extends AbstractTableModel {
         }
     }
 
-    public Ink2ReviewModel(Ink2YearSnapshot snapshot, Map<String, String> savedSuggestions) {
+    public SruReviewModel(SruRuleCatalogue catalogue, SruYearSnapshot snapshot, Map<String, String> savedSuggestions) {
+        this.catalogue = catalogue;
         this.snapshot = snapshot;
         for (var account : snapshot.accounts()) {
-            decisions.put(account.number(), savedSuggestions.get(key(account.number())));
+            decisions.put(account.number(), savedSuggestions.get(key(catalogue, account.number())));
         }
         recalculate();
     }
 
-    public static String key(int account) {
-        return "ink2/" + Ink2RuleCatalogue.VERSION + "/" + account;
+    /** Saved choices are isolated by declaration and source edition. */
+    public static String key(SruRuleCatalogue catalogue, int account) {
+        return catalogue.declaration() + "/" + catalogue.version() + "/" + account;
     }
 
     private void recalculate() {
@@ -55,7 +57,7 @@ public final class Ink2ReviewModel extends AbstractTableModel {
                 unknownChoice = true;
             }
         }
-        result = new Ink2MappingReview(catalogue).calculate(snapshot.accounts(), fields, useBas);
+        result = new SruMappingReview(catalogue).calculate(snapshot.accounts(), fields, useBas);
     }
 
     /** Raw suggestions for this rule edition are updated only after an explicit Save Suggestions action. */
@@ -63,9 +65,9 @@ public final class Ink2ReviewModel extends AbstractTableModel {
         var merged = new LinkedHashMap<>(original);
         for (var decision : decisions.entrySet()) {
             if (decision.getValue() == null) {
-                merged.remove(key(decision.getKey()));
+                merged.remove(key(catalogue, decision.getKey()));
             } else {
-                merged.put(key(decision.getKey()), decision.getValue());
+                merged.put(key(catalogue, decision.getKey()), decision.getValue());
             }
         }
         return Collections.unmodifiableMap(merged);
@@ -77,10 +79,10 @@ public final class Ink2ReviewModel extends AbstractTableModel {
     public boolean canAccept() {
         return mappingsResolved() && snapshot.annualResultReconciles(result);
     }
-    public Ink2MappingReview.Result result() {
+    public SruMappingReview.Result result() {
         return result;
     }
-    public Ink2YearSnapshot snapshot() {
+    public SruYearSnapshot snapshot() {
         return snapshot;
     }
 
@@ -101,8 +103,8 @@ public final class Ink2ReviewModel extends AbstractTableModel {
         }
         var field = catalogue.fields().get(id);
         return new Choice(id,
-                field == null ? text("choice.unknown") + ": " + id
-                              : field.code() + " / " + field.declarationRow() + " " + field.description());
+            field == null ? text("choice.unknown") + ": " + id
+                          : field.code() + " / " + field.declarationRow() + " " + field.description());
     }
 
     private static String text(String key) {
@@ -141,8 +143,8 @@ public final class Ink2ReviewModel extends AbstractTableModel {
             case 6 -> assignment.fieldCode();
             case 7 ->
                 decision != null && !USE_BAS.equals(decision) && !catalogue.fields().containsKey(decision)
-                        ? text("choice.unknown")
-                        : text("reason." + assignment.reason().name());
+                    ? text("choice.unknown")
+                    : text("reason." + assignment.reason().name());
             default -> throw new IndexOutOfBoundsException();
         };
     }

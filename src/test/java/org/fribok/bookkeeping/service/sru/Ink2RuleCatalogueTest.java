@@ -18,13 +18,18 @@ import org.w3c.dom.Element;
 class Ink2RuleCatalogueTest {
     @Test
     void everyTranscribedFieldMatchesThePinnedUnmodifiedBasWorkbook() throws Exception {
+        assertEquals(84, Ink2RuleCatalogue.load().fields().size());
+        assertWorkbookMatches("/sru/INK2_P1_intervall-241119.xlsx", Ink2RuleCatalogue.load());
+    }
+
+    static void assertWorkbookMatches(String path, SruRuleCatalogue catalogue) throws Exception {
         byte[] source;
-        try (var stream = getClass().getResourceAsStream("/sru/INK2_P1_intervall-241119.xlsx")) {
+        try (var stream = Ink2RuleCatalogueTest.class.getResourceAsStream(path)) {
             assertNotNull(stream);
             source = stream.readAllBytes();
         }
-        assertEquals(Ink2RuleCatalogue.SOURCE_SHA256,
-                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
+        assertEquals(
+            catalogue.sourceHash(), HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
         var entries = new HashMap<String, byte[]>();
         try (var zip = new ZipInputStream(new ByteArrayInputStream(source))) {
             for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
@@ -37,7 +42,7 @@ class Ink2RuleCatalogueTest {
             strings.add(shared.item(i).getTextContent());
         }
         var rows = xml(entries.get("xl/worksheets/sheet1.xml")).getElementsByTagName("row");
-        var expected = new ArrayList<Ink2RuleCatalogue.Field>();
+        var expected = new ArrayList<List<String>>();
         String declarationRow = null;
         String description = null;
         for (int i = 0; i < rows.getLength(); i++) {
@@ -66,18 +71,18 @@ class Ink2RuleCatalogueTest {
             if (values.containsKey("C")) {
                 description = values.get("C");
             }
-            expected.add(new Ink2RuleCatalogue.Field(
-                    Integer.parseInt(row.getAttribute("r")), code, declarationRow, description, values.get("D")));
+            expected.add(List.of(row.getAttribute("r"), code, declarationRow, description, values.get("D")));
         }
-        assertEquals(84, expected.size());
-        assertEquals(expected, List.copyOf(Ink2RuleCatalogue.load().fields().values()));
+        assertEquals(expected, catalogue.fields().values().stream()
+                .map(field -> List.of(Integer.toString(field.sourceRow()), field.code(), field.declarationRow(),
+                        field.description(), field.expression())).toList());
     }
 
     @Test
     void newReviewLabelsAndLegacyCompanyLabelsRetainTheirSwedishEncoding() {
         var bundle = se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle();
         assertEquals("Företagsinställningar", bundle.getString("companyframe.editcurrent.title"));
-        assertEquals("Granska räkenskapsschema – INK2", bundle.getString("ink2review.title"));
+        assertEquals("Granska räkenskapsschema – INK2", String.format(bundle.getString("ink2review.title"), "INK2"));
         assertEquals("Räkenskapsår (ISO-datum)", bundle.getString("ink2review.report_year"));
     }
 
@@ -85,14 +90,14 @@ class Ink2RuleCatalogueTest {
     void sourceExpressionsKeepTheConditionalAndUnconditionalPartsSeparate() {
         var segments = Ink2RuleCatalogue.load().segments();
         assertTrue(segments.stream().anyMatch(segment
-                -> segment.fieldCode().equals("7420") && segment.sign() == 1
-                        && segment.accounts().equals(java.util.Set.of(8810))));
+            -> segment.fieldCode().equals("7420") && segment.sign() == 1
+                && segment.accounts().equals(java.util.Set.of(8810))));
         assertTrue(segments.stream().anyMatch(segment
-                -> segment.fieldCode().equals("7420") && segment.sign() == 0
-                        && segment.accounts().equals(java.util.Set.of(8819))));
+            -> segment.fieldCode().equals("7420") && segment.sign() == 0
+                && segment.accounts().equals(java.util.Set.of(8819))));
         assertTrue(segments.stream()
-                        .filter(segment -> segment.fieldCode().equals("7415"))
-                        .noneMatch(segment -> segment.accounts().contains(8113)));
+                .filter(segment -> segment.fieldCode().equals("7415"))
+                .noneMatch(segment -> segment.accounts().contains(8113)));
     }
 
     private static org.w3c.dom.Document xml(byte[] source) throws Exception {
