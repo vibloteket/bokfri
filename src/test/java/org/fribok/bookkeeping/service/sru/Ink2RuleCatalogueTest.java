@@ -43,6 +43,7 @@ class Ink2RuleCatalogueTest {
         }
         var rows = xml(entries.get("xl/worksheets/sheet1.xml")).getElementsByTagName("row");
         var expected = new ArrayList<List<String>>();
+        boolean continuationRows = path.endsWith("/NE_K1-201002.xlsx");
         String declarationRow = null;
         String description = null;
         for (int i = 0; i < rows.getLength(); i++) {
@@ -63,6 +64,12 @@ class Ink2RuleCatalogueTest {
             }
             String code = values.get("A");
             if (code == null || !code.matches("[0-9]{4}")) {
+                String expression = values.getOrDefault("D", "");
+                if (continuationRows && expression.matches("[0-9]{4}(?:–[0-9]{4})?")) {
+                    var previous = expected.getLast();
+                    expected.set(expected.size() - 1, List.of(previous.get(0), previous.get(1), previous.get(2),
+                        previous.get(3), previous.get(4) + ", " + expression));
+                }
                 continue;
             }
             if (values.containsKey("B")) {
@@ -71,7 +78,7 @@ class Ink2RuleCatalogueTest {
             if (values.containsKey("C")) {
                 description = values.get("C");
             }
-            expected.add(List.of(row.getAttribute("r"), code, declarationRow, description, values.get("D")));
+            expected.add(List.of(row.getAttribute("r"), code, declarationRow, description, values.getOrDefault("D", "")));
         }
         assertEquals(expected, catalogue.fields().values().stream()
                 .map(field -> List.of(Integer.toString(field.sourceRow()), field.code(), field.declarationRow(),

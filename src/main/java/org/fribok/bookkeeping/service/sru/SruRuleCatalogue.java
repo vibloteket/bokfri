@@ -74,10 +74,11 @@ public abstract class SruRuleCatalogue {
                     continue;
                 }
                 String[] columns = line.split("\t", -1);
-                if (columns.length != 5) {
+                if (columns.length != 5 && columns.length != 4) {
                     throw new IllegalStateException("Invalid SRU rule row");
                 }
-                var field = new Field(Integer.parseInt(columns[0]), columns[1], columns[2], columns[3], columns[4],
+                var field = new Field(Integer.parseInt(columns[0]), columns[1], columns[2], columns[3],
+                    columns.length == 5 ? columns[4] : "",
                     debitPositive.test(columns[1]));
                 if (readFields.put(field.code(), field) != null) {
                     throw new IllegalStateException("Duplicate SRU field");
@@ -204,6 +205,11 @@ public abstract class SruRuleCatalogue {
         return !companyDefinedFields.isEmpty() && codes.size() > 1;
     }
 
+    /** Whether source sign conditions apply to individual account balances. */
+    boolean usesAccountSign() {
+        return false;
+    }
+
     public boolean closingPair(Set<String> codes) {
         return codes.contains(profitField);
     }
@@ -254,6 +260,9 @@ public abstract class SruRuleCatalogue {
         }
         if (Ink4RuleCatalogue.VERSION.equals(version)) {
             return Ink4RuleCatalogue.load();
+        }
+        if (NeRuleCatalogue.K1_VERSION.equals(version) || NeRuleCatalogue.ORDINARY_VERSION.equals(version)) {
+            return NeRuleCatalogue.load(NeRuleCatalogue.K1_VERSION.equals(version));
         }
         throw new IllegalArgumentException("Unknown reviewed SRU source version");
     }

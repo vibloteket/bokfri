@@ -42,3 +42,10 @@ silently made symmetric: automatic allocation of those accounts requires review.
 - Workbook heading: **Konton i BAS 2024**; file edition: 2024-11-19.
 - `Ink4MappingReviewTest` checks all 60 field rows. Embedded cell line breaks are
   flattened to spaces; numeric intervals, source notes and signs are preserved.
+
+## NE source fixtures
+
+- K1: https://www.bas.se/wp-content/uploads/2023/10/NE_K1-201002.xlsx
+- Ordinary annual accounts: https://www.bas.se/wp-content/uploads/2023/10/NE_EJ_K1-Intervall-231002.xlsx
+- `NeMappingReviewTest` verifies both workbook hashes and all rows against the pinned TSVs.
+  The K1 transcription also includes the account entries on continuation rows.
