@@ -1,7 +1,9 @@
 package se.swedsoft.bookkeeping.gui.util;
 
 import java.awt.KeyboardFocusManager;
+import java.awt.MouseInfo;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.Window;
 import java.awt.event.InputEvent;
@@ -45,12 +47,14 @@ public final class NativeGuiTestSupport {
         }, "Native button layout settles: " + edt(button::getText));
         robot.waitForIdle();
         Point point = edt(() -> {
-            Point p = button.getLocationOnScreen();
-            p.translate(button.getWidth() / 2, button.getHeight() / 2);
-            return p;
+            Rectangle visible = button.getVisibleRect();
+            if (visible.isEmpty()) throw new AssertionError("Native button has no visible click area");
+            Point origin = button.getLocationOnScreen();
+            visible.translate(origin.x, origin.y);
+            return hoverPoint(visible, MouseInfo.getPointerInfo().getLocation());
         });
-        // MouseInfo coordinates can update before Swing receives the native enter/move event.
-        // Force a real enter, and acknowledge its delivery before pressing (never retry a click).
+        // Require an event on the button, not on unrelated dialog chrome. If the pointer is
+        // already centered, aim at a different pixel on the button to get a real mouseMoved.
         var hovered = new java.util.concurrent.atomic.AtomicBoolean();
         var entered = new java.awt.event.MouseAdapter() {
             @Override
@@ -73,38 +77,13 @@ public final class NativeGuiTestSupport {
             button.addMouseMotionListener(entered);
             return null;
         });
-        // A null getMousePosition may describe the initial state, before the away move
-        // has reached AWT. Acknowledge the actual away event so the two native moves
-        // cannot be coalesced into a no-op when the pointer starts over the target.
-        Point away = edt(() -> {
-            Point p = SwingUtilities.getRootPane(button).getContentPane().getLocationOnScreen();
-            p.translate(8, 8); // Swing content, not a native title bar.
-            if (p.equals(java.awt.MouseInfo.getPointerInfo().getLocation())) p.translate(4, 4);
-            return p;
-        });
-        var receivedAway = new java.util.concurrent.atomic.AtomicBoolean();
-        java.awt.event.AWTEventListener awayListener = event -> {
-            if (event instanceof java.awt.event.MouseEvent mouse
-                    && (mouse.getID() == java.awt.event.MouseEvent.MOUSE_MOVED
-                        || mouse.getID() == java.awt.event.MouseEvent.MOUSE_ENTERED)
-                    && mouse.getLocationOnScreen().equals(away)) {
-                receivedAway.set(true);
-            }
-        };
-        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(awayListener,
-                java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK);
         try {
-            robot.mouseMove(away.x, away.y);
-            robot.waitForIdle();
-            await(() -> receivedAway.get() && !hovered.get() && button.getMousePosition() == null,
-                    "Swing receives native pointer movement away from target");
             robot.mouseMove(point.x, point.y);
             robot.waitForIdle();
             await(() -> hovered.get() && target.isFocused(),
                     "Swing receives native mouse enter/move on " + edt(button::getText) + " at " + point
                             + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
         } finally {
-            java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(awayListener);
             edt(() -> {
                 button.removeMouseListener(entered);
                 button.removeMouseMotionListener(entered);
@@ -134,6 +113,16 @@ public final class NativeGuiTestSupport {
             robot.waitForIdle();
             edt(() -> { button.removeMouseListener(press); return null; });
         }
+    }
+
+    static Point hoverPoint(Rectangle visible, Point pointer) {
+        Point center = new Point(visible.x + visible.width / 2, visible.y + visible.height / 2);
+        if (center.equals(pointer)) {
+            if (visible.width > 1) center.x -= Math.max(1, visible.width / 4);
+            else if (visible.height > 1) center.y -= Math.max(1, visible.height / 4);
+            else throw new AssertionError("Cannot move within a one-pixel click area");
+        }
+        return center;
     }
 
     /** Waits for an EDT state transition without repeating any user action. */

@@ -5,6 +5,7 @@ import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.click;
 import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.await;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -79,9 +80,8 @@ class CompanyRoundingGuiTest {
                 page.setCompany(company);
                 var choice = (JCheckBox) field(page, "iRoundingOff");
                 assertEquals(!storedOff, choice.isSelected());
-                assertEquals("Avrunda slutsumman till hela kronor", choice.getText());
-                assertNotNull(choice.getToolTipText());
-                assertTrue(choice.getToolTipText().contains("momsrapportens"));
+                assertEquals("Avrunda slutsumman till hela kronor (gäller försäljningsdokument)", choice.getText());
+                assertNull(choice.getToolTipText());
                 assertEquals(storedOff, page.getCompany().isRoundingOff());
                 choice.doClick();
                 assertEquals(!storedOff, page.getCompany().isRoundingOff());

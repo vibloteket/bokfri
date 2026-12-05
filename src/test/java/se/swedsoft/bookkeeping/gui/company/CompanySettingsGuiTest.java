@@ -48,6 +48,7 @@ import se.swedsoft.bookkeeping.gui.company.pages.CompanyIdentityChoices;
 import se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPage;
 import se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPageGeneral;
 import se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPageInvoicePayment;
+import se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPageTax;
 import se.swedsoft.bookkeeping.gui.company.panel.SSCompanySettingsDialog;
 import se.swedsoft.bookkeeping.gui.util.SSButtonPanel;
 
@@ -132,6 +133,16 @@ class CompanySettingsGuiTest {
             assertNull(company.getDeclarationType());
             assertTrue(labels(general.getPanel()).stream().filter(label -> label.getLabelFor() != null).count() >= 13);
             assertTrue(labels(invoice.getPanel()).stream().filter(label -> label.getLabelFor() != null).count() >= 16);
+            return null;
+        });
+    }
+
+    @Test
+    void vatPeriodExplanationDescribesTheReportDateSuggestion() throws Exception {
+        edt(() -> {
+            var page = new SSCompanyPageTax(null);
+            assertTrue(labels(page.getPanel()).stream().map(JLabel::getText)
+                    .anyMatch("Styr datumförslaget i momsrapporten."::equals));
             return null;
         });
     }
