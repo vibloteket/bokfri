@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.await;
 import static se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport.click;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.Robot;
@@ -24,11 +26,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JDialog;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.plaf.FontUIResource;
 import net.sf.jasperreports.engine.JasperPrint;
 import org.fribok.bookkeeping.service.sru.Ink2RuleCatalogue;
+import org.fribok.bookkeeping.service.sru.NeRuleCatalogue;
 import org.fribok.bookkeeping.service.sru.SruReviewModel;
 import org.fribok.bookkeeping.service.sru.SruRuleCatalogue;
 import org.fribok.bookkeeping.service.sru.SruYearSnapshot;
@@ -151,12 +155,20 @@ class Ink2ReviewGuiTest {
         actualFactory(true, "ink4");
     }
 
+    @Test
+    void actualFactoryReviewsAndPrintsBothNeVariants() throws Exception {
+        actualFactory(true, "ne-k1");
+        actualFactory(true, "ne-ordinary");
+    }
+
     private void actualFactory(boolean save, String declaration) throws Exception {
-        var catalogue = SruRuleCatalogue.forDeclaration(declaration).orElseThrow();
+        boolean k1 = "ne-k1".equals(declaration);
+        boolean ne = k1 || "ne-ordinary".equals(declaration);
+        var catalogue = ne ? NeRuleCatalogue.load(k1) : SruRuleCatalogue.forDeclaration(declaration).orElseThrow();
         boolean ink3 = "ink3".equals(declaration);
         boolean ink4 = "ink4".equals(declaration);
-        int reviewedAccount = ink3 ? 3890 : 4010;
-        String reviewedField = ink3 ? "8652" : "7511";
+        int reviewedAccount = ne ? 3900 : ink3 ? 3890 : 4010;
+        String reviewedField = ne ? "7401" : ink3 ? "8652" : "7511";
         var db = SSDB.getInstance();
         var original = db.getCompany(db.getCurrentCompany()).orElseThrow();
         var baseline = db.getCompany(db.getCurrentCompany()).orElseThrow();
@@ -179,6 +191,21 @@ class Ink2ReviewGuiTest {
                     done.set(true);
                 }
             });
+            if (ne) {
+                var bundle = SSBundle.getBundle();
+                var option = new AtomicReference<JButton>();
+                await(() -> {
+                    for (Window window : Window.getWindows()) {
+                        if (window instanceof JDialog dialog && dialog.isShowing()
+                            && bundle.getString("ink2review.ne.title").equals(dialog.getTitle())) {
+                            option.set(findButton(dialog, bundle.getString(k1 ? "ink2review.ne.k1"
+                                                                           : "ink2review.ne.ordinary")));
+                        }
+                    }
+                    return option.get() != null;
+                }, "The NE variant chooser opens");
+                click(robot(), option.get());
+            }
             await(() -> {
                 for (Window window : Window.getWindows()) {
                     if (window instanceof SSSruReviewDialog dialog && dialog.isShowing()) {
@@ -227,8 +254,13 @@ class Ink2ReviewGuiTest {
                 try (var document = org.apache.pdfbox.Loader.loadPDF(pdf)) {
                     String text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
                     for (String expected : List.of("2026-01-01", "2026-12-31", catalogue.displayName(), reviewedField,
-                             ink3 ? "8665" : "7550", catalogue.publishedFor())) {
+                             ne ? "R11 / 7440" : ink3 ? "8665" : "7550", catalogue.publishedFor())) {
                         assertTrue(text.contains(expected), expected + " missing from actual factory preview");
+                    }
+                    if (ne) {
+                        assertTrue(text.contains("B9 / 7280"));
+                        assertEquals(!k1, text.contains("B11 / 7320"));
+                        assertFalse(text.contains("3.27 / 7550"));
                     }
                     if (ink4) {
                         for (String expected : List.of("2.22 / 7313", "2.23 / 7314", "Summeras i blanketten",
@@ -311,16 +343,19 @@ class Ink2ReviewGuiTest {
         year.setLocalFrom(LocalDate.of(2026, 1, 1));
         year.setLocalTo(LocalDate.of(2026, 12, 31));
         var plan = new SSAccountPlan();
+        boolean ne = declaration.startsWith("ne-");
         int[] numbers = switch (declaration) {
             case "ink3" -> new int[] {1930, 2061, 2069, 3890, 8999};
             case "ink4" -> new int[] {1930, 2020, 2029, 4010, 8999};
+            case "ne-k1" -> new int[] {1930, 2010, 3900, 8990};
+            case "ne-ordinary" -> new int[] {1930, 2010, 3900, 8999};
             default -> new int[] {1930, 2081, 2099, 4010, 8999};
         };
         for (int number : numbers) {
             var account = new SSAccount(number);
             account.setDescription("Synthetic " + number);
             account.setSRUCode(switch (number) {
-                case 1930 -> ink3 ? "8730" : "7281";
+                case 1930 -> ne ? "7280" : ink3 ? "8730" : "7281";
                 case 2081 -> "7301";
                 case 2099 -> "7302";
                 default -> null;
@@ -330,8 +365,9 @@ class Ink2ReviewGuiTest {
         year.setAccountPlan(plan);
         year.setInBalance(Map.of(
             plan.getAccounts().get(0), new BigDecimal("200"), plan.getAccounts().get(1), new BigDecimal("-200")));
-        var operation = ink3 ? voucher(1, 1930, 3890) : voucher(1, 4010, 1930);
-        var closing = ink3 ? voucher(2, 8999, 2069) : voucher(2, ink4 ? 2029 : 2099, 8999);
+        var operation = ne ? voucher(1, 1930, 3900) : ink3 ? voucher(1, 1930, 3890) : voucher(1, 4010, 1930);
+        var closing = ne ? voucher(2, numbers[3], 2010)
+                         : ink3 ? voucher(2, 8999, 2069) : voucher(2, ink4 ? 2029 : 2099, 8999);
         year.setVouchers(List.of(operation, closing));
         return year;
     }
@@ -372,6 +408,21 @@ class Ink2ReviewGuiTest {
             }
             return table.isShowing() && table.getVisibleRect().height >= table.getRowHeight() * 2;
         }, "Production review/actions and at least two ledger rows fit the screen without test resizing");
+    }
+
+    private static JButton findButton(Container container, String label) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JButton button && label.equals(button.getText())) {
+                return button;
+            }
+            if (component instanceof Container child) {
+                var button = findButton(child, label);
+                if (button != null) {
+                    return button;
+                }
+            }
+        }
+        return null;
     }
 
     private static Robot robot() throws Exception {

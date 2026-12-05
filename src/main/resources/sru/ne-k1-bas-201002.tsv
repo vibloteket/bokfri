@@ -1,0 +1,28 @@
+# BAS NE, NE_K1-201002.xlsx
+# SHA256: 15234aa24f1f127d8791fc8ce1d1a30b80c2d6503c44c19a488a50213562dc34
+# source-row	field-code	declaration-row	description	account-expression
+13	7200	B1	Immateriella anläggningstillgångar	1000
+14	7210	B2	Byggnader och markanläggningar	1110, 1150
+16	7211	B3	Mark och andra tillgångar som inte får skrivas av	1130, 1180
+18	7212	B4	Maskiner och inventarier	1220, 1230, 1240
+21	7213	B5	Övriga anläggningstillgångar	1300
+24	7240	B6	Varulager	1400
+25	7250	B7	Kundfordringar	1500
+26	7260	B8	Övriga fordringar	1600, 1650, 1700
+29	7280	B9	Kassa och bank	1910, 1920, 1930, 1940, 1970
+36	7300	B10	Eget kapital	2010, 2020–2040
+40	7380	B13	Låneskulder	2330, 2350, 2390
+43	7381	B14	Skatteskulder	2610, 2620, 2630, 2640, 2650, 2660, 2710, 2730
+51	7382	B15	Leverantörsskulder	2440
+52	7383	B16	Övriga skulder	2900
+57	7400	R1	Försäljning och utfört arbete samt övriga momspliktiga intäkter	3000, 3500, 3700, 3900
+61	7401	R2	Momsfria intäkter	3100, 3700, 3900, 3970, 3980
+66	7402	R3	Bil- och bostadsförmån m.m.	3200
+67	7403	R4	Ränteintäkter m.m.	8310, 8330
+71	7500	R5	Varor, material och tjänster	4000, 4600, 4700, 4900
+75	7501	R6	Övriga externa kostnader	5000, 5100, 5200, 5400, 5500, 5600, 5610, 5620, 5700, 5800, 5900, 6000, 6070, 6100, 6200, 6300, 6310, 6500, 6800, 6900, 6980
+96	7502	R7	Anställd personal	7000, 7300, 7400, 7500, 7600
+101	7503	R8	Räntekostnader m.m.	8410, 8430
+104	7504	R9	Avskrivningar och nedskrivningar byggnader och markanläggningar	7700, 7820, 7980
+107	7505	R10	Avskrivningar och nedskrivningar maskiner och inventarier och immateriella tillgångar	7810, 7830, 7980
+112	7440	R11	Bokfört resultat	8990

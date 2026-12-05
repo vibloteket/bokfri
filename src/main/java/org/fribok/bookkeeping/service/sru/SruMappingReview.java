@@ -43,6 +43,8 @@ public final class SruMappingReview {
         STORED_CONFLICT,
         GROUP_STORED_CONFLICT,
         SOURCE_OVERLAP,
+        ACCOUNT_SIGN,
+        ZERO_ACCOUNT_SIGN,
         SOURCE_CONDITION_AMBIGUOUS
     }
 
@@ -137,6 +139,11 @@ public final class SruMappingReview {
                 continue;
             }
             var conditional = segments.stream().filter(segment -> segment.sign() != 0).toList();
+            if (catalogue.usesAccountSign() && !conditional.isEmpty()) {
+                allocateAccountSign(assignments, totals, account, segments, candidates,
+                    useBas.contains(account.number()));
+                continue;
+            }
             if (!conditional.isEmpty()) {
                 var sets = conditional.stream().map(SruRuleCatalogue.Segment::accounts).distinct().toList();
                 var pair = sets.size() == 1 ? pairs.get(sets.getFirst()) : List.<SruRuleCatalogue.Segment>of();
@@ -213,6 +220,29 @@ public final class SruMappingReview {
         }
         return new Result(catalogue.version(), accounts.keySet().stream().map(assignments::get).toList(), totals,
             groups, choices, useBas);
+    }
+
+    private void allocateAccountSign(Map<Integer, Assignment> assignments, Map<String, BigDecimal> totals,
+        Account account, List<SruRuleCatalogue.Segment> segments, Set<String> candidates, boolean useBas) {
+        int sign = -account.debitNet().signum();
+        var eligible = new LinkedHashSet<String>();
+        for (var segment : segments) {
+            if (segment.sign() == 0 || segment.sign() == sign) {
+                eligible.add(segment.fieldCode());
+            }
+        }
+        String stored = account.storedSruCode();
+        if (eligible.isEmpty() && sign == 0) {
+            assignments.put(account.number(),
+                new Assignment(account, Status.ZERO_GROUP, null, candidates, Reason.ZERO_ACCOUNT_SIGN));
+        } else if (!useBas && stored != null && !stored.isBlank() && !eligible.contains(stored)) {
+            pending(assignments, account, candidates, Reason.STORED_CONFLICT);
+        } else if (eligible.size() == 1) {
+            allocate(assignments, totals, account, eligible.iterator().next(),
+                useBas ? Status.REVIEWED_BAS_RULE : Status.BAS_RULE, candidates, Reason.ACCOUNT_SIGN);
+        } else {
+            pending(assignments, account, candidates, Reason.SOURCE_CONDITION_AMBIGUOUS);
+        }
     }
 
     private static void pending(

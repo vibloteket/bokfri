@@ -100,6 +100,7 @@ public final class SSSruReviewDialog extends JDialog {
             + switch (catalogue.declaration()) {
                 case "ink3" -> "\n" + text("ink3_company_fields");
                 case "ink4" -> "\n" + text("ink4_partner_fields");
+                case "ne" -> "\n" + text("ne.fields");
                 default -> "";
             });
         introduction.setEditable(false);
