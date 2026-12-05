@@ -34,3 +34,11 @@ silently made symmetric: automatic allocation of those accounts requires review.
 - `Ink3MappingReviewTest` checks all 44 numeric field rows from sheet 1 using the same
   workbook comparison as INK2. The source note in row 66 leaves the accounts for
   8650–8652 to the organization; the `(1)` expressions are not account intervals.
+
+## INK4 interval source fixture
+
+- Unmodified workbook: https://www.bas.se/wp-content/uploads/2024/11/INK4_P1_Intervall-241119.xlsx
+- SHA256: `5130ddaf7751be690236498a1119242bb1942fc105c19bf0cac650bb184a13aa`
+- Workbook heading: **Konton i BAS 2024**; file edition: 2024-11-19.
+- `Ink4MappingReviewTest` checks all 60 field rows. Embedded cell line breaks are
+  flattened to spaces; numeric intervals, source notes and signs are preserved.

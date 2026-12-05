@@ -105,7 +105,7 @@ public final class SruMappingReview {
         }
         Map<Integer, String> choices = Map.copyOf(reviewedChoices);
         for (var entry : choices.entrySet()) {
-            if (!accounts.containsKey(entry.getKey()) || !catalogue.fields().containsKey(entry.getValue())) {
+            if (!accounts.containsKey(entry.getKey()) || !catalogue.isAssignable(entry.getValue())) {
                 throw new IllegalArgumentException(
                     "Review choice must reference an input account and known declaration field");
             }
@@ -115,7 +115,8 @@ public final class SruMappingReview {
         }
         var assignments = new LinkedHashMap<Integer, Assignment>();
         var totals = new LinkedHashMap<String, BigDecimal>();
-        catalogue.fields().keySet().forEach(code -> totals.put(code, BigDecimal.ZERO));
+        catalogue.fields().keySet().stream().filter(catalogue::isAssignable)
+            .forEach(code -> totals.put(code, BigDecimal.ZERO));
         var pendingGroups = new LinkedHashMap<Set<Integer>, List<Account>>();
         var pairs = new LinkedHashMap<Set<Integer>, List<SruRuleCatalogue.Segment>>();
         catalogue.segments()

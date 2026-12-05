@@ -137,7 +137,8 @@ public record SruYearSnapshot(
         var catalogue = SruRuleCatalogue.forVersion(result.version());
         return operating.compareTo(closing) == 0
             && catalogue.mappedOperatingProfit(result.fieldAmounts()).compareTo(closing) == 0
-            && catalogue.declaredResult(result.fieldAmounts()).compareTo(closing) == 0;
+            && catalogue.declaredResult(result.fieldAmounts()).compareTo(closing) == 0
+            && catalogue.additionalResultReconciles(accounts, result.fieldAmounts(), closing);
     }
 
     private static int requireAccount(SSAccount account, Map<Integer, SSAccount> plan) {
