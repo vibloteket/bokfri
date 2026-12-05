@@ -51,7 +51,7 @@ public final class SruReviewModel extends AbstractTableModel {
             }
             if (USE_BAS.equals(value)) {
                 useBas.add(decision.getKey());
-            } else if (catalogue.fields().containsKey(value)) {
+            } else if (catalogue.isAssignable(value)) {
                 fields.put(decision.getKey(), value);
             } else {
                 unknownChoice = true;
@@ -90,7 +90,7 @@ public final class SruReviewModel extends AbstractTableModel {
         var choices = new ArrayList<Choice>();
         choices.add(choice(null));
         choices.add(choice(USE_BAS));
-        catalogue.fields().keySet().forEach(code -> choices.add(choice(code)));
+        catalogue.fields().keySet().stream().filter(catalogue::isAssignable).forEach(code -> choices.add(choice(code)));
         return List.copyOf(choices);
     }
 
@@ -142,7 +142,7 @@ public final class SruReviewModel extends AbstractTableModel {
             case 5 -> choice(decision);
             case 6 -> assignment.fieldCode();
             case 7 ->
-                decision != null && !USE_BAS.equals(decision) && !catalogue.fields().containsKey(decision)
+                decision != null && !USE_BAS.equals(decision) && !catalogue.isAssignable(decision)
                     ? text("choice.unknown")
                     : text("reason." + assignment.reason().name());
             default -> throw new IndexOutOfBoundsException();

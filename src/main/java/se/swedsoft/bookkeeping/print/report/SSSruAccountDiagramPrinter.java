@@ -52,11 +52,10 @@ public final class SSSruAccountDiagramPrinter extends SSPrinter {
             accepted.snapshot().from() + " – " + accepted.snapshot().to(), null));
         lines.add(new Line("", iBundle.getString("ink2review.report_currency"),
             currency == null ? iBundle.getString("ink2review.currency_unknown") : currency, null));
-        for (var entry : accepted.result().fieldAmounts().entrySet()) {
-            var field = catalogue.fields().get(entry.getKey());
+        for (var field : catalogue.fields().values()) {
             // Include zero fields as well: absent amounts are never confused with an omitted field.
             lines.add(new Line(field.declarationRow() + " / " + field.code(), field.description(), field.expression(),
-                entry.getValue()));
+                accepted.result().fieldAmounts().get(field.code())));
         }
         lines.add(new Line("", iBundle.getString("ink2review.report_audit"), "", null));
         for (var row : accepted.result().assignments()) {

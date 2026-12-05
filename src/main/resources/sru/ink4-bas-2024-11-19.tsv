@@ -1,0 +1,64 @@
+# BAS INK4 interval table, edition 2024-11-19, labelled BAS 2024.
+# https://www.bas.se/wp-content/uploads/2024/11/INK4_P1_Intervall-241119.xlsx
+# SHA256: 5130ddaf7751be690236498a1119242bb1942fc105c19bf0cac650bb184a13aa
+# source-row	field-code	declaration-row	description	account-expression
+12	7201	2.1	Koncessioner, patent, licenser, varumärken, hyresrätter, goodwill och liknande rättigheter	1000-1087, 1089-1099
+13	7202	2.2	Förskott avseende immateriella anläggningstillgångar	1088
+16	7214	2.3	Byggnader och mark	1100-1119, 1130-1179, 1190-1199
+17	7215	2.4	Maskiner, inventarier och övriga materiella anläggningstillgångar	1200- 1279, 1290-1299
+18	7216	2.5	Förbättringsutgifter på annans fastighet	112x
+19	7217	2.6	Pågående nyanläggningar och förskott avseende materiella anläggningstillgångar	118x, 128x
+22	7236	2.7	Andelar i koncernföretag, intresseföretag, gemensamt styrda företag och övriga företag som det finns ett ägarintresse i	131x, 133x
+23	7232	2.8	Fordringar hos koncernföretag, intresseföretag, gemensamt styrda företag och övriga företag som det finns ett ägarintresse i	132x, 134x
+24	7234	2.9	Lån till delägare eller närstående	136x
+25	7237	2.10	Andra finansiella anläggningstillgångar	135x, 137x, 138x
+30	7247	2.11	Varulager	1400-1469, 1490-1499
+31	7245	2.12	Pågående arbeten för annans räkning	147x
+32	7246	2.13	Förskott till leverantör	148x
+35	7253	2.14	Kundfordringar	150x-155x, 158x-159x
+36	7264	2.15	Övriga fordringar	156x-157x, 16xx
+37	7263	2.16	Förutbetalda kostnader och upplupna intäkter	17xx
+40	7272	2.17	Kortfristiga placeringar	18xx
+43	7281	2.18	Kassa, bank och redovisningsmedel	19xx
+47	7310	2.19	Ingående kapital	2010, 2016, 2020, 2026, 2030, 2036, 2040, 2046
+48	7311	2.20	Delägarens nettouttag/nettotillskott	2011–2013, 2017–2018, 2021–2023, 2027–2028, 2031–2033, 2037–2038, 2041–2043, 2047–2048
+49	7312	2.21	Årets redovisade vinst	2019, 2029, 2039, 2049
+50	7313	2.22	Årets redovisade förlust	Om beloppet enligt rad 2.21 representerar en förlust förs det i stället till denna rad.
+51	7314	2.23	Utgående kapital	Summeras i blanketten
+58	7322	2.24	Ackumulerade överavskrivningar	215x
+59	7323	2.25	Övriga obeskattade reserver	2100-2149, 2160-2199
+62	7331	2.26	Avsättningar för pensioner och liknande förpliktelser enligt lagen (1967:531) om tryggande av pensionsförpliktelser m.m.	221x
+63	7332	2.27	Övriga avsättningar för pensioner och liknande förpliktelser	223x
+64	7333	2.28	Övriga avsättningar	2220-2229, 2240-2299
+69	7353	2.29	Skulder till koncernföretag, intresseföretag, gemensamt styrda företag och övriga företag som det finns ett ägarintresse i	236x-237x
+70	7355	2.30	Övriga skulder	2300-2359, 2380-2399
+73	7362	2.31	Förskott för kunder	242x
+74	7363	2.32	Pågående arbeten för annans räkning	243x
+75	7365	2.33	Leverantörsskulder	244x
+76	7368	2.34	Skatteskulder	25xx
+77	7371	2.35	Övriga skulder	241x, 245x-249x, 26xx-28xx
+78	7370	2.36	Upplupna kostnader och förutbetalda intäkter	29xx
+83	7410	3.1	Nettoomsättning	30xx-37xx
+84	7411	3.2	Förändring av lager av produkter i arbete, färdiga varor och pågående arbete för annans räkning	+ 4900-4909, 4930-4959, 4970-4979, 4990-4999
+85	7510	3.2	Förändring av lager av produkter i arbete, färdiga varor och pågående arbete för annans räkning	– 4900-4909, 4930-4959, 4970-4979, 4990-4999
+86	7412	3.3	Aktiverat arbete för egen räkning	38xx
+87	7413	3.4	Övriga rörelseintäkter	39xx
+88	7511	3.5	Råvaror och förnödenheter	40xx-47xx, 4910-4920
+89	7512	3.6	Handelsvaror	40xx-47xx, 496x, 498x
+90	7513	3.7	Övriga externa kostnader	50xx – 69xx
+91	7514	3.8	Personalkostnader	70xx – 76xx
+92	7515	3.9	Av- och nedskrivningar av materiella och immateriella anläggningstillgångar	7700-7739, 7750-7789, 7800-7899
+93	7535	3.10	Övriga rörelsekostnader	774x, 779x, 79xx
+94	7414	3.11	Resultat från andelar i koncernföretag	8000-8069, 8090-8099 (Om netto +)
+95	7518	3.11	Resultat från andelar i koncernföretag	8000-8069, 8090-8099 (Om netto -)
+96	7415	3.12	Resultat från andelar i intresseföretag, gemensamt styrda företag och övriga företag som det finns ett ägarintresse i	8100-8169, 8190-8199 (Om netto +)
+97	7519	3.12	Resultat från andelar i intresseföretag, gemensamt styrda företag och övriga företag som det finns ett ägarintresse i	8100-8169, 8190-8199 (Om netto -)
+98	7416	3.13	Resultat från övriga finansiella anläggningstillgångar	8200-8269, 8290-8299 (Om netto +)
+99	7520	3.13	Resultat från övriga finansiella anläggningstillgångar	8200-8269, 8290-8299 (Om netto -)
+100	7417	3.14	Övriga ränteintäkter och liknande resultatposter	8300-8369, 8390-8399
+101	7521	3.15	Nedskrivningar av finansiella  anläggnings-tillgångar och kortfristiga placeringar	807x, 808x, 817x, 818x, 827x,828x, 837x, 838x
+102	7522	3.16	Räntekostnader och liknande resultatposter	84xx
+103	7427	3.17	Bokslutsdispositioner	+ 88xx
+104	7537	3.17	Bokslutsdispositioner	– 88xx
+105	7450	3.18	Årets resultat, vinst (flyttas till p. 4.1)  (+)	+ 899x
+106	7550	3.19	Årets resultat, förlust (flyttas till p. 4.2) (-)	– 899x

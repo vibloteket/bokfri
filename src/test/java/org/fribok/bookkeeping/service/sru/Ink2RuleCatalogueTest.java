@@ -59,7 +59,7 @@ class Ink2RuleCatalogueTest {
                 if (cell.getAttribute("t").equals("s")) {
                     text = strings.get(Integer.parseInt(text));
                 }
-                values.put(cell.getAttribute("r").replaceAll("[0-9]", ""), text.strip());
+                values.put(cell.getAttribute("r").replaceAll("[0-9]", ""), text.strip().replaceAll("\\R", " "));
             }
             String code = values.get("A");
             if (code == null || !code.matches("[0-9]{4}")) {

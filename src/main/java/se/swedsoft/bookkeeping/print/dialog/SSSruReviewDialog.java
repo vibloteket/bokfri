@@ -34,6 +34,7 @@ import se.swedsoft.bookkeeping.gui.util.SSBundle;
  */
 public final class SSSruReviewDialog extends JDialog {
     private final SruReviewModel model;
+    private final String resultMismatchKey;
     private final JTable table;
     private final JCheckBox acknowledged = new JCheckBox(text("acknowledge"));
     private final JCheckBox saveSuggestions = new JCheckBox(text("save_suggestions"));
@@ -60,6 +61,8 @@ public final class SSSruReviewDialog extends JDialog {
     public SSSruReviewDialog(
         Window owner, SruRuleCatalogue catalogue, SruYearSnapshot snapshot, Map<String, String> savedSuggestions) {
         super(owner, String.format(text("title"), catalogue.displayName()), ModalityType.APPLICATION_MODAL);
+        resultMismatchKey = "ink4".equals(catalogue.declaration()) ? "status.ink4_result_mismatch"
+                                                                 : "status.result_mismatch";
         originalSuggestions = Collections.unmodifiableMap(new LinkedHashMap<>(savedSuggestions));
         model = new SruReviewModel(catalogue, snapshot, savedSuggestions);
         table = new JTable(model) {
@@ -94,7 +97,11 @@ public final class SSSruReviewDialog extends JDialog {
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         var introduction = new JTextArea(String.format(text("introduction"), snapshot.from(), snapshot.to(),
                                              catalogue.version(), catalogue.publishedFor(), catalogue.sourceUrl())
-            + ("ink3".equals(catalogue.declaration()) ? "\n" + text("ink3_company_fields") : ""));
+            + switch (catalogue.declaration()) {
+                case "ink3" -> "\n" + text("ink3_company_fields");
+                case "ink4" -> "\n" + text("ink4_partner_fields");
+                default -> "";
+            });
         introduction.setEditable(false);
         introduction.setLineWrap(true);
         introduction.setWrapStyleWord(true);
@@ -168,7 +175,7 @@ public final class SSSruReviewDialog extends JDialog {
     private void refresh() {
         status.setText(text(!model.mappingsResolved() ? "status.unresolved"
                 : model.canAccept()                   ? "status.ready"
-                                                      : "status.result_mismatch"));
+                                                      : resultMismatchKey));
         create.setEnabled(model.canAccept() && acknowledged.isSelected());
     }
 

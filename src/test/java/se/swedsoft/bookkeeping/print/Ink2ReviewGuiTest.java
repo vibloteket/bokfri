@@ -133,21 +133,28 @@ class Ink2ReviewGuiTest {
 
     @Test
     void actualFactoryCancelDoesNotPersistSuggestionsOrCreateAPreview() throws Exception {
-        actualFactory(false, false);
+        actualFactory(false, "ink2");
     }
 
     @Test
     void actualFactorySavePersistsSuggestionsButNotAccountCodesAndPrintsTheSelectedYear() throws Exception {
-        actualFactory(true, false);
+        actualFactory(true, "ink2");
     }
 
     @Test
     void actualFactoryReviewsAndPrintsInk3WithItsOwnFields() throws Exception {
-        actualFactory(true, true);
+        actualFactory(true, "ink3");
     }
 
-    private void actualFactory(boolean save, boolean ink3) throws Exception {
-        var catalogue = SruRuleCatalogue.forDeclaration(ink3 ? "ink3" : "ink2").orElseThrow();
+    @Test
+    void actualFactoryReviewsInk4PartnerLossAndPrintsItsOwnFields() throws Exception {
+        actualFactory(true, "ink4");
+    }
+
+    private void actualFactory(boolean save, String declaration) throws Exception {
+        var catalogue = SruRuleCatalogue.forDeclaration(declaration).orElseThrow();
+        boolean ink3 = "ink3".equals(declaration);
+        boolean ink4 = "ink4".equals(declaration);
         int reviewedAccount = ink3 ? 3890 : 4010;
         String reviewedField = ink3 ? "8652" : "7511";
         var db = SSDB.getInstance();
@@ -156,7 +163,7 @@ class Ink2ReviewGuiTest {
         baseline.setDeclarationType(catalogue.declaration());
         baseline.setSruReportChoices(Map.of("ink4/future/4010", "future-choice"));
         db.updateCompany(baseline);
-        var year = selectedYear(ink3);
+        var year = selectedYear(declaration);
         int vouchers = db.getVouchers().size();
         int invoices = db.getInvoices().size();
         var opened = new AtomicReference<SSSruReviewDialog>();
@@ -223,6 +230,13 @@ class Ink2ReviewGuiTest {
                              ink3 ? "8665" : "7550", catalogue.publishedFor())) {
                         assertTrue(text.contains(expected), expected + " missing from actual factory preview");
                     }
+                    if (ink4) {
+                        for (String expected : List.of("2.22 / 7313", "2.23 / 7314", "Summeras i blanketten",
+                                 "3.19 / 7550", "2029")) {
+                            assertTrue(text.contains(expected), expected + " missing from actual factory preview");
+                        }
+                        assertFalse(text.contains("3.27 / 7550"));
+                    }
                     if (ink3) {
                         assertFalse(text.contains("3.27 / 7550"));
                         assertTrue(text.contains("5.11 / 8730"));
@@ -286,16 +300,23 @@ class Ink2ReviewGuiTest {
     }
 
     private static SruYearSnapshot snapshot() {
-        var year = selectedYear(false);
+        var year = selectedYear("ink2");
         return SruYearSnapshot.capture(year, year.getVouchers());
     }
 
-    private static SSNewAccountingYear selectedYear(boolean ink3) {
+    private static SSNewAccountingYear selectedYear(String declaration) {
+        boolean ink3 = "ink3".equals(declaration);
+        boolean ink4 = "ink4".equals(declaration);
         var year = new SSNewAccountingYear();
         year.setLocalFrom(LocalDate.of(2026, 1, 1));
         year.setLocalTo(LocalDate.of(2026, 12, 31));
         var plan = new SSAccountPlan();
-        for (int number : ink3 ? new int[] {1930, 2061, 2069, 3890, 8999} : new int[] {1930, 2081, 2099, 4010, 8999}) {
+        int[] numbers = switch (declaration) {
+            case "ink3" -> new int[] {1930, 2061, 2069, 3890, 8999};
+            case "ink4" -> new int[] {1930, 2020, 2029, 4010, 8999};
+            default -> new int[] {1930, 2081, 2099, 4010, 8999};
+        };
+        for (int number : numbers) {
             var account = new SSAccount(number);
             account.setDescription("Synthetic " + number);
             account.setSRUCode(switch (number) {
@@ -310,7 +331,7 @@ class Ink2ReviewGuiTest {
         year.setInBalance(Map.of(
             plan.getAccounts().get(0), new BigDecimal("200"), plan.getAccounts().get(1), new BigDecimal("-200")));
         var operation = ink3 ? voucher(1, 1930, 3890) : voucher(1, 4010, 1930);
-        var closing = ink3 ? voucher(2, 8999, 2069) : voucher(2, 2099, 8999);
+        var closing = ink3 ? voucher(2, 8999, 2069) : voucher(2, ink4 ? 2029 : 2099, 8999);
         year.setVouchers(List.of(operation, closing));
         return year;
     }

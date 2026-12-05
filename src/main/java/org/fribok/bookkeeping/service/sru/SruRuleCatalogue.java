@@ -86,7 +86,7 @@ public abstract class SruRuleCatalogue {
                     if (!field.expression().equals("(1)")) {
                         throw new IllegalStateException("Changed company-defined source note");
                     }
-                } else {
+                } else if (!handledSeparately(field)) {
                     parseSegments(field, readSegments);
                 }
             }
@@ -98,7 +98,28 @@ public abstract class SruRuleCatalogue {
             throw new IllegalStateException("Incomplete pinned SRU rule set");
         }
         fields = Collections.unmodifiableMap(readFields);
+        addDerivedSegments(fields, readSegments);
         segments = List.copyOf(readSegments);
+    }
+
+    /** A profile may handle a source note instead of treating its text as an account expression. */
+    boolean handledSeparately(Field field) {
+        return false;
+    }
+
+    /** Adds allocations specified by relationships between source rows. */
+    void addDerivedSegments(Map<String, Field> source, List<Segment> target) {
+    }
+
+    /** Whether the declaration field can take an account allocation. */
+    public boolean isAssignable(String code) {
+        return fields.containsKey(code);
+    }
+
+    /** Additional declaration-specific checks on the reviewed result. */
+    boolean additionalResultReconciles(List<SruMappingReview.Account> accounts,
+        Map<String, BigDecimal> amounts, BigDecimal closing) {
+        return true;
     }
 
     private void parseSegments(Field field, List<Segment> target) {
@@ -109,6 +130,12 @@ public abstract class SruRuleCatalogue {
                 throw new IllegalStateException("Invalid split closing-result expression: " + expression);
             }
             target.add(new Segment(field.code(), sign, accounts(expression.substring(1).strip())));
+            return;
+        }
+        String signed = expression.replace('–', '-');
+        if (signed.startsWith("+ ") || signed.startsWith("- ")) {
+            target.add(new Segment(field.code(), signed.startsWith("+") ? 1 : -1,
+                accounts(expression.substring(1).strip())));
             return;
         }
         var matcher = CONDITION.matcher(expression);
@@ -124,7 +151,7 @@ public abstract class SruRuleCatalogue {
         }
     }
 
-    private static Set<Integer> accounts(String expression) {
+    static Set<Integer> accounts(String expression) {
         var result = new TreeSet<Integer>();
         for (String term : expression.replace('–', '-').replaceAll("\\s", "").split(",")) {
             String[] range = term.split("-", -1);
@@ -212,6 +239,9 @@ public abstract class SruRuleCatalogue {
         if ("ink3".equals(declaration)) {
             return Optional.of(Ink3RuleCatalogue.load());
         }
+        if ("ink4".equals(declaration)) {
+            return Optional.of(Ink4RuleCatalogue.load());
+        }
         return Optional.empty();
     }
 
@@ -221,6 +251,9 @@ public abstract class SruRuleCatalogue {
         }
         if (Ink3RuleCatalogue.VERSION.equals(version)) {
             return Ink3RuleCatalogue.load();
+        }
+        if (Ink4RuleCatalogue.VERSION.equals(version)) {
+            return Ink4RuleCatalogue.load();
         }
         throw new IllegalArgumentException("Unknown reviewed SRU source version");
     }
