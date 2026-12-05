@@ -3,6 +3,7 @@ package se.swedsoft.bookkeeping.print;
 
 import net.sf.jasperreports.engine.JRException;
 import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.service.sru.NeRuleCatalogue;
 import org.fribok.bookkeeping.service.sru.SruRuleCatalogue;
 import org.fribok.bookkeeping.service.sru.SruYearSnapshot;
 import se.swedsoft.bookkeeping.calc.SSOCRNumber;
@@ -662,6 +663,11 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
      */
     public static void buildAccountDiagramReport(final SSMainFrame iMainFrame, final ResourceBundle bundle, final SSNewAccountingYear yearData) {
         var company = SSDB.getInstance().getCurrentCompany();
+        if ("ne".equals(company.getDeclarationType())) {
+            chooseNeCatalogue(iMainFrame, bundle).ifPresent(
+                    catalogue -> buildSruAccountDiagramReport(iMainFrame, bundle, yearData, company, catalogue));
+            return;
+        }
         var catalogue = SruRuleCatalogue.forDeclaration(company.getDeclarationType());
         if (catalogue.isPresent()) {
             buildSruAccountDiagramReport(iMainFrame, bundle, yearData, company, catalogue.orElseThrow());
@@ -684,6 +690,19 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
 
             });
 
+    }
+
+    private static Optional<NeRuleCatalogue> chooseNeCatalogue(SSMainFrame owner, ResourceBundle bundle) {
+        Object[] options = {bundle.getString("ink2review.ne.k1"), bundle.getString("ink2review.ne.ordinary"),
+                bundle.getString("ink2review.cancel")};
+        int choice = JOptionPane.showOptionDialog(owner, bundle.getString("ink2review.ne.prompt"),
+                bundle.getString("ink2review.ne.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
+                null, options, options[2]);
+        return switch (choice) {
+            case 0 -> Optional.of(NeRuleCatalogue.load(true));
+            case 1 -> Optional.of(NeRuleCatalogue.load(false));
+            default -> Optional.empty();
+        };
     }
 
     /** Reviews one explicit year's snapshot; suggestions are separate from legacy account/SIE mappings. */
