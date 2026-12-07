@@ -13,12 +13,14 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **SRU-mappning under Register**: Granska och spara företagsförslag för det aktiva året utan att skapa ett räkenskapsschema. Samma kopplingar kan sedan användas i rapportens granskningsvy (#268).
 - **Granskat NE-underlag i Räkenskapsschema**: Stöd för både förenklat och vanligt årsbokslut med separata BAS-kataloger och granskade B- och R-fält (#268). Se `docs/ne-account-diagram.md`.
 - **Granskat INK4-underlag i Räkenskapsschema**: Egen BAS-katalog för handelsbolag och kommanditbolag med gruppnettning, granskade inköpskopplingar och avstämning av delägarnas bokförda resultat (#268). Se `docs/ink4-account-diagram.md`.
 - **Granskat INK3-underlag i Räkenskapsschema**: Egen versionsbunden BAS-katalog, granskning av föreningens intäktskopplingar och avstämning av årets resultat för vald deklarationstyp INK3 (#268). SIE-export och kontokoder ändras inte. Se `docs/ink3-account-diagram.md`.
 - **Granskat INK2-underlag i Räkenskapsschema**: Fyrställiga BAS-fält med versionsbunden källa, gruppnettning och uttryckliga företagsval. Olösta kopplingar och avvikande årsresultat stoppar utskrift; granskade val kan sparas som förslag utan att kontonas SRU-koder eller bokföringen ändras. PDF visar källa, år, valuta och kopplingsunderlag. INK2 måste vara vald i företagsinställningarna; SIE-exporten hanteras separat i #268. Se `docs/ink2-account-diagram.md`.
 
 ### Changed
+- **Kontoplaner (mallar)** flyttas från Arkiv till Register, bredvid det aktiva årets kontoplan och SRU-mappningen.
 - **Överskådligare företagsinställningar**: Grunduppgifter samlar företagsidentitet och kontaktuppgifter. Villkor, ränta, valuta, leverans, bankuppgifter, e-postserver och avrundning finns under Fakturering och betalning. Bolagsform och deklarationstyp kan anges separat, med uttryckligt accepterade förslag och Ej angiven för befintliga företag. Kontoplan, bokföring, momsberäkningar och SRU-kopplingar ändras inte (#279).
 - **Anpassad inställningsdialog**: Navigeringen dimensioneras efter sidnamn och textstorlek; dialogen ryms på skärmen, långa sidor går att rulla och tangentbordsfokus hålls synligt. Spara/Avbryt kräver ingen manuell förstoring (#279).
 

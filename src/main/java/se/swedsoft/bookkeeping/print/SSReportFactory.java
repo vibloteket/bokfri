@@ -3,9 +3,6 @@ package se.swedsoft.bookkeeping.print;
 
 import net.sf.jasperreports.engine.JRException;
 import org.fribok.bookkeeping.app.Path;
-import org.fribok.bookkeeping.service.sru.NeRuleCatalogue;
-import org.fribok.bookkeeping.service.sru.SruRuleCatalogue;
-import org.fribok.bookkeeping.service.sru.SruYearSnapshot;
 import se.swedsoft.bookkeeping.calc.SSOCRNumber;
 import se.swedsoft.bookkeeping.calc.math.*;
 import se.swedsoft.bookkeeping.calc.util.SSAutoIncrement;
@@ -14,6 +11,7 @@ import se.swedsoft.bookkeeping.data.*;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.data.system.SSMail;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
+import se.swedsoft.bookkeeping.gui.accountplans.SSSruWorkflow;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.util.dialogs.*;
 import se.swedsoft.bookkeeping.gui.voucher.SSVoucherFrame;
@@ -663,14 +661,7 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
      */
     public static void buildAccountDiagramReport(final SSMainFrame iMainFrame, final ResourceBundle bundle, final SSNewAccountingYear yearData) {
         var company = SSDB.getInstance().getCurrentCompany();
-        if ("ne".equals(company.getDeclarationType())) {
-            chooseNeCatalogue(iMainFrame, bundle).ifPresent(
-                    catalogue -> buildSruAccountDiagramReport(iMainFrame, bundle, yearData, company, catalogue));
-            return;
-        }
-        var catalogue = SruRuleCatalogue.forDeclaration(company.getDeclarationType());
-        if (catalogue.isPresent()) {
-            buildSruAccountDiagramReport(iMainFrame, bundle, yearData, company, catalogue.orElseThrow());
+        if (SSSruWorkflow.createReport(iMainFrame, bundle, yearData, company)) {
             return;
         }
         List<SSAccount> iAccounts = SSDB.getInstance().getAccounts();
@@ -690,64 +681,6 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
 
             });
 
-    }
-
-    private static Optional<NeRuleCatalogue> chooseNeCatalogue(SSMainFrame owner, ResourceBundle bundle) {
-        Object[] options = {bundle.getString("ink2review.ne.k1"), bundle.getString("ink2review.ne.ordinary"),
-                bundle.getString("ink2review.cancel")};
-        int choice = JOptionPane.showOptionDialog(owner, bundle.getString("ink2review.ne.prompt"),
-                bundle.getString("ink2review.ne.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
-                null, options, options[2]);
-        return switch (choice) {
-            case 0 -> Optional.of(NeRuleCatalogue.load(true));
-            case 1 -> Optional.of(NeRuleCatalogue.load(false));
-            default -> Optional.empty();
-        };
-    }
-
-    /** Reviews one explicit year's snapshot; suggestions are separate from legacy account/SIE mappings. */
-    private static void buildSruAccountDiagramReport(SSMainFrame owner, ResourceBundle bundle,
-            SSNewAccountingYear year, SSNewCompany company, SruRuleCatalogue catalogue) {
-        try {
-            var snapshot = SruYearSnapshot.capture(year, year.getVouchers());
-            var dialog = new SSSruReviewDialog(owner, catalogue, snapshot, company.getSruReportChoices());
-            Optional<SSSruReviewDialog.Accepted> result;
-            try {
-                result = dialog.review();
-            } finally {
-                dialog.dispose();
-            }
-            if (result.isEmpty()) {
-                return;
-            }
-            var accepted = result.orElseThrow();
-            if (accepted.saveSuggestions() && !accepted.suggestions().equals(accepted.originalSuggestions())) {
-                var db = SSDB.getInstance();
-                var fresh = db.getCompany(company).orElseThrow();
-                if (!catalogue.declaration().equals(fresh.getDeclarationType())
-                        || !fresh.getSruReportChoices().equals(accepted.originalSuggestions())) {
-                    throw new IllegalStateException(bundle.getString("ink2review.changed_suggestions"));
-                }
-                fresh.setSruReportChoices(accepted.suggestions());
-                db.updateCompany(fresh);
-                // The legacy updater logs SQL failures; verify actual persistence before reporting saved suggestions.
-                if (!db.getCompany(fresh).orElseThrow().getSruReportChoices().equals(accepted.suggestions())) {
-                    throw new IllegalStateException(bundle.getString("ink2review.save_failed"));
-                }
-            }
-            var printer = new SSSruAccountDiagramPrinter(company, accepted);
-            printer.setBundle(bundle);
-            SSProgressDialog.runProgress(owner, () -> printer.preview(owner));
-        } catch (IllegalArgumentException | IllegalStateException | java.util.NoSuchElementException failure) {
-            LOG.warn("{} underlay was not created", catalogue.displayName(), failure);
-            String detail = failure instanceof SruYearSnapshot.InputError invalid
-                    ? bundle.getString("ink2review.input." + invalid.issue().name()) + " " + invalid.detail()
-                    : failure instanceof IllegalStateException ? failure.getMessage()
-                    : bundle.getString("ink2review.input.INVALID");
-            String message = String.format(bundle.getString("ink2review.cannot_build"), catalogue.displayName());
-            String title = String.format(bundle.getString("ink2review.title"), catalogue.displayName());
-            JOptionPane.showMessageDialog(owner, message + "\n" + detail, title, JOptionPane.ERROR_MESSAGE);
-        }
     }
 
     /** Opens the order-list report for the main frame. */

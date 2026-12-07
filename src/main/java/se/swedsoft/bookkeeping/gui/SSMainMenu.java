@@ -12,6 +12,7 @@ import se.swedsoft.bookkeeping.gui.accountingyear.SSAccountingYearFrame;
 import se.swedsoft.bookkeeping.gui.accountingyear.SSStartingAmountFrame;
 import se.swedsoft.bookkeeping.gui.accountplans.SSAccountPlanDialog;
 import se.swedsoft.bookkeeping.gui.accountplans.SSAccountPlanFrame;
+import se.swedsoft.bookkeeping.gui.accountplans.SSSruWorkflow;
 import se.swedsoft.bookkeeping.gui.autodist.SSAutoDistFrame;
 import se.swedsoft.bookkeeping.gui.backup.SSBackupDialog;
 import se.swedsoft.bookkeeping.gui.backup.SSBackupFrame;
@@ -172,10 +173,6 @@ public class SSMainMenu {    private static final Logger LOG = LoggerFactory.get
         // *****************************
         iMenuLoader.addActionListener("filemenu.company.settings", e -> SSCompanyDialog.editCurrentDialog(iMainFrame, SSDB.getInstance().getCurrentCompany(), null));
 
-        // Account plans
-        // *****************************
-        iMenuLoader.addActionListener("filemenu.accountplans", e -> SSAccountPlanFrame.showFrame(iMainFrame, 640, 480));
-
         // Recreate bundled demo company
         // *****************************
         iMenuLoader.addActionListener("filemenu.demo.recreate", e -> {
@@ -310,6 +307,10 @@ public class SSMainMenu {    private static final Logger LOG = LoggerFactory.get
         // *****************************
         iMenuLoader.addActionListener("registermenu.accountingyear", e -> SSAccountingYearFrame.showFrame(iMainFrame, 500, 300));
 
+        // Account plans
+        // *****************************
+        iMenuLoader.addActionListener("registermenu.accountplans", e -> SSAccountPlanFrame.showFrame(iMainFrame, 640, 480));
+
         // Change accountplan for this year
         // *****************************
         iMenuLoader.addActionListener("registermenu.accountplan", e -> {
@@ -326,6 +327,16 @@ public class SSMainMenu {    private static final Logger LOG = LoggerFactory.get
                 SSAccountPlanDialog.editCurrentDialog( iMainFrame, iAccountPlan, null);
 
             });
+
+        iMenuLoader.addActionListener("registermenu.sru_mapping", e -> {
+            var db = SSDB.getInstance();
+            var year = db.getCurrentYear();
+            if (year == null) {
+                SSNewAccountingYear.openWarningDialogNoYearData(iMainFrame);
+                return;
+            }
+            SSSruWorkflow.editMappings(iMainFrame, bundle, year, db.getCurrentCompany());
+        });
 
         // Projects
         // *****************************

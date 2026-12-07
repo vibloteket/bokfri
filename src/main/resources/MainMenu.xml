@@ -8,7 +8,6 @@
         <Menu Name="File" Bundle="filemenu">
             <MenuItem Action="filemenu.companies"        Bundle="filemenu.companies"                           />
             <MenuItem Action="filemenu.company.settings"  Bundle="filemenu.company.settings" Dependent="Company" />
-            <MenuItem Action="filemenu.accountplans"     Bundle="filemenu.accountplans"                        />
             <MenuItem Action="filemenu.demo.recreate"    Bundle="filemenu.demo.recreate"                       />
             <Separator/>
 
@@ -37,7 +36,9 @@
 
         <Menu Name="Register" Bundle="registermenu">
             <MenuItem Action="registermenu.accountingyear"   Bundle="registermenu.accountingyear"     Dependent="Company"/>
+            <MenuItem Action="registermenu.accountplans" Name="registermenu.accountplans" Bundle="registermenu.accountplans"/>
             <MenuItem Action="registermenu.accountplan"      Bundle="registermenu.accountplan"        Dependent="Year"/>
+            <MenuItem Action="registermenu.sru_mapping" Name="registermenu.sru_mapping" Bundle="registermenu.sru_mapping" Dependent="Year"/>
             <Separator/>
             <MenuItem Action="registermenu.project"          Bundle="registermenu.project"            Dependent="Company"/>
             <MenuItem Action="registermenu.resultunit"       Bundle="registermenu.resultunit"         Dependent="Company"/>
