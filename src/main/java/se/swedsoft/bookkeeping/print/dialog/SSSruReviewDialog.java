@@ -42,7 +42,15 @@ public final class SSSruReviewDialog extends JDialog {
     private final JButton cancel = new JButton(text("cancel"));
     private final JTextArea status = new JTextArea(2, 1);
     private final Map<String, String> originalSuggestions;
+    private final boolean mappingOnly;
     private Accepted accepted;
+    private Map<String, String> savedMappings;
+
+    /** Opens the same table in edit-only mode; no report is produced. */
+    public static SSSruReviewDialog forMapping(Window owner, SruRuleCatalogue catalogue, SruYearSnapshot snapshot,
+        Map<String, String> savedSuggestions) {
+        return new SSSruReviewDialog(owner, catalogue, snapshot, savedSuggestions, true);
+    }
 
     /** Immutable reviewed input; printing must not recalculate against a changed ledger. */
     public record Accepted(SruYearSnapshot snapshot, SruMappingReview.Result result,
@@ -60,7 +68,17 @@ public final class SSSruReviewDialog extends JDialog {
 
     public SSSruReviewDialog(
         Window owner, SruRuleCatalogue catalogue, SruYearSnapshot snapshot, Map<String, String> savedSuggestions) {
-        super(owner, String.format(text("title"), catalogue.displayName()), ModalityType.APPLICATION_MODAL);
+        this(owner, catalogue, snapshot, savedSuggestions, false);
+    }
+
+    private SSSruReviewDialog(Window owner, SruRuleCatalogue catalogue, SruYearSnapshot snapshot,
+        Map<String, String> savedSuggestions, boolean mappingOnly) {
+        super(owner, String.format(text(mappingOnly ? "mapping.title" : "title"), catalogue.displayName()),
+            ModalityType.APPLICATION_MODAL);
+        this.mappingOnly = mappingOnly;
+        if (mappingOnly) {
+            create.setText(text("mapping.save"));
+        }
         resultMismatchKey = "ink4".equals(catalogue.declaration()) ? "status.ink4_result_mismatch"
                                                                  : "status.result_mismatch";
         originalSuggestions = Collections.unmodifiableMap(new LinkedHashMap<>(savedSuggestions));
@@ -95,7 +113,8 @@ public final class SSSruReviewDialog extends JDialog {
         }
         var panel = new JPanel(new BorderLayout(8, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        var introduction = new JTextArea(String.format(text("introduction"), snapshot.from(), snapshot.to(),
+        var introduction = new JTextArea(String.format(text(mappingOnly ? "mapping.introduction" : "introduction"),
+                                             snapshot.from(), snapshot.to(),
                                              catalogue.version(), catalogue.publishedFor(), catalogue.sourceUrl())
             + switch (catalogue.declaration()) {
                 case "ink3" -> "\n" + text("ink3_company_fields");
@@ -122,8 +141,10 @@ public final class SSSruReviewDialog extends JDialog {
         status.setWrapStyleWord(true);
         status.setBackground(panel.getBackground());
         confirmations.add(status);
-        confirmations.add(acknowledged);
-        confirmations.add(saveSuggestions);
+        if (!mappingOnly) {
+            confirmations.add(acknowledged);
+            confirmations.add(saveSuggestions);
+        }
         bottom.add(confirmations, BorderLayout.CENTER);
         var buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         buttons.add(cancel);
@@ -141,6 +162,14 @@ public final class SSSruReviewDialog extends JDialog {
         cancel.addActionListener(event -> dispose());
         create.addActionListener(event -> {
             if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
+                return;
+            }
+            if (mappingOnly) {
+                var changes = model.mergeSuggestions(originalSuggestions);
+                if (!changes.equals(originalSuggestions)) {
+                    savedMappings = changes;
+                    dispose();
+                }
                 return;
             }
             if (!model.canAccept() || !acknowledged.isSelected()) {
@@ -173,7 +202,18 @@ public final class SSSruReviewDialog extends JDialog {
         return Optional.ofNullable(accepted);
     }
 
+    /** Returns explicitly saved suggestions only; this does not accept a report. */
+    public Optional<Map<String, String>> editMappings() {
+        setVisible(true);
+        return Optional.ofNullable(savedMappings);
+    }
+
     private void refresh() {
+        if (mappingOnly) {
+            status.setText(text("mapping.status"));
+            create.setEnabled(!model.mergeSuggestions(originalSuggestions).equals(originalSuggestions));
+            return;
+        }
         status.setText(text(!model.mappingsResolved() ? "status.unresolved"
                 : model.canAccept()                   ? "status.ready"
                                                       : resultMismatchKey));

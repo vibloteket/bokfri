@@ -56,6 +56,15 @@ public record SruYearSnapshot(
 
     /** Captures explicit vouchers once; subsequent review and printing must use this same snapshot. */
     public static SruYearSnapshot capture(SSNewAccountingYear year, List<SSVoucher> vouchers) {
+        return capture(year, vouchers, false);
+    }
+
+    /** Includes unused accounts so suggestions can be prepared before the first posting. */
+    public static SruYearSnapshot captureForMapping(SSNewAccountingYear year, List<SSVoucher> vouchers) {
+        return capture(year, vouchers, true);
+    }
+
+    private static SruYearSnapshot capture(SSNewAccountingYear year, List<SSVoucher> vouchers, boolean includeUnused) {
         LocalDate from = year.getLocalFrom();
         LocalDate to = year.getLocalTo();
         if (from == null || to == null || from.isAfter(to)) {
@@ -113,12 +122,13 @@ public record SruYearSnapshot(
         }
         var result = new ArrayList<SruMappingReview.Account>();
         for (var entry : plan.entrySet()) {
-            if (!balances.containsKey(entry.getKey())) {
+            if (!includeUnused && !balances.containsKey(entry.getKey())) {
                 continue; // Include activity even when the final net is zero.
             }
             var account = entry.getValue();
             result.add(new SruMappingReview.Account(
-                entry.getKey(), account.getDescription(), balances.get(entry.getKey()), account.getSRUCode()));
+                entry.getKey(), account.getDescription(), balances.getOrDefault(entry.getKey(), BigDecimal.ZERO),
+                account.getSRUCode()));
         }
         return new SruYearSnapshot(from, to, result, lastVoucherNumber);
     }

@@ -27,6 +27,7 @@ import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JDialog;
+import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.plaf.FontUIResource;
@@ -159,6 +160,113 @@ class Ink2ReviewGuiTest {
     void actualFactoryReviewsAndPrintsBothNeVariants() throws Exception {
         actualFactory(true, "ne-k1");
         actualFactory(true, "ne-ordinary");
+    }
+
+    @Test
+    void registerMenuSavesUnusedAccountBeforeClosingAndReportReusesIt() throws Exception {
+        var db = SSDB.getInstance();
+        var originalCompany = db.getCompany(db.getCurrentCompany()).orElseThrow();
+        var originalYear = db.getCurrentYear();
+        var company = db.getCompany(originalCompany).orElseThrow();
+        company.setDeclarationType("ink2");
+        String otherKey = "ink3/future/4010";
+        company.setSruReportChoices(Map.of(otherKey, "future-choice"));
+        var year = selectedYear("ink2");
+        // Standalone editor must include a purchase account with no activity at all.
+        year.setVouchers(null);
+        var key = SruReviewModel.key(Ink2RuleCatalogue.load(), 4010);
+        var bundle = SSBundle.getBundle();
+        var owner = edt(SSMainFrame::getInstance);
+        try {
+            edt(() -> {
+                db.updateCompany(company);
+                db.addAccountingYear(year);
+                db.setCurrentYear(year);
+                return null;
+            });
+            var menu = edt(() -> {
+                for (int i = 0; i < owner.getJMenuBar().getMenuCount(); i++) {
+                    var group = owner.getJMenuBar().getMenu(i);
+                    if (group == null) {
+                        continue;
+                    }
+                    for (int j = 0; j < group.getItemCount(); j++) {
+                        JMenuItem item = group.getItem(j);
+                        if (item != null && "registermenu.sru_mapping".equals(item.getName())) {
+                            assertEquals("Register", group.getName());
+                            return item;
+                        }
+                    }
+                }
+                throw new AssertionError("Missing Register SRU mapping menu item");
+            });
+            assertTrue(edt(menu::isEnabled));
+            var mappingTitle = String.format(bundle.getString("ink2review.mapping.title"), "INK2");
+            for (boolean save : List.of(false, true)) {
+                SwingUtilities.invokeLater(menu::doClick);
+                var dialog = awaitReview(mappingTitle);
+                var create = edt(() -> (JButton) field(dialog, "create"));
+                assertFalse(edt(create::isEnabled));
+                edt(() -> {
+                    var model = (SruReviewModel) field(dialog, "model");
+                    choose(model, save ? "7511" : "7512");
+                    return null;
+                });
+                assertTrue(edt(create::isEnabled));
+                click(robot(), save ? create : edt(() -> (JButton) field(dialog, "cancel")));
+                await(() -> !dialog.isShowing(), "Mapping closes after an explicit action");
+                var persisted = edt(() -> db.getCompany(company).orElseThrow().getSruReportChoices());
+                assertEquals(save ? Map.of(key, "7511", otherKey, "future-choice")
+                                  : Map.of(otherKey, "future-choice"), persisted);
+            }
+            assertEquals(null, db.getCurrentYear().getAccountPlan().getAccount(4010).getSRUCode());
+            assertTrue(db.getVouchers(year).isEmpty());
+            assertFalse(edt(() -> java.util.Arrays.stream(owner.getDesktopPane().getAllFrames())
+                .anyMatch(frame -> frame instanceof SSJasperPreviewFrame && frame.isVisible())));
+
+            var reportYear = selectedYear("ink2");
+            SwingUtilities.invokeLater(() -> SSReportFactory.buildAccountDiagramReport(owner, bundle, reportYear));
+            var report = awaitReview(String.format(bundle.getString("ink2review.title"), "INK2"));
+            edt(() -> {
+                var model = (SruReviewModel) field(report, "model");
+                assertTrue(model.canAccept());
+                var row = model.result().assignments().stream().filter(a -> a.account().number() == 4010)
+                              .findFirst().orElseThrow();
+                assertEquals("7511", row.fieldCode());
+                assertFalse(((JButton) field(report, "create")).isEnabled());
+                return null;
+            });
+            click(robot(), edt(() -> (JButton) field(report, "cancel")));
+            await(() -> !report.isShowing(), "Report review cancels");
+        } finally {
+            edt(() -> {
+                for (Window window : Window.getWindows()) {
+                    if (window instanceof SSSruReviewDialog dialog) {
+                        dialog.dispose();
+                    }
+                }
+                db.setCurrentYear(originalYear);
+                if (year.getId() != null) {
+                    db.deleteAccountingYear(year);
+                }
+                db.updateCompany(originalCompany);
+                return null;
+            });
+        }
+    }
+
+    private static SSSruReviewDialog awaitReview(String title) throws Exception {
+        var opened = new AtomicReference<SSSruReviewDialog>();
+        await(() -> {
+            for (Window window : Window.getWindows()) {
+                if (window instanceof SSSruReviewDialog dialog && dialog.isShowing() && title.equals(dialog.getTitle())) {
+                    opened.set(dialog);
+                    return true;
+                }
+            }
+            return false;
+        }, "Review opens: " + title);
+        return opened.get();
     }
 
     private void actualFactory(boolean save, String declaration) throws Exception {
