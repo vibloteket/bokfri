@@ -113,6 +113,7 @@ public class SSNewCompany implements Serializable {    private static final Logg
     // Optional string IDs: absent legacy fields deserialize as null; future IDs remain intact.
     private String iLegalForm;
     private String iDeclarationType;
+    private boolean iUseRecommendedDeclarationType;
     private Map<String, String> iSruReportChoices;
 
     private Integer iVatPeriod;
@@ -281,12 +282,36 @@ public class SSNewCompany implements Serializable {    private static final Logg
 
     /** Returns the company declaration-type ID, or null when it has not been specified. */
     public String getDeclarationType() {
-        return iDeclarationType;
+        return iUseRecommendedDeclarationType ? recommendedDeclarationType(iLegalForm) : iDeclarationType;
     }
 
     /** Stores an explicit declaration-type ID; unknown IDs are preserved for compatibility. */
     public void setDeclarationType(String declarationType) {
         iDeclarationType = declarationType;
+    }
+
+    /** Existing companies default to manual selection, including older serialized records. */
+    public boolean isUsingRecommendedDeclarationType() {
+        return iUseRecommendedDeclarationType;
+    }
+
+    /** Enables or disables following the general recommendation for the legal form. */
+    public void setUseRecommendedDeclarationType(boolean enabled) {
+        iUseRecommendedDeclarationType = enabled;
+    }
+
+    /** Returns a general recommendation, not a filing determination. */
+    public static String recommendedDeclarationType(String legalForm) {
+        if (legalForm == null) {
+            return null;
+        }
+        return switch (legalForm) {
+            case "sole_trader" -> "ne";
+            case "limited_company", "economic_association" -> "ink2";
+            case "nonprofit_association", "foundation" -> "ink3";
+            case "trading_partnership", "limited_partnership" -> "ink4";
+            default -> null;
+        };
     }
 
     /** Returns reusable report suggestions, versioned by declaration/rule edition; not historical approval. */
