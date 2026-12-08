@@ -1,6 +1,7 @@
 package se.swedsoft.bookkeeping.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,6 +22,7 @@ class SSCompanyIdentityTest {
             var company = (SSNewCompany) new ObjectInputStream(input).readObject();
             assertNull(company.getLegalForm());
             assertNull(company.getDeclarationType());
+            assertFalse(company.isUsingRecommendedDeclarationType());
             assertTrue(company.getSruReportChoices().isEmpty());
             assertEquals("Legacy company before #279", company.getName());
             assertEquals("legacy-id", company.getCorporateID());
@@ -66,6 +68,24 @@ class SSCompanyIdentityTest {
         company.setSruReportChoices(java.util.Map.of("ink2/future/4010", "future-choice"));
         var writer = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(java.time.Clock.systemUTC());
         org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> writer.addCompany(null, company));
+        org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> writer.updateCompany(null, company));
+    }
+
+    @Test
+    void recommendationModeRoundTripsEvenWhenNoRecommendationExists() throws Exception {
+        var company = new SSNewCompany();
+        company.setUseRecommendedDeclarationType(true);
+        assertNull(company.getDeclarationType());
+        var bytes = new ByteArrayOutputStream();
+        try (var output = new ObjectOutputStream(bytes)) {
+            output.writeObject(company);
+        }
+        var read = (SSNewCompany) new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray())).readObject();
+        assertTrue(read.isUsingRecommendedDeclarationType());
+        assertNull(read.getDeclarationType());
+        read.setLegalForm("limited_company");
+        assertEquals("ink2", read.getDeclarationType());
+        var writer = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(java.time.Clock.systemUTC());
         org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> writer.updateCompany(null, company));
     }
 

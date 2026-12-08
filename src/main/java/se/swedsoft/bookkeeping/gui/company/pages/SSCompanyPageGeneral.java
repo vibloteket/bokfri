@@ -1,6 +1,5 @@
 package se.swedsoft.bookkeeping.gui.company.pages;
 
-import java.text.MessageFormat;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -17,7 +16,7 @@ public class SSCompanyPageGeneral extends SSCompanyPage {
     private SSNewCompany iCompany;
     private JPanel iPanel;
     private JButton iBrowseForLogoButton;
-    private JButton iUseDeclarationSuggestion;
+    private JCheckBox iUseRecommendedDeclarationType;
     private JTextField iName;
     private JTextField iResidence;
     private JTextField iCorporateID;
@@ -38,10 +37,8 @@ public class SSCompanyPageGeneral extends SSCompanyPage {
         super(dialog);
         CompanyIdentityChoices.load(iLegalForm, true, null);
         CompanyIdentityChoices.load(iDeclarationType, false, null);
-        iLegalForm.addActionListener(event -> updateSuggestion());
-        iUseDeclarationSuggestion.addActionListener(event ->
-                CompanyIdentityChoices.suggestedDeclaration(CompanyIdentityChoices.selectedId(iLegalForm))
-                        .ifPresent(id -> CompanyIdentityChoices.load(iDeclarationType, false, id)));
+        iLegalForm.addActionListener(event -> updateDeclarationSelection());
+        iUseRecommendedDeclarationType.addItemListener(event -> updateDeclarationSelection());
         iBrowseForLogoButton.addActionListener(event -> {
             var chooser = SSImageFileChooser.getInstance();
             if (chooser.showDialog(iBrowseForLogoButton) == JFileChooser.APPROVE_OPTION) {
@@ -60,16 +57,16 @@ public class SSCompanyPageGeneral extends SSCompanyPage {
                 iTelefax,
                 iEMail,
                 iWebAddress);
-        updateSuggestion();
+        updateDeclarationSelection();
     }
 
-    private void updateSuggestion() {
-        var suggestion = CompanyIdentityChoices.suggestedDeclaration(CompanyIdentityChoices.selectedId(iLegalForm));
-        iUseDeclarationSuggestion.setEnabled(suggestion.isPresent());
-        iUseDeclarationSuggestion.setText(suggestion.map(id -> MessageFormat.format(
-                SSBundle.getBundle().getString("companypanel.identity.use_suggestion"),
-                id.toUpperCase(java.util.Locale.ROOT)))
-                .orElseGet(() -> SSBundle.getBundle().getString("companypanel.identity.no_suggestion")));
+    private void updateDeclarationSelection() {
+        boolean recommended = iUseRecommendedDeclarationType.isSelected();
+        if (recommended) {
+            var type = CompanyIdentityChoices.suggestedDeclaration(CompanyIdentityChoices.selectedId(iLegalForm));
+            CompanyIdentityChoices.load(iDeclarationType, false, type.orElse(null));
+        }
+        iDeclarationType.setEnabled(!recommended);
     }
 
     @Override
@@ -95,7 +92,8 @@ public class SSCompanyPageGeneral extends SSCompanyPage {
         iWebAddress.setText(company.getHomepage());
         CompanyIdentityChoices.load(iLegalForm, true, company.getLegalForm());
         CompanyIdentityChoices.load(iDeclarationType, false, company.getDeclarationType());
-        updateSuggestion();
+        iUseRecommendedDeclarationType.setSelected(company.isUsingRecommendedDeclarationType());
+        updateDeclarationSelection();
     }
 
     @Override
@@ -114,6 +112,7 @@ public class SSCompanyPageGeneral extends SSCompanyPage {
         iCompany.setHomepage(editedText(iCompany.getHomepage(), iWebAddress));
         iCompany.setLegalForm(CompanyIdentityChoices.selectedId(iLegalForm));
         iCompany.setDeclarationType(CompanyIdentityChoices.selectedId(iDeclarationType));
+        iCompany.setUseRecommendedDeclarationType(iUseRecommendedDeclarationType.isSelected());
         return iCompany;
     }
 }

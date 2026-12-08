@@ -4,6 +4,7 @@ import java.text.MessageFormat;
 import java.util.Optional;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JComboBox;
+import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 /** Explicit metadata choices; suggestions do not change any company setting by themselves. */
@@ -49,14 +50,7 @@ public final class CompanyIdentityChoices {
 
     /** Returns a general Skatteverket suggestion, not a filing determination. */
     public static Optional<String> suggestedDeclaration(String legalForm) {
-        if (legalForm == null) return Optional.empty();
-        return Optional.ofNullable(switch (legalForm) {
-            case "sole_trader" -> "ne";
-            case "limited_company", "economic_association" -> "ink2";
-            case "nonprofit_association", "foundation" -> "ink3";
-            case "trading_partnership", "limited_partnership" -> "ink4";
-            default -> null;
-        });
+        return Optional.ofNullable(SSNewCompany.recommendedDeclarationType(legalForm));
     }
 
     private static String text(String key) {

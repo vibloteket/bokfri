@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <form xmlns="http://www.intellij.com/uidesigner/form/" version="1" bind-to-class="se.swedsoft.bookkeeping.gui.company.pages.SSCompanyPageGeneral">
-  <grid id="page" binding="iPanel" row-count="17" column-count="3" same-size-horizontally="false" same-size-vertically="false" hgap="8" vgap="6">
+  <grid id="page" binding="iPanel" row-count="16" column-count="3" same-size-horizontally="false" same-size-vertically="false" hgap="8" vgap="6">
     <margin top="8" left="8" bottom="8" right="8"/>
     <constraints>
       <xy x="0" y="0" width="600" height="700"/>
@@ -109,32 +109,17 @@
         </constraints>
         <properties/>
       </component>
-      <component id="iUseDeclarationSuggestion" class="javax.swing.JButton" binding="iUseDeclarationSuggestion">
+      <component id="iUseRecommendedDeclarationType" class="javax.swing.JCheckBox" binding="iUseRecommendedDeclarationType">
         <constraints>
           <grid row="7" column="0" row-span="1" col-span="3" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties>
-          <text resource-bundle="book" key="companypanel.identity.no_suggestion"/>
-        </properties>
-      </component>
-      <component id="help6" class="javax.swing.JTextArea">
-        <constraints>
-          <grid row="8" column="0" row-span="1" col-span="3" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
-        </constraints>
-        <properties>
-          <editable value="false"/>
-          <focusable value="false"/>
-          <opaque value="false"/>
-          <lineWrap value="true"/>
-          <wrapStyleWord value="true"/>
-          <rows value="3"/>
-          <columns value="25"/>
-          <text resource-bundle="book" key="companypanel.identity.help"/>
+          <text resource-bundle="book" key="companypanel.identity.use_recommended"/>
         </properties>
       </component>
       <component id="label7" class="javax.swing.JLabel">
         <constraints>
-          <grid row="9" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+          <grid row="8" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
         </constraints>
         <properties>
           <text resource-bundle="book" key="companypanel.basic.logotype"/>
@@ -143,7 +128,7 @@
       </component>
       <component id="94b59" class="javax.swing.JTextField" binding="iLogotype">
         <constraints>
-          <grid row="9" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+          <grid row="8" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties>
           <editable value="false" />
@@ -151,7 +136,7 @@
       </component>
       <component id="439d4" class="javax.swing.JButton" binding="iBrowseForLogoButton">
         <constraints>
-          <grid row="9" column="2" row-span="1" col-span="1" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+          <grid row="8" column="2" row-span="1" col-span="1" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties>
           <text value="..." />
@@ -159,7 +144,7 @@
       </component>
       <component id="label8" class="javax.swing.JLabel">
         <constraints>
-          <grid row="10" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+          <grid row="9" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
         </constraints>
         <properties>
           <text resource-bundle="book" key="companypanel.basic.contactperson"/>
@@ -168,13 +153,13 @@
       </component>
       <component id="e6832" class="javax.swing.JTextField" binding="iContactPerson">
         <constraints>
-          <grid row="10" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+          <grid row="9" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties />
       </component>
       <component id="label9" class="javax.swing.JLabel">
         <constraints>
-          <grid row="11" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+          <grid row="10" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
         </constraints>
         <properties>
           <text resource-bundle="book" key="companypanel.basic.phone1"/>
@@ -183,7 +168,7 @@
       </component>
       <component id="5fb3" class="javax.swing.JTextField" binding="iPhone">
         <constraints>
-          <grid row="11" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+          <grid row="10" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties>
           <inheritsPopupMenu value="false" />
@@ -192,7 +177,7 @@
       </component>
       <component id="label10" class="javax.swing.JLabel">
         <constraints>
-          <grid row="12" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+          <grid row="11" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
         </constraints>
         <properties>
           <text resource-bundle="book" key="companypanel.basic.phone2"/>
@@ -201,13 +186,13 @@
       </component>
       <component id="f946a" class="javax.swing.JTextField" binding="iPhone2">
         <constraints>
-          <grid row="12" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+          <grid row="11" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties />
       </component>
       <component id="label11" class="javax.swing.JLabel">
         <constraints>
-          <grid row="13" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+          <grid row="12" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
         </constraints>
         <properties>
           <text resource-bundle="book" key="companypanel.basic.telefax"/>
@@ -216,13 +201,13 @@
       </component>
       <component id="2abdd" class="javax.swing.JTextField" binding="iTelefax">
         <constraints>
-          <grid row="13" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+          <grid row="12" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties />
       </component>
       <component id="label12" class="javax.swing.JLabel">
         <constraints>
-          <grid row="14" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+          <grid row="13" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
         </constraints>
         <properties>
           <text resource-bundle="book" key="companypanel.basic.email"/>
@@ -231,13 +216,13 @@
       </component>
       <component id="f7c3b" class="javax.swing.JTextField" binding="iEMail">
         <constraints>
-          <grid row="14" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+          <grid row="13" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties />
       </component>
       <component id="label13" class="javax.swing.JLabel">
         <constraints>
-          <grid row="15" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
+          <grid row="14" column="0" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0"/>
         </constraints>
         <properties>
           <text resource-bundle="book" key="companypanel.basic.webaddress"/>
@@ -246,7 +231,7 @@
       </component>
       <component id="22fb5" class="javax.swing.JTextField" binding="iWebAddress">
         <constraints>
-          <grid row="15" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
+          <grid row="14" column="1" row-span="1" col-span="2" vsize-policy="0" hsize-policy="7" anchor="8" fill="1"/>
         </constraints>
         <properties>
           <text value="http://" />
@@ -254,7 +239,7 @@
       </component>
       <vspacer id="bottom">
         <constraints>
-          <grid row="16" column="0" row-span="1" col-span="3" vsize-policy="6" hsize-policy="1" anchor="0" fill="2"/>
+          <grid row="15" column="0" row-span="1" col-span="3" vsize-policy="6" hsize-policy="1" anchor="0" fill="2"/>
         </constraints>
       </vspacer>
     </children>

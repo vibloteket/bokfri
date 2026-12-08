@@ -27,6 +27,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -161,7 +162,8 @@ class CompanySettingsGuiTest {
             assertTrue(declaration.getSelectedItem().toString().contains("future-return"));
             selectId(form, "limited_company");
             assertEquals("future-return", CompanyIdentityChoices.selectedId(declaration));
-            assertTrue(((JButton) field(page, "iUseDeclarationSuggestion")).isEnabled());
+            assertFalse(((JCheckBox) field(page, "iUseRecommendedDeclarationType")).isSelected());
+            assertTrue(declaration.isEnabled());
             assertEquals("future-return", page.getCompany().getDeclarationType());
             assertEquals("limited_company", company.getLegalForm());
             for (String id : new String[]{null, "other", "future-form"}) {
@@ -254,7 +256,7 @@ class CompanySettingsGuiTest {
         var general = edt(() -> ((List<?>) field(dialog, "iPages")).get(0));
         Robot robot = new Robot();
         robot.setAutoDelay(50);
-        click(robot, edt(() -> (JButton) field(general, "iUseDeclarationSuggestion")));
+        click(robot, edt(() -> (JCheckBox) field(general, "iUseRecommendedDeclarationType")));
         var phone = edt(() -> (JTextField) field(general, "iPhone"));
         var phone2 = edt(() -> (JTextField) field(general, "iPhone2"));
         var fax = edt(() -> (JTextField) field(general, "iTelefax"));
@@ -284,6 +286,42 @@ class CompanySettingsGuiTest {
     @Test
     void nativeSavePreservesUnknownIdentityAndAllUneditedSettings() throws Exception {
         nativeEdit(true, false);
+    }
+
+    @Test
+    void recommendedModeLocksFollowsAndUnlocksWithoutResettingSelection() throws Exception {
+        edt(() -> {
+            var company = new SSNewCompany();
+            company.setLegalForm("limited_company");
+            company.setDeclarationType("ink2");
+            var page = new SSCompanyPageGeneral(null);
+            page.setCompany(company);
+            var form = choice(page, "iLegalForm");
+            var declaration = choice(page, "iDeclarationType");
+            var follow = (JCheckBox) field(page, "iUseRecommendedDeclarationType");
+            assertFalse(follow.isSelected());
+            assertTrue(declaration.isEnabled());
+            follow.doClick();
+            assertFalse(declaration.isEnabled());
+            selectId(form, "other");
+            assertNull(CompanyIdentityChoices.selectedId(declaration));
+            assertFalse(declaration.isEnabled());
+            selectId(form, "sole_trader");
+            assertEquals("ne", CompanyIdentityChoices.selectedId(declaration));
+            follow.doClick();
+            assertTrue(declaration.isEnabled());
+            assertEquals("ne", CompanyIdentityChoices.selectedId(declaration));
+            selectId(declaration, "ink3");
+            selectId(form, "limited_company");
+            assertEquals("ink3", page.getCompany().getDeclarationType());
+            assertFalse(company.isUsingRecommendedDeclarationType());
+            company.setUseRecommendedDeclarationType(true);
+            page.setCompany(company);
+            assertTrue(follow.isSelected());
+            assertFalse(declaration.isEnabled());
+            assertEquals("ink2", CompanyIdentityChoices.selectedId(declaration));
+            return null;
+        });
     }
 
     private void nativeEdit(boolean save, boolean change) throws Exception {
@@ -325,12 +363,12 @@ class CompanySettingsGuiTest {
                     assertEquals("future-return", CompanyIdentityChoices.selectedId(choice(general, "iDeclarationType")));
                     return null;
                 });
-                click(robot, edt(() -> (JButton) field(general, "iUseDeclarationSuggestion")));
+                click(robot, edt(() -> (JCheckBox) field(general, "iUseRecommendedDeclarationType")));
                 edt(() -> {
                     assertEquals("ink2", CompanyIdentityChoices.selectedId(choice(general, "iDeclarationType")));
                     selectId(choice(general, "iLegalForm"), "limited_partnership");
-                    assertEquals("ink2", CompanyIdentityChoices.selectedId(choice(general, "iDeclarationType")),
-                            "Changing form must not silently overwrite an accepted declaration");
+                    assertEquals("ink4", CompanyIdentityChoices.selectedId(choice(general, "iDeclarationType")));
+                    assertFalse(choice(general, "iDeclarationType").isEnabled());
                     for (String name : List.of("ContactPerson", "Phone", "Phone2", "Telefax", "EMail", "WebAddress")) {
                         ((JTextField) field(general, "i" + name)).setText("changed-279");
                     }
@@ -347,7 +385,8 @@ class CompanySettingsGuiTest {
             if (failure.get() != null) throw new AssertionError(failure.get());
             var read = db.getCompany(baseline).orElseThrow();
             assertEquals(save && change ? "limited_partnership" : "future-form", read.getLegalForm());
-            assertEquals(save && change ? "ink2" : "future-return", read.getDeclarationType());
+            assertEquals(save && change ? "ink4" : "future-return", read.getDeclarationType());
+            assertEquals(save && change, read.isUsingRecommendedDeclarationType());
             var expected = new LinkedHashMap<>(before);
             if (save && change) {
                 for (String name : List.of("ContactPerson", "Phone", "Phone2", "Telefax", "EMail", "Homepage",
