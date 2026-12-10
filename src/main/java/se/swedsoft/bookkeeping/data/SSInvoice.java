@@ -528,17 +528,14 @@ public class SSInvoice extends SSSale {
                     iRoundingSum.negate());
         }
 
-        // Add the tax if not tax free
+        // The signed-amount overload skips zero VAT amounts and treats negative values as credits.
         if (!iTaxFree) {
-            // Add the tax 1
             iVoucher.addVoucherRow(getDefaultAccount(iAccountPlan, SSDefaultAccount.Tax1).orElse(null),
-                    null, iTaxSum.get(SSTaxCode.TAXRATE_1));
-            // Add the tax 2
+                    iTaxSum.get(SSTaxCode.TAXRATE_1).negate());
             iVoucher.addVoucherRow(getDefaultAccount(iAccountPlan, SSDefaultAccount.Tax2).orElse(null),
-                    null, iTaxSum.get(SSTaxCode.TAXRATE_2));
-            // Add the tax 3
+                    iTaxSum.get(SSTaxCode.TAXRATE_2).negate());
             iVoucher.addVoucherRow(getDefaultAccount(iAccountPlan, SSDefaultAccount.Tax3).orElse(null),
-                    null, iTaxSum.get(SSTaxCode.TAXRATE_3));
+                    iTaxSum.get(SSTaxCode.TAXRATE_3).negate());
         }
 
         // Add all products

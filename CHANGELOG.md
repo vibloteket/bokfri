@@ -29,6 +29,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Tydligare fakturaavrundning**: Företagsinställningen heter nu ”Avrunda slutsumman till hela kronor”, där kryss betyder aktiverad avrundning. Befintliga sparade värden behåller samma betydelse och etiketten anger att avrundningen gäller försäljningsdokument. Ingen avrundningsalgoritm ändras (#278). Placering och större layoutförändringar hanteras separat i #279.
 
 ### Fixed
+- **Kundfakturaverifikat**: Nya verifikat får inte momsrader för momssatser med nollbelopp, så datum och beskrivning kan ändras utan att först stryka sådana rader. Redan bokförda verifikat ändras inte (#287).
 - **Tydligare momsperiod**: Inställningen finns nu under Moms med valen Månad, Kvartal och År. Rapportdialogen föreslår avslutad kalendermånad/kalenderkvartal eller ett känt avslutat räkenskapsårs faktiska datum, inte ett rullande antal månader. Okända äldre värden eller osäker årshistorik kräver manuell granskning; datum utanför aktivt bokföringsår kan inte godkännas. Befintliga giltiga värden och momsberäkningar ändras inte (#5). Se `docs/vat-periods.md`.
 
 ### Fixed
