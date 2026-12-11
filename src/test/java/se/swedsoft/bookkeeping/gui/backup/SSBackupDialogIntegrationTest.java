@@ -9,8 +9,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.backup.SSBackupDatabase;
+import se.swedsoft.bookkeeping.data.backup.util.SSBackupFactory;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 
+import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.SwingUtilities;
@@ -22,7 +24,9 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -61,7 +65,16 @@ class SSBackupDialogIntegrationTest {
     }
 
     @AfterEach void cleanup() throws Exception {
-        if (connectionField != null) { connectionField.set(SSDB.getInstance(), previousConnection); }
+        if (connectionField != null) {
+            var active = (Connection) connectionField.get(SSDB.getInstance());
+            try {
+                if (active != null && active != connection && active != previousConnection && !active.isClosed()) {
+                    SSDB.getInstance().shutdownForRestore();
+                }
+            } finally {
+                connectionField.set(SSDB.getInstance(), previousConnection);
+            }
+        }
         if (connection != null && !connection.isClosed()) {
             try (var statement = connection.createStatement()) { statement.execute("SHUTDOWN"); }
             connection.close();
@@ -133,6 +146,107 @@ class SSBackupDialogIntegrationTest {
         assertFalse(success.get());
         assertFalse(Files.exists(output));
         assertTrue(history.getBackups().isEmpty());
+    }
+
+    @Test void cancellingRestoreDoesNotReplaceAnyData() throws Exception {
+        var backup = prepareRestore("cancel-restore.zip");
+        assertEquals(List.of("Återställ hela databasen?"), runRestore(backup, false, false));
+        assertEquals(99, liveData());
+    }
+
+    @Test void successfulRestoreAcknowledgesCompletionOnlyAfterOpeningTheRestoredDatabase() throws Exception {
+        var backup = prepareRestore("restore.zip");
+        assertEquals(List.of("Återställ hela databasen?", "Återställningen är klar"), runRestore(backup, true, true));
+        assertEquals(42, liveData());
+    }
+
+    @Test void invalidArchiveShowsErrorWithoutReplacingCurrentData() throws Exception {
+        prepareRestore("original.zip");
+        var broken = Files.writeString(temporary.resolve("not-a-backup.zip"), "not a backup");
+        assertEquals(List.of("Återställ hela databasen?", "Återställningen misslyckades"),
+                runRestore(broken, true, false));
+        assertEquals(99, liveData());
+    }
+
+    @Test void failureToOpenRestoredDatabaseShowsErrorAndReopensThePreviousDatabase() throws Exception {
+        var backup = prepareRestore("valid.zip");
+        var corruptSource = temporary.resolve("corrupt-source");
+        new BackupService(temporary).restore(backup, corruptSource, false, true);
+        Files.writeString(corruptSource.resolve("db/JFSDB.script"), "INVALID DATABASE SCRIPT\n");
+        var corruptBackup = temporary.resolve("cannot-open.zip");
+        new BackupService(corruptSource).create(corruptBackup, false);
+        assertEquals(List.of("Återställ hela databasen?", "Återställningen misslyckades"),
+                runRestore(corruptBackup, true, false));
+        assertEquals(99, liveData());
+    }
+
+    private java.nio.file.Path prepareRestore(String filename) throws Exception {
+        var backup = temporary.resolve(filename);
+        SSBackupFactory.createBackup(backup.toString());
+        new BackupService(temporary).restore(backup, historyDirectory, true, true);
+        SSDB.getInstance().shutdownForRestore();
+        SSDB.getInstance().loadLocalDatabase();
+        try (var statement = ((Connection) connectionField.get(SSDB.getInstance())).createStatement()) {
+            statement.executeUpdate("UPDATE SAVED_DATA SET ID=99");
+            statement.getConnection().commit();
+        }
+        return backup;
+    }
+
+    private int liveData() throws Exception {
+        var active = (Connection) connectionField.get(SSDB.getInstance());
+        try (var statement = active.createStatement(); var rows = statement.executeQuery("SELECT ID FROM SAVED_DATA")) {
+            assertTrue(rows.next());
+            return rows.getInt(1);
+        }
+    }
+
+    private static List<String> runRestore(java.nio.file.Path backup, boolean approve, boolean expectedSuccess)
+            throws Exception {
+        var titles = new ArrayList<String>();
+        var restored = new AtomicBoolean();
+        SwingUtilities.invokeAndWait(() -> {
+            Timer answer = new Timer(50, event -> {
+                for (Window window : Window.getWindows()) {
+                    if (window instanceof JDialog dialog && dialog.isShowing()) {
+                        titles.add(dialog.getTitle());
+                        if ("Återställ hela databasen?".equals(dialog.getTitle())) {
+                            JButton button = findButton(dialog, approve ? "Återställ databasen" : "Avbryt");
+                            if (button != null) {
+                                button.doClick();
+                            } else {
+                                dialog.dispose();
+                            }
+                        } else {
+                            dialog.dispose();
+                        }
+                    }
+                }
+            });
+            answer.start();
+            try {
+                restored.set(SSRestoreDialog.show(null, backup.toString()));
+            } finally {
+                answer.stop();
+            }
+        });
+        assertEquals(expectedSuccess, restored.get());
+        return titles;
+    }
+
+    private static JButton findButton(java.awt.Container container, String text) {
+        for (var component : container.getComponents()) {
+            if (component instanceof JButton button && text.equals(button.getText())) {
+                return button;
+            }
+            if (component instanceof java.awt.Container nested) {
+                JButton button = findButton(nested, text);
+                if (button != null) {
+                    return button;
+                }
+            }
+        }
+        return null;
     }
 
     private SSBackupDialog dialog(File output, int result) {

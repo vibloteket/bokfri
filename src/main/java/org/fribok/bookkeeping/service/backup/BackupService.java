@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.fribok.bookkeeping.app.Version;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import se.swedsoft.bookkeeping.data.backup.SSBackup;
 import se.swedsoft.bookkeeping.data.backup.util.SSBackupType;
 
@@ -30,6 +32,7 @@ import java.util.zip.ZipOutputStream;
 
 /** Creates, lists, and verifies full Bokfri database backups. */
 public final class BackupService {
+    private static final Logger LOG = LoggerFactory.getLogger(BackupService.class);
     private static final String INFO_ENTRY = "backup.info";
     private static final String MANIFEST_ENTRY = "manifest.json";
     private static final String HISTORY_FILE = "backup.history.cli";
@@ -135,6 +138,15 @@ public final class BackupService {
 
     public BackupRestorePlan restore(Path input, Path targetDataDirectory,
             boolean overwrite, boolean commit) throws IOException {
+        return restore(input, targetDataDirectory, overwrite, commit, () -> {});
+    }
+
+    /**
+     * Restores the backup, retaining the old files until the caller has checked the replacement.
+     * The check must release any database handles before throwing.
+     */
+    public BackupRestorePlan restore(Path input, Path targetDataDirectory,
+            boolean overwrite, boolean commit, RestoreCheck check) throws IOException {
         BackupVerification verification = verify(input);
         if (verification.dataFormatVersion() > DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {
             throw new IOException("Backup data format " + verification.dataFormatVersion()
@@ -174,22 +186,40 @@ public final class BackupService {
             }
             Files.move(stagedDatabase, databaseDirectory);
             restoredMoved = true;
-        } catch (IOException exception) {
-            if (restoredMoved) {
-                deleteTree(databaseDirectory);
-            }
-            if (previousMoved && !Files.exists(databaseDirectory)) {
-                try {
-                    Files.move(previousDatabase, databaseDirectory);
-                } catch (IOException rollbackException) {
-                    exception.addSuppressed(rollbackException);
+            check.run();
+        } catch (IOException | RuntimeException exception) {
+            try {
+                if (restoredMoved) {
+                    deleteTree(databaseDirectory);
                 }
+                if (previousMoved) {
+                    Files.move(previousDatabase, databaseDirectory);
+                }
+            } catch (IOException rollbackException) {
+                exception.addSuppressed(new IOException("Could not roll back restore; see " + staging,
+                        rollbackException));
+                // Do not remove the only copy of the previous database if rollback failed.
+                throw exception;
+            }
+            try {
+                deleteTree(staging);
+            } catch (IOException cleanupException) {
+                exception.addSuppressed(cleanupException);
             }
             throw exception;
-        } finally {
+        }
+        try {
             deleteTree(staging);
+        } catch (IOException cleanupException) {
+            LOG.warn("Restore completed, but could not clean up {}", staging, cleanupException);
         }
         return plan;
+    }
+
+    /** Checks the installed files before the previous database is removed. */
+    @FunctionalInterface
+    public interface RestoreCheck {
+        void run() throws IOException;
     }
 
     public List<BackupDetails> list() throws IOException {

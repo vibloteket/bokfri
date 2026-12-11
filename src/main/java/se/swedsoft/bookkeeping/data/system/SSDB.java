@@ -299,33 +299,35 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
         }
     }
 
-    public void loadLocalDatabase() {
-        try {
-            if (iConnection != null) {
-                iConnection.close();
-            }
-        } catch (SQLException e) {
-            LOG.error("Unexpected error", e);
+    /**
+     * Releases the active local database for file replacement.
+     * @throws SQLException if the database cannot be shut down
+     */
+    public void shutdownForRestore() throws SQLException {
+        try (Statement statement = iConnection.createStatement()) {
+            statement.execute("SHUTDOWN");
         }
-        try {
-            Class.forName("org.hsqldb.jdbcDriver");
-        } catch (ClassNotFoundException e) {
-            LOG.info("ERROR: failed to load HSQLDB JDBC driver.");
-            LOG.error("Unexpected error", e);
-            return;
-        }
+        iConnection.close();
+    }
 
+    /**
+     * Reopens an existing local database and installs its schema and triggers.
+     * @throws SQLException if the database cannot be opened or initialized
+     */
+    public void loadLocalDatabase() throws SQLException {
+        File database = new File(Path.get(Path.USER_DATA), "db/JFSDB");
+        iConnection = DriverManager.getConnection("jdbc:hsqldb:file:" + database + ";ifexists=true", "sa", "");
         try {
-            File dbDir = new File(Path.get(Path.USER_DATA), "db");
-            iConnection = DriverManager.getConnection(
-                    "jdbc:hsqldb:file:" + dbDir.getAbsolutePath() + File.separator + "JFSDB", "sa", "");
             iConnection.setAutoCommit(false);
-            createNewTables();
-            dropTriggers();
+            initializeTables();
             createLocalTriggers();
-
-        } catch (SQLException e) {
-            LOG.error("Unexpected error", e);
+        } catch (SQLException | RuntimeException exception) {
+            try {
+                shutdownForRestore();
+            } catch (SQLException closeException) {
+                exception.addSuppressed(closeException);
+            }
+            throw exception;
         }
     }
     
@@ -7653,22 +7655,23 @@ public class SSDB {    private static final Logger LOG = LoggerFactory.getLogger
             if (iConnection == null || iConnection.isClosed()) {
                 return;
             }
-            
-            String schema = SSUtil.readResourceToString("sql/create_tables.sql");
-
-            try (Statement statement = iConnection.createStatement()) {
-                for (String sql : schema.split(";")) {
-                    if (!sql.isBlank()) {
-                        statement.executeUpdate(sql.trim());
-                    }
-                }
-            }
-            iConnection.commit();
-
-            dropTriggers();
+            initializeTables();
         } catch (SQLException e) {
             LOG.error("Could not create database tables", e);
         }
+    }
+
+    private void initializeTables() throws SQLException {
+        String schema = SSUtil.readResourceToString("sql/create_tables.sql");
+        try (Statement statement = iConnection.createStatement()) {
+            for (String sql : schema.split(";")) {
+                if (!sql.isBlank()) {
+                    statement.executeUpdate(sql.trim());
+                }
+            }
+        }
+        iConnection.commit();
+        dropTriggers();
     }
 
     @Override

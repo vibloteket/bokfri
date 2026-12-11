@@ -7,7 +7,6 @@ package se.swedsoft.bookkeeping.gui.backup;
 
 import se.swedsoft.bookkeeping.data.backup.SSBackup;
 import se.swedsoft.bookkeeping.data.backup.SSBackupDatabase;
-import se.swedsoft.bookkeeping.data.backup.util.SSBackupFactory;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
 import se.swedsoft.bookkeeping.gui.backup.util.SSBackupTableModel;
@@ -18,17 +17,13 @@ import se.swedsoft.bookkeeping.gui.util.dialogs.SSErrorDialog;
 import se.swedsoft.bookkeeping.gui.util.dialogs.SSQueryDialog;
 import se.swedsoft.bookkeeping.gui.util.filechooser.SSBackupFileChooser;
 import se.swedsoft.bookkeeping.gui.util.frame.SSDefaultTableFrame;
-import se.swedsoft.bookkeeping.gui.util.frame.SSFrameManager;
 import se.swedsoft.bookkeeping.gui.util.table.SSTable;
 import se.swedsoft.bookkeeping.gui.util.table.model.SSTableModel;
-import se.swedsoft.bookkeeping.util.SSException;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -120,19 +115,7 @@ public class SSBackupFrame extends SSDefaultTableFrame {    private static final
 
                             return;
                         }
-                        try {
-                            SSBackupFactory.restoreBackup(iBackup.getFilename());
-
-                            SSDB.getInstance().setCurrentCompany(null);
-                            SSDB.getInstance().setCurrentYear(null);
-                            iModel.fireTableDataChanged();
-                            SSFrameManager.getInstance().close();
-
-                            SSCompanyFrame.showFrame(getMainFrame(), 500, 300);
-                        } catch (SSException ex) {
-                            new SSErrorDialog(getMainFrame(), "exceptiondialog",
-                                    ex.getLocalizedMessage());
-                        }
+                        restoreFrom(iBackup.getFilename());
 
                     });
 
@@ -153,19 +136,7 @@ public class SSBackupFrame extends SSDefaultTableFrame {    private static final
 
                         String iFileName = iFileChooser.getSelectedFile().getAbsolutePath();
 
-                        try {
-                            SSBackupFactory.restoreBackup(iFileName);
-
-                            SSDB.getInstance().setCurrentCompany(null);
-                            SSDB.getInstance().setCurrentYear(null);
-
-                            iModel.fireTableDataChanged();
-
-                            SSCompanyFrame.showFrame(getMainFrame(), 500, 300);
-                        } catch (SSException ex) {
-                            new SSErrorDialog(getMainFrame(), "exceptiondialog",
-                                    ex.getLocalizedMessage());
-                        }
+                        restoreFrom(iFileName);
 
                     });
         toolBar.add(iButton);
@@ -179,6 +150,15 @@ public class SSBackupFrame extends SSDefaultTableFrame {    private static final
 
         return toolBar;
 
+    }
+
+    private void restoreFrom(String filename) {
+        SSMainFrame mainFrame = getMainFrame();
+        if (SSRestoreDialog.show(mainFrame, filename)) {
+            SSDB.getInstance().setCurrentCompany(null);
+            SSDB.getInstance().setCurrentYear(null);
+            SSCompanyFrame.showFrame(mainFrame, 500, 300);
+        }
     }
 
     /**

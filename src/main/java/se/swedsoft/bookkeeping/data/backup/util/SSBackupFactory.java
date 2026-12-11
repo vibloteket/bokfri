@@ -2,32 +2,27 @@ package se.swedsoft.bookkeeping.data.backup.util;
 
 
 import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.service.backup.BackupDetails;
+import org.fribok.bookkeeping.service.backup.BackupService;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.data.backup.SSBackup;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.data.system.SSSystemCompany;
-import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.util.frame.SSInternalFrame;
-import se.swedsoft.bookkeeping.util.SSException;
 import se.swedsoft.bookkeeping.util.SSDateUtil;
 
 import java.io.File;
-import org.fribok.bookkeeping.service.backup.BackupDetails;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-
-import static se.swedsoft.bookkeeping.data.backup.util.SSBackupZip.ArchiveFile;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 
 /**
  * Date: 2006-mar-03
  * Time: 11:14:09
  */
-public class SSBackupFactory {    private static final Logger LOG = LoggerFactory.getLogger(SSBackupFactory.class);
+public class SSBackupFactory {
 
     private SSBackupFactory() {}
 
@@ -89,110 +84,36 @@ public class SSBackupFactory {    private static final Logger LOG = LoggerFactor
     }
 
     /**
-     *
-     * @param pFilename
-     * @throws SSException
+     * Restores a full archive and reopens the database before reporting success.
+     * @param filename selected full database backup
+     * @throws IOException if verification, replacement, or reopening fails
+     * @throws SQLException if the active database cannot be shut down
      */
-    public static void restoreBackup(String pFilename) throws SSException {
-        try {
-            // Create a new temp file
-            File iBackupFile = File.createTempFile("backup", null);
+    public static void restoreBackup(String filename) throws IOException, SQLException {
+        var dataDirectory = Path.get(Path.USER_DATA).toPath();
+        var archive = new File(filename).toPath();
+        var service = new BackupService(dataDirectory);
+        // Reject unreadable or unsupported backups before closing the current database.
+        service.restore(archive, dataDirectory, true, false);
 
-            // Read the backup file, if exists
-            if (!SSBackupZip.extractFile(pFilename,
-                    new ArchiveFile(iBackupFile, "backup.info"))) {
-                throw new SSException(SSBundle.getBundle(),
-                        "backupframe.importbackup.invalid");
-            }
-
-            // Load the backup
-            SSBackup iBackup = SSBackup.loadBackup(iBackupFile);
-
-            if (iBackup.getType() == SSBackupType.FULL) {
-                restoreBackup(pFilename, iBackup);
-            }
-
-            iBackupFile.delete();
-
-        } catch (IOException ex) {
-            LOG.error("Unexpected error", ex);
-        } catch (ClassNotFoundException ex) {
-            LOG.error("Unexpected error", ex);
-        }
-
-    }
-
-    /**
-     * Restores a full backup
-     *
-     * @param pFilename
-     * @param iBackup
-     * @throws IOException
-     */
-    private static void restoreBackup(String pFilename, SSBackup iBackup) throws IOException {
         SSInternalFrame.closeAllFrames();
-
-        // Get the database directory
-        String iDirectory = new File(Path.get(Path.USER_DATA), "db").getAbsolutePath() + File.separator;
-
-        // Delete all old files
-        SSDB.getInstance().delete();
-
-        List<ArchiveFile> iFiles = SSBackupUtils.getFiles(pFilename, iDirectory);
-
-        // Extract all files
-        SSBackupZip.extractFiles(pFilename, iFiles);
-
+        SSDB database = SSDB.getInstance();
+        database.shutdownForRestore();
         try {
-            SSDB.getInstance().loadLocalDatabase();
-        } catch (RuntimeException e) {
-            LOG.error("Unexpected error", e);
-        }
-
-    }
-
-    /**
-     * Restores a company backup
-     *
-     * @param pFilename
-     * @param iBackup
-     * @param iRestoredCompany
-     */
-    private static void restoreBackup(String pFilename, SSBackup iBackup, SSSystemCompany iRestoredCompany) {
-        SSInternalFrame.closeAllFrames();
-
-        // Get the database directory
-        // String iDirectory = SSDB.getInstance().getDirectory();
-
-        // SSSystemCompany iCompany = SSDB.getInstance().getCompany(iRestoredCompany);
-        // Test if the company exists in the database
-        /* if(iCompany != null ){
-         iRestoredCompany.setCurrent( iCompany.isCurrent() );
-
-         // Delete the company
-         SSDB.getInstance().deleteCompany(iCompany);
-         } else {
-         iRestoredCompany.setCurrent( false );
-         } */
-
-        // List<ArchiveFile> iFiles = SSBackupUtils.getFiles(pFilename, iDirectory);
-
-        // Extract all files
-        // SSBackupZip.extractFiles(pFilename, iFiles);
-
-        // Add the company to the database
-        // SSDB.getInstance().getSystemCompanies().add(iRestoredCompany);
-
-        if (iRestoredCompany.isCurrent()) {// SSDB.getInstance().setCurrentCompany(iRestoredCompany);
+            service.restore(archive, dataDirectory, true, true, () -> {
+                try {
+                    database.loadLocalDatabase();
+                } catch (SQLException exception) {
+                    throw new IOException("Could not open the restored database", exception);
+                }
+            });
+        } catch (IOException | RuntimeException exception) {
+            try {
+                database.loadLocalDatabase();
+            } catch (SQLException | RuntimeException reopenException) {
+                exception.addSuppressed(reopenException);
+            }
+            throw exception;
         }
     }
-
-    private static void printFiles(List<ArchiveFile> iFiles) {
-
-        for (ArchiveFile iFile: iFiles) {
-            LOG.info(" " + iFile);
-        }
-
-    }
-
 }
