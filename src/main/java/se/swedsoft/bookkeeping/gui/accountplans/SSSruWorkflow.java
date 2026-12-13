@@ -1,19 +1,30 @@
 package se.swedsoft.bookkeeping.gui.accountplans;
 
+import java.awt.BorderLayout;
+import java.awt.GridLayout;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.ResourceBundle;
+
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JTextArea;
+
 import org.fribok.bookkeeping.service.sru.NeRuleCatalogue;
 import org.fribok.bookkeeping.service.sru.SruRuleCatalogue;
 import org.fribok.bookkeeping.service.sru.SruYearSnapshot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
+import se.swedsoft.bookkeeping.gui.util.dialogs.SSDialog;
 import se.swedsoft.bookkeeping.gui.util.dialogs.SSProgressDialog;
 import se.swedsoft.bookkeeping.print.dialog.SSSruReviewDialog;
 import se.swedsoft.bookkeeping.print.report.SSSruAccountDiagramPrinter;
@@ -94,9 +105,39 @@ public final class SSSruWorkflow {
     }
 
     private static Optional<SruRuleCatalogue> chooseNeCatalogue(SSMainFrame owner, ResourceBundle bundle) {
-        Object[] options = {text(bundle, "ne.k1"), text(bundle, "ne.ordinary"), text(bundle, "cancel")};
-        int choice = JOptionPane.showOptionDialog(owner, text(bundle, "ne.prompt"), text(bundle, "ne.title"),
-            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[2]);
+        SSDialog dialog = new SSDialog(owner, text(bundle, "ne.title"));
+        int choice;
+        try {
+            JPanel content = new JPanel(new BorderLayout(0, 12));
+            content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+            JTextArea prompt = new JTextArea(text(bundle, "ne.prompt"), 3, 28);
+            prompt.setLineWrap(true);
+            prompt.setWrapStyleWord(true);
+            prompt.setFont(new JLabel().getFont());
+            prompt.setOpaque(false);
+            prompt.setEditable(false);
+            prompt.setFocusable(false);
+            content.add(prompt, BorderLayout.NORTH);
+
+            // Stack the choices so enlarged native fonts do not force the dialog off screen.
+            JPanel actions = new JPanel(new GridLayout(0, 1, 0, 6));
+            JButton k1 = new JButton(text(bundle, "ne.k1"));
+            k1.addActionListener(event -> dialog.closeDialog(0));
+            actions.add(k1);
+            JButton ordinary = new JButton(text(bundle, "ne.ordinary"));
+            ordinary.addActionListener(event -> dialog.closeDialog(1));
+            actions.add(ordinary);
+            JButton cancel = new JButton(text(bundle, "cancel"));
+            cancel.addActionListener(event -> dialog.closeDialog());
+            actions.add(cancel);
+            content.add(actions, BorderLayout.CENTER);
+
+            dialog.setPanel(content);
+            dialog.getRootPane().setDefaultButton(cancel);
+            choice = dialog.showDialog(owner);
+        } finally {
+            dialog.dispose();
+        }
         return switch (choice) {
             case 0 -> Optional.of(NeRuleCatalogue.load(true));
             case 1 -> Optional.of(NeRuleCatalogue.load(false));
