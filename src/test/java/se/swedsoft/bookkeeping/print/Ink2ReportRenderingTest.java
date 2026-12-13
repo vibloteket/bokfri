@@ -9,7 +9,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import net.sf.jasperreports.engine.JRPrintLine;
+import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperExportManager;
+import net.sf.jasperreports.engine.JasperPrint;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.fribok.bookkeeping.service.sru.Ink2RuleCatalogue;
@@ -38,8 +41,10 @@ class Ink2ReportRenderingTest {
         company.setDeclarationType("ink2");
         var printer = new SSSruAccountDiagramPrinter(company, accepted);
         printer.generateReport();
-        assertFalse(printer.getPrinter().getPages().isEmpty());
-        byte[] pdf = JasperExportManager.exportReportToPdf(printer.getPrinter());
+        var print = printer.getPrinter();
+        assertFalse(print.getPages().isEmpty());
+        verifyPageGeometry(print);
+        byte[] pdf = JasperExportManager.exportReportToPdf(print);
         try (var document = Loader.loadPDF(pdf)) {
             String text = new PDFTextStripper().getText(document);
             for (String expected : List.of("INK2", "7414", "7281", "7511", "8010", "8090", "2024-11-19", "2026", "300",
@@ -88,6 +93,32 @@ class Ink2ReportRenderingTest {
         var resolved = new SruMappingReview(Ink2RuleCatalogue.load()).calculate(different, Map.of());
         assertThrows(IllegalArgumentException.class,
             () -> new SSSruReviewDialog.Accepted(snapshot, resolved, Map.of(), Map.of(), false));
+    }
+
+    private static void verifyPageGeometry(JasperPrint print) {
+        var elements = print.getPages().getFirst().getElements();
+        var texts = elements.stream().filter(JRPrintText.class::isInstance).map(JRPrintText.class::cast).toList();
+        var title = findText(texts, "Räkenskapsschema");
+        var voucher = findText(texts, "Senaste verifikat: 42");
+        assertTrue(voucher.getY() >= title.getY() + title.getHeight() + 10,
+            "Latest voucher belongs on a separate row below the title");
+
+        var firstHeading = findText(texts, "Rad / SRU");
+        var firstCode = findText(texts, "2.1 / 7201");
+        var amountHeading = findText(texts, "Belopp");
+        assertTrue(firstCode.getX() >= 40, "Leave adequate space for the left margin");
+        assertEquals(firstHeading.getX(), firstCode.getX());
+        assertEquals(title.getX(), firstCode.getX());
+        int rightEdge = amountHeading.getX() + amountHeading.getWidth();
+        assertEquals(firstCode.getX(), print.getPageWidth() - rightEdge, "Equal left and right margins");
+        assertEquals(rightEdge, voucher.getX() + voucher.getWidth());
+        assertTrue(elements.stream().filter(JRPrintLine.class::isInstance).allMatch(line ->
+            line.getX() == firstCode.getX() && line.getX() + line.getWidth() == rightEdge));
+    }
+
+    private static JRPrintText findText(List<JRPrintText> texts, String prefix) {
+        return texts.stream().filter(text -> text.getFullText() != null && text.getFullText().startsWith(prefix))
+            .findFirst().orElseThrow(() -> new AssertionError("Missing rendered text: " + prefix));
     }
 
     private static SruMappingReview.Account account(int number, String balance) {

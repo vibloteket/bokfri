@@ -32,6 +32,8 @@ public final class SSSruAccountDiagramPrinter extends SSPrinter {
             ? iBundle.getString("ink2review.currency_unknown") : currency);
         addParameter("accountingYear", accepted.snapshot().from() + " – " + accepted.snapshot().to());
         addParameter("lastvoucher", accepted.snapshot().lastVoucherNumber());
+        setMargins(30, 40, 30, 40);
+        setColumnWidth(515);
         setPageHeader("srureview.header.jrxml");
         setColumnHeader("srureview.jrxml");
         setDetail("srureview.jrxml");

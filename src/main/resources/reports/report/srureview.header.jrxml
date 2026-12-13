@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<jasperReport name="SruReviewHeader" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="30" bottomMargin="30" resourceBundle="book">
+<jasperReport name="SruReviewHeader" pageWidth="595" pageHeight="842" columnWidth="515" leftMargin="40" rightMargin="40" topMargin="30" bottomMargin="30" resourceBundle="book">
     <parameter name="company" class="java.lang.String"/>
     <parameter name="title" class="java.lang.String"/>
     <parameter name="accountingYear" class="java.lang.String"/>
@@ -7,7 +7,7 @@
     <parameter name="lastvoucher" class="java.lang.Integer"/>
     <parameter name="reportdate" class="java.lang.String"/>
     <pageHeader height="92" splitType="Prevent">
-        <element kind="textField" x="0" y="0" width="515" height="14" fontSize="10.0" blankWhenNull="true">
+        <element kind="textField" x="0" y="0" width="375" height="14" fontSize="10.0" blankWhenNull="true">
             <expression><![CDATA[$P{company}]]></expression>
         </element>
         <element kind="textField" x="0" y="16" width="515" height="24" fontSize="17.0" bold="true">
@@ -20,12 +20,15 @@
             <expression><![CDATA[$R{ink2review.report_currency} + ": " + $P{currency}]]></expression>
         </element>
         <element kind="textField" x="0" y="56" width="295" height="12" fontSize="8.0">
-            <expression><![CDATA[$R{ink2review.report_last_voucher} + ": " + $P{lastvoucher} + "  |  " + $P{reportdate}]]></expression>
+            <expression><![CDATA[$P{reportdate}]]></expression>
         </element>
-        <element kind="textField" x="385" y="56" width="105" height="12" fontSize="8.0" hTextAlign="Right">
+        <element kind="textField" x="305" y="56" width="210" height="12" fontSize="8.0" hTextAlign="Right">
+            <expression><![CDATA[$R{ink2review.report_last_voucher} + ": " + $P{lastvoucher}]]></expression>
+        </element>
+        <element kind="textField" x="385" y="0" width="105" height="12" fontSize="8.0" hTextAlign="Right">
             <expression><![CDATA[$R{report.page} + " " + $V{PAGE_NUMBER} + " " + $R{report.page.of}]]></expression>
         </element>
-        <element kind="textField" x="490" y="56" width="25" height="12" fontSize="8.0" evaluationTime="Report">
+        <element kind="textField" x="490" y="0" width="25" height="12" fontSize="8.0" evaluationTime="Report">
             <expression><![CDATA[" " + $V{PAGE_NUMBER}]]></expression>
         </element>
         <element kind="textField" x="0" y="71" width="515" height="19" fontSize="8.0" forecolor="#555555">
