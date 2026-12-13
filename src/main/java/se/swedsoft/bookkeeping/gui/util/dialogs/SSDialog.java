@@ -11,6 +11,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.WindowEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
+import java.util.function.BooleanSupplier;
 
 
 /**
@@ -18,6 +19,8 @@ import java.beans.PropertyChangeListener;
  * Time: 11:04:32
  */
 public class SSDialog extends JDialog implements KeyEventDispatcher, ActionListener {
+
+    private BooleanSupplier escapeHandler = () -> false;
 
     private int iModalResult; {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -253,6 +256,11 @@ public class SSDialog extends JDialog implements KeyEventDispatcher, ActionListe
         return iDialog.showDialog();
     }
 
+    /** @param handler handles Escape locally and returns true to keep the dialog open */
+    public void setEscapeHandler(BooleanSupplier handler) {
+        escapeHandler = handler;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() != KeyEvent.VK_ESCAPE || e.getID() != KeyEvent.KEY_PRESSED
@@ -269,9 +277,10 @@ public class SSDialog extends JDialog implements KeyEventDispatcher, ActionListe
                 return true;
             }
         }
+        if (escapeHandler.getAsBoolean()) return true;
         iModalResult = JOptionPane.CLOSED_OPTION;
         processWindowEvent(new WindowEvent(this, WindowEvent.WINDOW_CLOSING));
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(this);
+        if (!isShowing()) KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(this);
         return true;
     }
 

@@ -62,6 +62,39 @@ class NormalizedApplicationManualVoucherGuiTest {
     }
 
     @Test
+    void expressionsInBothAmountColumnsRequireCorrectionBeforePreviewAndPost() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var host = new Host(f)) {
+            host.fill();
+            var before = f.snapshot();
+            edt(() -> {
+                var rows = table(host.frame);
+                assertTrue(rows.editCellAt(0, 1));
+                var field = (JTextField) rows.getEditorComponent();
+                field.setText("5 / (3 - 3)");
+                button(host.frame, "voucher-create-preview").doClick();
+                assertTrue(rows.isEditing());
+                assertEquals("5 / (3 - 3)", field.getText());
+                assertTrue(field.getToolTipText().contains("noll"));
+                assertEquals("125.50", rows.getValueAt(0, 1));
+                assertFalse(button(host.frame, "voucher-create-post").isEnabled());
+                field.setText("(200+1)/2");
+                assertTrue(rows.getCellEditor().stopCellEditing());
+                assertTrue(rows.editCellAt(1, 2));
+                ((JTextField) rows.getEditorComponent()).setText("201*0,5");
+                button(host.frame, "voucher-create-preview").doClick();
+                return null;
+            });
+            await(() -> button(host.frame, "voucher-create-post").isEnabled());
+            assertTrue(edt(() -> status(host.frame).getText().contains("100.50")));
+            assertEquals(before, f.snapshot());
+            click(host.frame, "voucher-create-post");
+            host.posted();
+            assertEquals(1, NormalizedApplicationManualVoucherTest.count(f, 11));
+        }
+    }
+
+    @Test
     void startingCellEditInvalidatesConfirmationBeforeEditorCommits() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         try (var f = new Fixture();

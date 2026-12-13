@@ -9,6 +9,7 @@ import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Row;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Unit;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
+import se.swedsoft.bookkeeping.gui.voucher.util.VoucherAmountCellEditor;
 
 import java.awt.BorderLayout;
 import java.awt.GridLayout;
@@ -145,10 +146,17 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         footer.add(new JScrollPane(status));
         footer.add(actions, BorderLayout.SOUTH);
         add(fields, BorderLayout.NORTH);
-        add(new JScrollPane(rows));
+        JPanel rowPanel = new JPanel(new BorderLayout());
+        JLabel amountMessage = new JLabel();
+        rowPanel.add(amountMessage, BorderLayout.NORTH);
+        rowPanel.add(new JScrollPane(rows));
+        add(rowPanel);
         add(footer, BorderLayout.SOUTH);
         accounts.addItem(new Choice(null));
         rows.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(accounts));
+        var amountEditor = new VoucherAmountCellEditor(false, amountMessage::setText);
+        rows.getColumnModel().getColumn(1).setCellEditor(amountEditor);
+        rows.getColumnModel().getColumn(2).setCellEditor(amountEditor);
         projects.addItem(new ProjectChoice(null));
         units.addItem(new UnitChoice(null));
         rows.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(projects));
