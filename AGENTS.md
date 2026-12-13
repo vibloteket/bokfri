@@ -9,6 +9,7 @@ error handling, Javadoc, UI conventions, testing patterns and best practices.
 ### Prerequisites
 - Java 21 or later (CI uses JDK 21)
 - Apache Maven 3.6+
+- Git on `PATH` and a Git checkout (the build embeds the checked-out commit)
 
 ### Full Build & Install
 - `mvn clean install`                    Build, run tests, install to local repo

@@ -101,6 +101,25 @@
         </dependencies>
         <executions>
           <execution>
+            <id>read-build-commit</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <exportAntProperties>true</exportAntProperties>
+              <target>
+                <!-- Resolve HEAD in the actual checkout, including linked worktrees. -->
+                <exec executable="git" dir="${project.basedir}" outputproperty="git.commit.id.abbrev"
+                      failonerror="true">
+                  <arg value="rev-parse"/>
+                  <arg value="--short=7"/>
+                  <arg value="HEAD"/>
+                </exec>
+              </target>
+            </configuration>
+          </execution>
+          <execution>
             <id>instrument-idea-forms</id>
             <phase>process-classes</phase>
             <goals>
@@ -222,22 +241,6 @@
             <ignoredUnusedDeclaredDependency>ch.qos.logback:logback-classic</ignoredUnusedDeclaredDependency>
             <ignoredUnusedDeclaredDependency>org.junit.jupiter:junit-jupiter-engine</ignoredUnusedDeclaredDependency>
           </ignoredUnusedDeclaredDependencies>
-        </configuration>
-      </plugin>
-      <plugin>
-        <groupId>io.github.git-commit-id</groupId>
-        <artifactId>git-commit-id-maven-plugin</artifactId>
-        <version>9.0.1</version>
-        <executions>
-          <execution>
-            <goals>
-              <goal>revision</goal>
-            </goals>
-            <phase>initialize</phase>
-          </execution>
-        </executions>
-        <configuration>
-          <generateGitPropertiesFile>false</generateGitPropertiesFile>
         </configuration>
       </plugin>
       <!-- Start: For IDEA-forms -->
@@ -569,6 +572,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <timestamp>${maven.build.timestamp}</timestamp>
     <!--maven.build.timestamp.format>yyyy-MM-dd HH:mm</maven.build.timestamp.format-->
+    <bokfri.build.variant>release</bokfri.build.variant>
     <jpackage.appVersion>${project.version}</jpackage.appVersion>
     <jpackage.name>Bokfri</jpackage.name>
     <jpackage.appSubdir>bokfri</jpackage.appSubdir>

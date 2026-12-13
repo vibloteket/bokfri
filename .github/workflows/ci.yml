@@ -187,6 +187,7 @@ jobs:
         APP_NAME="Bokfri"
         APP_BASENAME="Bokfri"
         APP_SUBDIR="bokfri"
+        BUILD_VARIANT="release"
         MAC_PACKAGE_IDENTIFIER="org.fribok.bookkeeping"
         VERSION="${MAJOR}.${MINOR}.${PATCH}"
 
@@ -194,6 +195,7 @@ jobs:
           APP_NAME="Bokfri Dev"
           APP_BASENAME="Bokfri-Dev"
           APP_SUBDIR="bokfri-dev"
+          BUILD_VARIANT="dev"
           MAC_PACKAGE_IDENTIFIER="org.fribok.bookkeeping.dev"
           VERSION="${MAJOR}.${MINOR}.${GITHUB_RUN_NUMBER}"
         fi
@@ -220,6 +222,7 @@ jobs:
         mvn clean package -DskipTests -Djpackage.profile=true \
           -Djpackage.name="$APP_NAME" \
           -Djpackage.appVersion="$VERSION" \
+          -Dbokfri.build.variant="$BUILD_VARIANT" \
           -Djpackage.appSubdir="$APP_SUBDIR" \
           -Djpackage.macPackageIdentifier="$MAC_PACKAGE_IDENTIFIER" \
           -Djpackage.cliName="$CLI_NAME"
@@ -279,6 +282,12 @@ jobs:
           GUI_LAUNCHER="dist/$APP_NAME/bin/$APP_NAME"
         fi
         test -f "$GUI_LAUNCHER"
+        LABEL_NAME="Bokfri"
+        if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+          LABEL_NAME="Bokfri-dev"
+        fi
+        COMMIT=$(git rev-parse --short=7 HEAD)
+        export BOKFRI_SMOKE_EXPECTED_BUILD_LABEL="$LABEL_NAME $PACKAGE_VERSION ($COMMIT)"
         if [[ "$RUNNER_OS" == "Linux" ]]; then
           xvfb-run -a "$GUI_LAUNCHER" --gui-smoke-test
         else

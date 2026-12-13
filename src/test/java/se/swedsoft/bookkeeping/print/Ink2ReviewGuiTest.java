@@ -306,12 +306,18 @@ class Ink2ReviewGuiTest {
                     for (Window window : Window.getWindows()) {
                         if (window instanceof JDialog dialog && dialog.isShowing()
                             && bundle.getString("ink2review.ne.title").equals(dialog.getTitle())) {
-                            option.set(findButton(dialog, bundle.getString(k1 ? "ink2review.ne.k1"
-                                                                           : "ink2review.ne.ordinary")));
+                            var k1Button = findButton(dialog, bundle.getString("ink2review.ne.k1"));
+                            var ordinaryButton = findButton(dialog, bundle.getString("ink2review.ne.ordinary"));
+                            var cancel = findButton(dialog, bundle.getString("ink2review.cancel"));
+                            if (k1Button == null || ordinaryButton == null || cancel == null
+                                || !controlsFitOnScreen(dialog, k1Button, ordinaryButton, cancel)) {
+                                return false;
+                            }
+                            option.set(k1 ? k1Button : ordinaryButton);
                         }
                     }
                     return option.get() != null;
-                }, "The NE variant chooser opens");
+                }, "The NE variant chooser and all choices fit on screen without test resizing");
                 click(robot(), option.get());
             }
             await(() -> {
@@ -497,25 +503,29 @@ class Ink2ReviewGuiTest {
 
     private static void assertBounded(SSSruReviewDialog dialog, AbstractButton... buttons) throws Exception {
         var table = edt(() -> (javax.swing.JTable) field(dialog, "table"));
-        await(() -> {
-            Rectangle screen = new Rectangle(dialog.getGraphicsConfiguration().getBounds());
-            var insets = Toolkit.getDefaultToolkit().getScreenInsets(dialog.getGraphicsConfiguration());
-            screen.x += insets.left;
-            screen.y += insets.top;
-            screen.width -= insets.left + insets.right;
-            screen.height -= insets.top + insets.bottom;
-            if (!screen.contains(dialog.getBounds())) {
+        await(() -> controlsFitOnScreen(dialog, buttons) && table.isShowing()
+                && table.getVisibleRect().height >= table.getRowHeight() * 2,
+            "Production review/actions and at least two ledger rows fit the screen without test resizing");
+    }
+
+    private static boolean controlsFitOnScreen(JDialog dialog, AbstractButton... buttons) {
+        Rectangle screen = new Rectangle(dialog.getGraphicsConfiguration().getBounds());
+        var insets = Toolkit.getDefaultToolkit().getScreenInsets(dialog.getGraphicsConfiguration());
+        screen.x += insets.left;
+        screen.y += insets.top;
+        screen.width -= insets.left + insets.right;
+        screen.height -= insets.top + insets.bottom;
+        if (!screen.contains(dialog.getBounds())) {
+            return false;
+        }
+        for (var button : buttons) {
+            if (!button.isShowing() || button.getWidth() == 0 || button.getHeight() == 0
+                || !dialog.getBounds().contains(new Rectangle(button.getLocationOnScreen(), button.getSize()))
+                || !button.getVisibleRect().contains(0, 0, button.getWidth(), button.getHeight())) {
                 return false;
             }
-            for (var button : buttons) {
-                if (!button.isShowing()
-                    || !dialog.getBounds().contains(new Rectangle(button.getLocationOnScreen(), button.getSize()))
-                    || !button.getVisibleRect().contains(0, 0, button.getWidth(), button.getHeight())) {
-                    return false;
-                }
-            }
-            return table.isShowing() && table.getVisibleRect().height >= table.getRowHeight() * 2;
-        }, "Production review/actions and at least two ledger rows fit the screen without test resizing");
+        }
+        return true;
     }
 
     private static JButton findButton(Container container, String label) {

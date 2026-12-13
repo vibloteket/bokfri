@@ -115,6 +115,7 @@ forumet eller i en öppen felrapport.
 
 - JDK 21 eller senare
 - Apache Maven 3.6.3 eller senare
+- Git på sökvägen (`PATH`) och en Git-utcheckning, så att bygget kan märkas med rätt commit
 
 ### Bygg och testa
 
