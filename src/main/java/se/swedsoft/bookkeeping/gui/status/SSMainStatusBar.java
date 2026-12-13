@@ -41,7 +41,7 @@ public class SSMainStatusBar {    private static final Logger LOG = LoggerFactor
         iYearLabel = new JLabel();
         iReadonlyLabel = new JLabel();
         iMemLabel = new JLabel();
-        iNameLabel.setText(String.format("%s %s", Version.APP_TITLE, Version.APP_VERSION));
+        iNameLabel.setText(Version.BUILD_LABEL);
 
         setCompanyText(/* SSDB.getInstance().getCurrentCompany()*/null);
         setYearText(/* SSDB.getInstance().getCurrentYear()*/null);

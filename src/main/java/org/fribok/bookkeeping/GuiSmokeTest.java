@@ -1,5 +1,14 @@
 package org.fribok.bookkeeping;
 
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.image.BufferedImage;
+import java.util.concurrent.atomic.AtomicReference;
+
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JEditorPane;
@@ -10,12 +19,11 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
-import java.awt.BorderLayout;
-import java.awt.Font;
-import java.awt.Graphics2D;
-import java.awt.GraphicsEnvironment;
-import java.awt.image.BufferedImage;
-import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.text.BadLocationException;
+
+import org.fribok.bookkeeping.app.Version;
+import se.swedsoft.bookkeeping.gui.about.panel.SSAboutPanel;
+import se.swedsoft.bookkeeping.gui.status.SSMainStatusBar;
 
 /** Packaged-launcher smoke test that initializes and paints representative Swing controls. */
 public final class GuiSmokeTest {
@@ -43,6 +51,7 @@ public final class GuiSmokeTest {
                 requireFont("Label.font");
                 requireFont("Table.font");
                 requireFont("TableHeader.font");
+                requireBuildLabel();
 
                 JTable table = new JTable(
                         new Object[][] {{Boolean.TRUE, "Bokfri GUI smoke test"}},
@@ -88,6 +97,32 @@ public final class GuiSmokeTest {
             throw new RuntimeException(failure.get());
         }
         System.out.println("Bokfri packaged GUI smoke test passed");
+    }
+
+    private static void requireBuildLabel() throws BadLocationException {
+        String expected = System.getenv().getOrDefault("BOKFRI_SMOKE_EXPECTED_BUILD_LABEL", Version.BUILD_LABEL);
+        String statusLabel = new SSMainStatusBar().getNameLabel().getText();
+        if (!expected.equals(statusLabel)) {
+            throw new IllegalStateException("Expected status label '" + expected + "', got '" + statusLabel + "'");
+        }
+        if (!hasTextLine(new SSAboutPanel().getPanel(), expected)) {
+            throw new IllegalStateException("About panel is missing build label '" + expected + "'");
+        }
+    }
+
+    private static boolean hasTextLine(Component component, String expected) throws BadLocationException {
+        if (component instanceof JEditorPane editor) {
+            var document = editor.getDocument();
+            return document.getText(0, document.getLength()).lines().anyMatch(expected::equals);
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                if (hasTextLine(child, expected)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void requireFont(String key) {
