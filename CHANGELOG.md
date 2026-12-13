@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Räkna i verifikatets beloppsfält**: Skriv t.ex. `(100+50)/2` direkt i debet eller kredit, utan inledande `=`. Enter eller Tab använder resultatet; Esc behåller föregående belopp (#174).
 - **SRU-mappning under Register**: Granska och spara företagsförslag för det aktiva året utan att skapa ett räkenskapsschema. Samma kopplingar kan sedan användas i rapportens granskningsvy (#268).
 - **Granskat NE-underlag i Räkenskapsschema**: Stöd för både förenklat och vanligt årsbokslut med separata BAS-kataloger och granskade B- och R-fält (#268). Se `docs/ne-account-diagram.md`.
 - **Granskat INK4-underlag i Räkenskapsschema**: Egen BAS-katalog för handelsbolag och kommanditbolag med gruppnettning, granskade inköpskopplingar och avstämning av delägarnas bokförda resultat (#268). Se `docs/ink4-account-diagram.md`.
