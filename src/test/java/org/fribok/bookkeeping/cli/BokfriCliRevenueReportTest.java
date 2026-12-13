@@ -118,6 +118,69 @@ class BokfriCliRevenueReportTest {
     }
 
     @Test
+    void revenuePdfsShowInclusiveMonthRowsAndActualTotalsInBothStorageFormats() throws Exception {
+        Path data = temporaryDirectory.resolve("revenue-boundaries");
+        int companyId;
+        int yearId;
+        try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
+            companyId = addCompany(runtime, "Revenue boundaries").getId();
+            yearId = addYear(runtime).getId();
+            addDocuments(runtime, "Selected", "100.25");
+            for (String date : List.of("2024-01-01", "2024-02-29", "2024-03-01", "2024-03-03")) {
+                SSInvoice invoice = new SSInvoice();
+                configure(invoice, "C1", date, "10.00");
+                runtime.database().addInvoice(invoice);
+                SSSupplierInvoice purchase = new SSSupplierInvoice();
+                configure(purchase, "S1", date, "10.00");
+                runtime.database().addSupplierInvoice(purchase);
+            }
+        }
+        record Period(String from, String to, List<String> months, List<String> sales, List<String> purchases,
+                      String salesTotal, String purchasesTotal) {}
+        List<Period> periods = List.of(
+                new Period("2024-02-10", "2024-02-20", List.of("2024-02"), List.of("342.45"), List.of("380.50"),
+                        "342.45", "380.50"),
+                new Period("2024-02-29", "2024-02-29", List.of("2024-02"), List.of("18.00"), List.of("20.00"),
+                        "18.00", "20.00"),
+                new Period("2024-03-01", "2024-03-01", List.of("2024-03"), List.of("18.00"), List.of("20.00"),
+                        "18.00", "20.00"),
+                new Period("2024-02-29", "2024-03-02", List.of("2024-02", "2024-03"), List.of("18.00", "18.00"),
+                        List.of("20.00", "20.00"), "36.00", "40.00"),
+                new Period("2023-12-31", "2024-01-01", List.of("2023-12", "2024-01"), List.of("180.45", "18.00"),
+                        List.of("200.50", "20.00"), "198.45", "220.50"),
+                new Period("2024-02-11", "2024-02-19", List.of("2024-02"), List.of("0.00"), List.of("0.00"),
+                        "0.00", "0.00"));
+        String[] context = {"--data-dir", data.toString(), "--company-id", Integer.toString(companyId),
+                "--year-id", Integer.toString(yearId), "--format", "json"};
+        Map<String, String> legacy = new LinkedHashMap<>();
+        for (boolean normalized : List.of(false, true)) {
+            if (normalized) new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+            for (String report : List.of("customer-revenue", "supplier-revenue", "product-revenue")) {
+                boolean supplier = report.equals("supplier-revenue");
+                for (Period period : periods) {
+                    String key = report + "-" + period.from() + "-" + period.to();
+                    Path pdf = temporaryDirectory.resolve(key + "-" + normalized + ".pdf");
+                    Result result = execute(arguments(context, report, new String[] {period.from(), period.to()}, pdf));
+                    assertThat(result.code()).as(result.error()).isZero();
+                    String text = text(pdf);
+                    List<String> rows = supplier ? period.purchases() : period.sales();
+                    String total = supplier ? period.purchasesTotal() : period.salesTotal();
+                    // Match the entire active party/product block, so unexpected rows cannot pass.
+                    StringBuilder pattern = new StringBuilder("Selected (?:customer|supplier|product)\\s+");
+                    for (int i = 0; i < period.months().size(); i++) {
+                        pattern.append(period.months().get(i)).append("\\s+")
+                                .append(rows.get(i).replace(".", "[.,]")).append("\\s+");
+                    }
+                    pattern.append("Summa\\s+").append(total.replace(".", "[.,]")).append("\\s+");
+                    assertThat(text).as("%s normalized=%s", key, normalized).containsPattern(pattern.toString());
+                    if (normalized) assertThat(text).isEqualTo(legacy.get(key));
+                    else legacy.put(key, text);
+                }
+            }
+        }
+    }
+
+    @Test
     void normalizedBalancesMatchLegacyAcrossCutoffsAndKeepCompanyIsolation() throws Exception {
         Path data = temporaryDirectory.resolve("customer-balances");
         int companyId;

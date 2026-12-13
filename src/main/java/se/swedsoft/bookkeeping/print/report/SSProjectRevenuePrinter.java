@@ -202,10 +202,6 @@ public class SSProjectRevenuePrinter extends SSPrinter {
 
         private LocalDate iTo;
 
-        private LocalDate iLocalFrom;
-
-        private LocalDate iLocalTo;
-
         private Map<SSMonth, BigDecimal> iRevenue;
 
         /**
@@ -216,15 +212,13 @@ public class SSProjectRevenuePrinter extends SSPrinter {
         public SSMonthlyDistributionPrinter(LocalDate pFrom, LocalDate pTo) {
             iFrom = pFrom;
             iTo = pTo;
-            iLocalFrom = pFrom;
-            iLocalTo = pTo;
             setMargins(0, 0, 0, 0);
 
             setDetail("projectrevenue.monthly.jrxml");
             setSummary("projectrevenue.monthly.jrxml");
 
             iModel = new SSDefaultTableModel<>(
-                    SSMonth.splitYearIntoMonths(iLocalFrom, iLocalTo)) {
+                    RevenueReportMonths.covering(pFrom, pTo)) {
 
                 @Override
                 public Class<?> getType() {
@@ -253,9 +247,6 @@ public class SSProjectRevenuePrinter extends SSPrinter {
                         }
                         break;
 
-                    case 3:
-                        value = iMonth.isBetween(iLocalFrom, iLocalTo);
-                        break;
                     }
 
                     return value;
@@ -265,7 +256,6 @@ public class SSProjectRevenuePrinter extends SSPrinter {
             iModel.addColumn("month.date");
             iModel.addColumn("month.description");
             iModel.addColumn("month.value");
-            iModel.addColumn("month.visible");
         }
 
         /**
