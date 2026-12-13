@@ -13,7 +13,6 @@ import se.swedsoft.bookkeeping.print.dialog.SSSruReviewDialog;
 /** Renders the reviewed immutable SRU snapshot, including mapping evidence, without rereading the database. */
 public final class SSSruAccountDiagramPrinter extends SSPrinter {
     private final SSSruReviewDialog.Accepted accepted;
-    private final String currency;
     private final SruRuleCatalogue catalogue;
 
     public record Line(String code, String label, String evidence, BigDecimal amount) {}
@@ -25,14 +24,15 @@ public final class SSSruAccountDiagramPrinter extends SSPrinter {
         if (!catalogue.declaration().equals(company.getDeclarationType())) {
             throw new IllegalArgumentException("Reviewed declaration does not match the company");
         }
-        currency = company.getCurrency() == null ? null : company.getCurrency().getName();
         if (accepted.result().requiresReview()) {
             throw new IllegalArgumentException("Unresolved SRU report");
         }
-        addParameter("dateFrom", accepted.snapshot().from());
-        addParameter("dateTo", accepted.snapshot().to());
+        String currency = company.getCurrency() == null ? null : company.getCurrency().getName();
+        addParameter("currency", currency == null || currency.isBlank()
+            ? iBundle.getString("ink2review.currency_unknown") : currency);
+        addParameter("accountingYear", accepted.snapshot().from() + " – " + accepted.snapshot().to());
         addParameter("lastvoucher", accepted.snapshot().lastVoucherNumber());
-        setPageHeader("header_period.jrxml");
+        setPageHeader("srureview.header.jrxml");
         setColumnHeader("srureview.jrxml");
         setDetail("srureview.jrxml");
     }
@@ -45,13 +45,6 @@ public final class SSSruAccountDiagramPrinter extends SSPrinter {
     @Override
     protected SSDefaultTableModel getModel() {
         var lines = new ArrayList<Line>();
-        lines.add(new Line(catalogue.displayName(), iBundle.getString("ink2review.report_notice"),
-            catalogue.version() + " | " + catalogue.publishedFor() + " | " + catalogue.sourceUrl(), null));
-        lines.add(new Line("SHA256", "", catalogue.sourceHash(), null));
-        lines.add(new Line("", iBundle.getString("ink2review.report_year"),
-            accepted.snapshot().from() + " – " + accepted.snapshot().to(), null));
-        lines.add(new Line("", iBundle.getString("ink2review.report_currency"),
-            currency == null ? iBundle.getString("ink2review.currency_unknown") : currency, null));
         for (var field : catalogue.fields().values()) {
             // Include zero fields as well: absent amounts are never confused with an omitted field.
             lines.add(new Line(field.declarationRow() + " / " + field.code(), field.description(), field.expression(),
@@ -76,6 +69,9 @@ public final class SSSruAccountDiagramPrinter extends SSPrinter {
                         : "ink2review.report_group"),
                 included + " | " + iBundle.getString("ink2review.report_excluded") + ": " + excluded, group.net()));
         }
+        lines.add(new Line("", iBundle.getString("ink2review.report_source"),
+            catalogue.publishedFor() + " | " + catalogue.version() + "\n" + catalogue.sourceUrl()
+                + "\nSHA-256: " + catalogue.sourceHash(), null));
         var model = new SSDefaultTableModel<Line>() {
             @Override
             public Class<?> getType() {

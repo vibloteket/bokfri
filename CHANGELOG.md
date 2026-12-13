@@ -20,6 +20,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Granskat INK2-underlag i Räkenskapsschema**: Fyrställiga BAS-fält med versionsbunden källa, gruppnettning och uttryckliga företagsval. Olösta kopplingar och avvikande årsresultat stoppar utskrift; granskade val kan sparas som förslag utan att kontonas SRU-koder eller bokföringen ändras. PDF visar källa, år, valuta och kopplingsunderlag. INK2 måste vara vald i företagsinställningarna; SIE-exporten hanteras separat i #268. Se `docs/ink2-account-diagram.md`.
 
 ### Changed
+- **Räkenskapsschema**: Företag, räkenskapsår och valuta visas i rapporthuvudet. BAS-källans länk och kontrollsumma ligger sist (#268).
 - **Byggmärkning**: Statusraden och Om Bokfri visar paketets version och kort commit-hash. Dev-byggen heter `Bokfri-dev`; ordinarie utgåvor behåller namnet `Bokfri` (#300).
 - **Deklarationstyp**: Kryssa i rekommenderat läge för att följa bolagsformen, eller välj själv i listan. Befintliga företag behåller manuellt läge.
 - **Kontoplaner (mallar)** flyttas från Arkiv till Register, bredvid det aktiva årets kontoplan och SRU-mappningen.

@@ -1,5 +1,6 @@
 package se.swedsoft.bookkeeping.print;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,6 +18,7 @@ import org.fribok.bookkeeping.service.sru.SruYearSnapshot;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
+import se.swedsoft.bookkeeping.data.common.SSCurrency;
 import se.swedsoft.bookkeeping.print.dialog.SSSruReviewDialog;
 import se.swedsoft.bookkeeping.print.report.SSSruAccountDiagramPrinter;
 
@@ -26,11 +28,13 @@ class Ink2ReportRenderingTest {
     void renderedPdfContainsModernFieldsSourceAndExactlyTheReviewedSnapshot() throws Exception {
         var accounts = List.of(account(1930, "1000"), account(4010, "200"), account(8010, "1000"),
             account(8090, "-1300"), account(8999, "100"));
-        var snapshot = new SruYearSnapshot(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), accounts, 42);
-        var result = new SruMappingReview(Ink2RuleCatalogue.load()).calculate(accounts, Map.of(4010, "7511"));
+        var snapshot = new SruYearSnapshot(LocalDate.of(2025, 7, 1), LocalDate.of(2026, 6, 30), accounts, 42);
+        var catalogue = Ink2RuleCatalogue.load();
+        var result = new SruMappingReview(catalogue).calculate(accounts, Map.of(4010, "7511"));
         var accepted = new SSSruReviewDialog.Accepted(snapshot, result, Map.of(), Map.of(), false);
         var company = new SSNewCompany();
-        company.setName("INK2 synthetic rendering fixture");
+        company.setName("Bokfri Test AB");
+        company.setCurrency(new SSCurrency("SEK", "Svensk krona"));
         company.setDeclarationType("ink2");
         var printer = new SSSruAccountDiagramPrinter(company, accepted);
         printer.generateReport();
@@ -42,6 +46,33 @@ class Ink2ReportRenderingTest {
                      "Spårbarhet", "debet", "kredit")) {
                 assertTrue(text.contains(expected), expected + " missing from rendered PDF");
             }
+            var stripper = new PDFTextStripper();
+            stripper.setEndPage(1);
+            String first = stripper.getText(document);
+            int table = first.indexOf("Rad / SRU");
+            assertTrue(table >= 0, "Table should start on the first page");
+            String header = first.substring(0, table);
+            for (String expected : List.of("Bokfri Test AB", "Räkenskapsschema", "2025-07-01 – 2026-06-30",
+                    "Bokföringens valuta: SEK", "Senaste verifikat: 42", "inte en färdig deklaration",
+                    "Sida 1 av " + document.getNumberOfPages())) {
+                assertTrue(header.contains(expected), expected + " missing from the first-page header: " + header);
+            }
+            assertEquals(1, first.split("2025-07-01 – 2026-06-30", -1).length - 1);
+            assertTrue(first.substring(table).contains("2.1 / 7201"));
+            assertFalse(first.contains("SHA-256"));
+            assertFalse(first.contains("https://"));
+
+            stripper.setStartPage(document.getNumberOfPages());
+            stripper.setEndPage(document.getNumberOfPages());
+            String last = stripper.getText(document);
+            assertFalse(last.contains("inte en färdig deklaration"));
+            int source = last.indexOf("Källa och spårbarhet");
+            assertTrue(source >= 0, "Source should be on the last page");
+            assertTrue(text.indexOf("Källa och spårbarhet") > text.indexOf("Spårbarhet: kontosaldon"));
+            String sourceDetails = last.substring(source);
+            assertTrue(sourceDetails.contains(catalogue.version()));
+            assertTrue(sourceDetails.replaceAll("\\s+", "").contains(catalogue.sourceUrl()));
+            assertTrue(sourceDetails.contains(catalogue.sourceHash()));
         }
         assertTrue(company.getSruReportChoices().isEmpty());
     }

@@ -90,7 +90,8 @@ class Ink2RuleCatalogueTest {
         var bundle = se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle();
         assertEquals("Företagsinställningar", bundle.getString("companyframe.editcurrent.title"));
         assertEquals("Granska räkenskapsschema – INK2", String.format(bundle.getString("ink2review.title"), "INK2"));
-        assertEquals("Räkenskapsår (ISO-datum)", bundle.getString("ink2review.report_year"));
+        assertEquals("Räkenskapsår", bundle.getString("ink2review.report_year"));
+        assertEquals("Källa och spårbarhet", bundle.getString("ink2review.report_source"));
     }
 
     @Test

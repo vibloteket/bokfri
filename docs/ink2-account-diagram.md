@@ -93,9 +93,9 @@ activation and no claim that the paused representation can store these fields.
 ## Output and verification
 
 The PDF contains all 84 modern INK2 fields, including zeros, followed by account
-allocations and source-group net evidence. It identifies accounting currency,
-source edition/hash and ISO accounting-year dates independently of locale-specific
-short date formatting. Keeping zeros is not a completeness certification.
+allocations and source-group net evidence. The report header shows the accounting
+year in ISO date format and the accounting currency. The BAS edition, source URL
+and checksum appear at the end. Keeping zeros is not a completeness certification.
 
 Verification must cover the real Jasper PDF, actual factory Save/Cancel and SQL
 readback, fresh review after changes, unchanged account SRU/voucher/invoice data,
