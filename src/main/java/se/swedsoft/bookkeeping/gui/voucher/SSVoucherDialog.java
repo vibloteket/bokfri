@@ -46,6 +46,15 @@ public class SSVoucherDialog {    private static final Logger LOG = LoggerFactor
                 validation.issues().stream().map(issue -> SSValidationDialog.formatIssue(issue.row(), issue.message())).toList());
     }
 
+    private static boolean commitOnClose(SSDialog dialog, SSVoucherPanel panel) {
+        if (panel.commitEdits()) return true;
+        // JDialog checks its default close operation after the window listeners finish.
+        int closeOperation = dialog.getDefaultCloseOperation();
+        dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        SwingUtilities.invokeLater(() -> dialog.setDefaultCloseOperation(closeOperation));
+        return false;
+    }
+
     private static void storeVoucherTemplate(SSMainFrame iMainFrame, SSVoucher iVoucher) {
         SSVoucherTemplate template = new SSVoucherTemplate(iVoucher);
         boolean templateExists = SSDB.getInstance().getVoucherTemplates().stream()
@@ -81,6 +90,7 @@ public class SSVoucherDialog {    private static final Logger LOG = LoggerFactor
         iPanel.addOkAction(
                 e -> {
 
+                        if (!iPanel.commitEdits()) return;
                         SSVoucher iVoucher = iPanel.getVoucher();
 
                 if (!isValid(iDialog, iVoucher)) {
@@ -138,7 +148,7 @@ public class SSVoucherDialog {    private static final Logger LOG = LoggerFactor
                         != JOptionPane.OK_OPTION) {
                     return;
                 }
-                if (!iPanel.isValid()) {
+                if (!commitOnClose(iDialog, iPanel) || !iPanel.isValid()) {
                     return;
                 }
                 if (!iPanel.getDate().isInCurrentAccountYear()) {
@@ -184,6 +194,7 @@ public class SSVoucherDialog {    private static final Logger LOG = LoggerFactor
         iPanel.addOkAction(
                 e -> {
 
+                        if (!iPanel.commitEdits()) return;
                         SSVoucher iVoucher1 = iPanel.getVoucher();
 
                         if (!isValid(iDialog, iVoucher1)) {
@@ -234,12 +245,12 @@ public class SSVoucherDialog {    private static final Logger LOG = LoggerFactor
                 new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
-                if (!iPanel.isValid()
-                        || SSQueryDialog.showDialog(iMainFrame, SSBundle.getBundle(),
+                if (SSQueryDialog.showDialog(iMainFrame, SSBundle.getBundle(),
                         "voucherframe.saveonclose")
                                 != JOptionPane.OK_OPTION) {
                     return;
                 }
+                if (!commitOnClose(iDialog, iPanel) || !iPanel.isValid()) return;
                 if (!iPanel.getDate().isInCurrentAccountYear()) {
                     new SSErrorDialog(new JFrame(), "voucherpanel.badyear");
                     return;
@@ -309,6 +320,7 @@ public class SSVoucherDialog {    private static final Logger LOG = LoggerFactor
         iPanel.addOkAction(
                 e -> {
 
+                        if (!iPanel.commitEdits()) return;
                         SSVoucher iVoucher1 = iPanel.getVoucher();
 
                         if (!isValid(iDialog, iVoucher1)) {
@@ -363,12 +375,12 @@ public class SSVoucherDialog {    private static final Logger LOG = LoggerFactor
                 new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
-                if (!iPanel.isValid()
-                        || SSQueryDialog.showDialog(iMainFrame, SSBundle.getBundle(),
+                if (SSQueryDialog.showDialog(iMainFrame, SSBundle.getBundle(),
                         "voucherframe.saveonclose")
                                 != JOptionPane.OK_OPTION) {
                     return;
                 }
+                if (!commitOnClose(iDialog, iPanel) || !iPanel.isValid()) return;
 
                 if (!iPanel.getDate().isInCurrentAccountYear()) {
                     new SSErrorDialog(new JFrame(), "voucherpanel.badyear");

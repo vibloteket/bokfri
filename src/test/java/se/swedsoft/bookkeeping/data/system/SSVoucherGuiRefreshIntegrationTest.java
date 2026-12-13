@@ -11,6 +11,7 @@ import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 import se.swedsoft.bookkeeping.data.SSVoucherRow;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
+import se.swedsoft.bookkeeping.gui.util.NativeGuiTestSupport;
 import se.swedsoft.bookkeeping.gui.voucher.SSVoucherDialog;
 import se.swedsoft.bookkeeping.gui.voucher.SSVoucherFrame;
 import se.swedsoft.bookkeeping.gui.voucher.panel.SSVoucherPanel;
@@ -18,12 +19,16 @@ import se.swedsoft.bookkeeping.gui.voucher.panel.SSVoucherPanel;
 import javax.swing.AbstractButton;
 import javax.swing.JCheckBox;
 import javax.swing.JDialog;
+import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Window;
+import java.awt.Robot;
+import java.awt.event.KeyEvent;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -207,6 +212,101 @@ class SSVoucherGuiRefreshIntegrationTest {
         if (failure.get() != null) {
             throw new AssertionError("Actual voucher dialog save failed", failure.get());
         }
+    }
+
+    @Test
+    void amountKeysKeepInvalidEditsAndSaveOnlyCalculatedAmounts() throws Exception {
+        var demo = database.getCompanies().getFirst();
+        SwingUtilities.invokeAndWait(() -> database.setCurrentCompany(demo));
+        var year = database.getYears().get(1);
+        selectYear(year);
+        int before = sqlCount(year.getId());
+        var robot = new Robot();
+        var panelRef = new AtomicReference<SSVoucherPanel>();
+        SwingUtilities.invokeLater(() -> {
+            var open = new Timer(150, event -> {
+                try {
+                    panelRef.set(activePanel());
+                } catch (Exception ex) {
+                    throw new AssertionError(ex);
+                }
+            });
+            open.setRepeats(false);
+            open.start();
+            SSVoucherDialog.newDialog(SSMainFrame.getInstance(), SSVoucherFrame.getInstance().getModel());
+        });
+        NativeGuiTestSupport.await(() -> panelRef.get() != null, "The new-voucher dialog opened");
+        var panel = panelRef.get();
+        var table = (JTable) field(panel, "iTable");
+        var ok = (AbstractButton) field(panel, "iOkButton");
+        SwingUtilities.invokeAndWait(() -> {
+            var voucher = new SSVoucher();
+            voucher.setLocalDate(year.getLocalFrom().plusDays(5));
+            voucher.setDescription("Calculated amounts #174");
+            voucher.getRows().add(new SSVoucherRow(new SSAccount(1930), new BigDecimal("123.00"), null));
+            voucher.getRows().add(new SSVoucherRow(new SSAccount(3987), null, new BigDecimal("123.00")));
+            panel.setVoucher(voucher, false, false);
+            try {
+                ((JCheckBox) field(panel, "iReopenDialog")).setSelected(false);
+            } catch (Exception ex) {
+                throw new AssertionError(ex);
+            }
+            table.changeSelection(0, 2, false, false);
+            beginAmountEdit(table, 0, 2, "5*");
+            ok.doClick();
+            assertThat(table.isEditing()).isTrue();
+            assertThat(((JTextField) table.getEditorComponent()).getText()).isEqualTo("5*");
+        });
+        assertThat(sqlCount(year.getId())).isEqualTo(before);
+        press(robot, table, KeyEvent.VK_ESCAPE);
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(table.isShowing()).isTrue();
+            assertThat(table.isEditing()).isFalse();
+            assertThat(table.getValueAt(0, 2)).isEqualTo(new BigDecimal("123.00"));
+            beginAmountEdit(table, 0, 2, "(100+50)/2");
+        });
+        press(robot, table, KeyEvent.VK_ENTER);
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(table.isEditing()).isFalse();
+            assertThat(table.getSelectedColumn()).isEqualTo(3);
+            assertThat(table.getValueAt(0, 2)).isEqualTo(new BigDecimal("75.00"));
+            table.changeSelection(1, 3, false, false);
+            beginAmountEdit(table, 1, 3, "150/0");
+        });
+        press(robot, table, KeyEvent.VK_TAB);
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(table.isEditing()).isTrue();
+            assertThat(table.getSelectedColumn()).isEqualTo(3);
+            ((JTextField) table.getEditorComponent()).setText("150*0,5");
+        });
+        press(robot, table, KeyEvent.VK_TAB);
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(table.isEditing()).isFalse();
+            assertThat(table.getSelectedColumn()).isEqualTo(4);
+            assertThat(table.getValueAt(1, 3)).isEqualTo(new BigDecimal("75.00"));
+            ok.doClick();
+        });
+        assertThat(sqlCount(year.getId())).isEqualTo(before + 1);
+        var posted = database.getVouchers().stream()
+                .filter(v -> v.getDescription().equals("Calculated amounts #174")).findFirst().orElseThrow();
+        assertThat(posted.getRows().get(0).getDebet()).isEqualByComparingTo("75.00");
+        assertThat(posted.getRows().get(1).getCredit()).isEqualByComparingTo("75.00");
+    }
+
+    private static void beginAmountEdit(JTable table, int row, int column, String input) {
+        assertThat(table.editCellAt(row, column)).isTrue();
+        var editor = (JTextField) table.getEditorComponent();
+        editor.setText(input);
+        editor.requestFocusInWindow();
+    }
+
+    private static void press(Robot robot, JTable table, int key) throws Exception {
+        NativeGuiTestSupport.await(() -> table.getEditorComponent() instanceof JTextField field
+                && field.isFocusOwner(), "Voucher amount editor has keyboard focus");
+        robot.waitForIdle();
+        robot.keyPress(key);
+        robot.keyRelease(key);
+        robot.waitForIdle();
     }
 
     private void assertCounts(SSNewAccountingYear year, int expected) throws Exception {

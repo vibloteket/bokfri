@@ -20,6 +20,7 @@ import se.swedsoft.bookkeeping.gui.util.table.actions.SSDeleteAction;
 import se.swedsoft.bookkeeping.gui.util.table.actions.SSTraversalAction;
 import se.swedsoft.bookkeeping.gui.voucher.util.SSVoucherRowTableModel;
 import se.swedsoft.bookkeeping.gui.voucher.util.SSVoucherVerifier;
+import se.swedsoft.bookkeeping.gui.voucher.util.VoucherAmountCellEditor;
 import se.swedsoft.bookkeeping.gui.vouchertemplate.util.SSVoucherTemplateTableModel;
 
 import javax.swing.*;
@@ -63,6 +64,8 @@ public class SSVoucherPanel implements TableModelListener, ListSelectionListener
     protected JFormattedTextField iDifference;
 
     protected JLabel iErrorLabel;
+
+    private JLabel amountMessage;
 
     protected SSButton iOkButton;
 
@@ -108,8 +111,14 @@ public class SSVoucherPanel implements TableModelListener, ListSelectionListener
         iTable.addSelectionListener(this);
         iTable.setFocusable(true);
 
-        iModel.setupTable(iTable, true);
+        setupTable();
         iModel.addTableModelListener(this);
+        iDialog.setEscapeHandler(() -> {
+            if (!(iTable.getCellEditor() instanceof VoucherAmountCellEditor)) return false;
+            iTable.getCellEditor().cancelCellEditing();
+            iTable.requestFocusInWindow();
+            return true;
+        });
 
         iMarkRowButton.setIcon(
                 SSIcon.getIcon("ICON_MARKVOUCHERROW", SSIcon.IconState.NORMAL));
@@ -540,7 +549,7 @@ public class SSVoucherPanel implements TableModelListener, ListSelectionListener
         }
 
         iModel.setObjects(iVoucher.getRows(), iEditing);
-        iModel.setupTable(iTable, true);
+        setupTable();
 
         // SSVoucherRowTableModelOld.setupTable(iTable, iModel);
 
@@ -567,6 +576,16 @@ public class SSVoucherPanel implements TableModelListener, ListSelectionListener
      */
     public boolean isValid() {
         return iVerifier.isValid();
+    }
+
+    private void setupTable() {
+        iModel.setupTable(iTable, true);
+        iTable.setDefaultEditor(BigDecimal.class, new VoucherAmountCellEditor(true, amountMessage::setText));
+    }
+
+    /** @return whether the active cell was accepted and the voucher can be validated for saving */
+    public boolean commitEdits() {
+        return !iTable.isEditing() || iTable.getCellEditor().stopCellEditing();
     }
 
     /**
