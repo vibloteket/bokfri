@@ -14,6 +14,8 @@ import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -26,8 +28,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JMenuItem;
+import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.plaf.FontUIResource;
@@ -84,7 +88,7 @@ class Ink2ReviewGuiTest {
     }
 
     @Test
-    void nativeAcknowledgementIsRequiredAgainAfterDecisionChangesWithoutResizingTheDialog() throws Exception {
+    void nativePickerOpensOnClickAndF2AndCreateRequiresAResolvedReview() throws Exception {
         var opened = new AtomicReference<SSSruReviewDialog>();
         var result = new AtomicReference<Optional<SSSruReviewDialog.Accepted>>();
         var done = new AtomicBoolean();
@@ -101,24 +105,51 @@ class Ink2ReviewGuiTest {
         var dialog = opened.get();
         var model = edt(() -> (SruReviewModel) field(dialog, "model"));
         var create = edt(() -> (JButton) field(dialog, "create"));
-        var acknowledge = edt(() -> (JCheckBox) field(dialog, "acknowledged"));
+        var table = edt(() -> (JTable) field(dialog, "table"));
+        var reuse = edt(() -> (JCheckBox) field(dialog, "saveSuggestions"));
+        assertFalse(edt(reuse::isSelected));
         assertFalse(edt(create::isEnabled));
-        edt(() -> {
-            choose(model, "7511");
-            return null;
+        int row = edt(() -> java.util.stream.IntStream.range(0, model.getRowCount())
+            .filter(index -> Integer.valueOf(4010).equals(model.getValueAt(index, 0))).findFirst().orElseThrow());
+        int column = edt(() -> table.convertColumnIndexToView(SruReviewModel.CHOICE_COLUMN));
+        assertEquals(2, column);
+        var point = edt(() -> {
+            var cell = table.getCellRect(row, column, true);
+            assertTrue(table.getVisibleRect().contains(cell), "Choice is visible without horizontal scrolling");
+            var picker = (JComboBox<?>) table.prepareRenderer(table.getCellRenderer(row, column), row, column);
+            assertEquals("Välj koppling…", picker.getSelectedItem());
+            var screen = table.getLocationOnScreen();
+            screen.translate(cell.x + cell.width / 2, cell.y + cell.height / 2);
+            return screen;
         });
-        assertFalse(edt(create::isEnabled));
-        assertBounded(dialog, create, edt(() -> (JButton) field(dialog, "cancel")));
         Robot robot = robot();
-        click(robot, acknowledge);
-        assertTrue(edt(create::isEnabled));
+        robot.mouseMove(point.x, point.y);
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+        await(() -> pickerIsOpen(table), "A single native click opens the mapping list");
+        robot.keyPress(KeyEvent.VK_ESCAPE);
+        robot.keyRelease(KeyEvent.VK_ESCAPE);
+        await(() -> !pickerIsOpen(table), "Escape closes the mapping list");
         edt(() -> {
-            choose(model, "7512");
+            if (table.isEditing()) {
+                table.getCellEditor().cancelCellEditing();
+            }
+            table.changeSelection(row, column, false, false);
+            table.requestFocusInWindow();
             return null;
         });
-        assertFalse(edt(acknowledge::isSelected));
-        assertFalse(edt(create::isEnabled));
-        click(robot, acknowledge);
+        await(table::isFocusOwner, "Table has keyboard focus");
+        robot.keyPress(KeyEvent.VK_F2);
+        robot.keyRelease(KeyEvent.VK_F2);
+        await(() -> pickerIsOpen(table), "F2 opens the selected mapping cell");
+        edt(() -> {
+            var picker = (JComboBox<?>) table.getEditorComponent();
+            var choice = model.choices().stream().filter(option -> "7512".equals(option.id()))
+                .findFirst().orElseThrow();
+            picker.setSelectedItem(choice);
+            return null;
+        });
+        await(create::isEnabled, "The current resolved review enables creation without a confirmation checkbox");
         assertBounded(dialog, create, edt(() -> (JButton) field(dialog, "cancel")));
         click(robot, create);
         await(done::get, "Native create closes the review");
@@ -129,7 +160,7 @@ class Ink2ReviewGuiTest {
                 .result()
                 .assignments()
                 .stream()
-                .filter(row -> row.account().number() == 4010)
+                .filter(assignment -> assignment.account().number() == 4010)
                 .findFirst()
                 .orElseThrow()
                 .fieldCode());
@@ -233,7 +264,7 @@ class Ink2ReviewGuiTest {
                 var row = model.result().assignments().stream().filter(a -> a.account().number() == 4010)
                               .findFirst().orElseThrow();
                 assertEquals("7511", row.fieldCode());
-                assertFalse(((JButton) field(report, "create")).isEnabled());
+                assertTrue(((JButton) field(report, "create")).isEnabled());
                 return null;
             });
             click(robot(), edt(() -> (JButton) field(report, "cancel")));
@@ -339,7 +370,6 @@ class Ink2ReviewGuiTest {
             });
             Robot robot = robot();
             click(robot, edt(() -> (JCheckBox) field(dialog, "saveSuggestions")));
-            click(robot, edt(() -> (JCheckBox) field(dialog, "acknowledged")));
             click(robot, edt(() -> (JButton) field(dialog, save ? "create" : "cancel")));
             await(done::get, "Actual report factory returns after native action");
             if (failure.get() != null) {
@@ -430,6 +460,10 @@ class Ink2ReviewGuiTest {
         }
     }
 
+    private static boolean pickerIsOpen(JTable table) {
+        return table.getEditorComponent() instanceof JComboBox<?> picker && picker.isPopupVisible();
+    }
+
     private static void choose(SruReviewModel model, String code) {
         choose(model, 4010, code);
     }
@@ -438,7 +472,7 @@ class Ink2ReviewGuiTest {
         var choice = model.choices().stream().filter(value -> code.equals(value.id())).findFirst().orElseThrow();
         for (int row = 0; row < model.getRowCount(); row++) {
             if (Integer.valueOf(account).equals(model.getValueAt(row, 0))) {
-                model.setValueAt(choice, row, 5);
+                model.setValueAt(choice, row, SruReviewModel.CHOICE_COLUMN);
                 return;
             }
         }

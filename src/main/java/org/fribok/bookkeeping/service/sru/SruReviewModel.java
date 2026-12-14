@@ -11,6 +11,7 @@ import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 /** Editable review decisions; never changes the captured ledger or account SRU properties. */
 public final class SruReviewModel extends AbstractTableModel {
+    public static final int CHOICE_COLUMN = 5;
     public static final String USE_BAS = "@bas";
     private final SruYearSnapshot snapshot;
     private final SruRuleCatalogue catalogue;
@@ -76,6 +77,17 @@ public final class SruReviewModel extends AbstractTableModel {
     public boolean mappingsResolved() {
         return !unknownChoice && !result.requiresReview();
     }
+    /** A row needs a user decision, including an unrecognized suggestion from a previous session. */
+    public boolean needsChoice(int row) {
+        var assignment = result.assignments().get(row);
+        return assignment.status() == SruMappingReview.Status.NEEDS_REVIEW
+            || isUnknownChoice(decisions.get(assignment.account().number()));
+    }
+
+    private boolean isUnknownChoice(String id) {
+        return id != null && !USE_BAS.equals(id) && !catalogue.isAssignable(id);
+    }
+
     public boolean canAccept() {
         return mappingsResolved() && snapshot.annualResultReconciles(result);
     }
@@ -125,7 +137,7 @@ public final class SruReviewModel extends AbstractTableModel {
     }
     @Override
     public boolean isCellEditable(int row, int column) {
-        return column == 5;
+        return column == CHOICE_COLUMN;
     }
 
     @Override
@@ -139,10 +151,10 @@ public final class SruReviewModel extends AbstractTableModel {
             case 2 -> account.debitNet();
             case 3 -> account.storedSruCode();
             case 4 -> String.join(", ", assignment.candidates());
-            case 5 -> choice(decision);
+            case CHOICE_COLUMN -> choice(decision);
             case 6 -> assignment.fieldCode();
             case 7 ->
-                decision != null && !USE_BAS.equals(decision) && !catalogue.isAssignable(decision)
+                isUnknownChoice(decision)
                     ? text("choice.unknown")
                     : text("reason." + assignment.reason().name());
             default -> throw new IndexOutOfBoundsException();
@@ -151,7 +163,7 @@ public final class SruReviewModel extends AbstractTableModel {
 
     @Override
     public void setValueAt(Object value, int row, int column) {
-        if (column != 5 || !(value instanceof Choice choice)) {
+        if (column != CHOICE_COLUMN || !(value instanceof Choice choice)) {
             throw new IllegalArgumentException("Expected review choice");
         }
         int account = snapshot.accounts().get(row).number();
