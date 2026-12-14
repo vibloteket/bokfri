@@ -82,13 +82,13 @@ jobs:
           mvn -B test -Dawt.headless=false '-Dtest=CustomerCredit*Test,CustomerDocument*Test,CustomerJournal*Test,CustomerFinancial*Test,NormalizedApplication*Test'
         fi
 
-    - name: Run backup and voucher GUI regression tests
+    - name: Run backup, voucher and report preview GUI regression tests
       shell: bash
       run: |
         if [ "$RUNNER_OS" = "Linux" ]; then
-          xvfb-run -a mvn -B test -Dawt.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest
+          xvfb-run -a mvn -B test -Dawt.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest,ContinuousReportPreviewTest
         else
-          mvn -B test -Dawt.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest
+          mvn -B test -Dawt.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest,ContinuousReportPreviewTest
         fi
 
     - name: Generate and compare PDF gallery

@@ -60,10 +60,7 @@ public class SSJasperPreviewFrame extends SSDefaultTableFrame implements Propert
         super(frame, SSBundle.getBundle().getString("printpreviewframe.title"), width,
                 height);
 
-        iViewer.addPropertyChangeListener("page_zoom", evt -> updateStatusBar());
-
         iViewer.addPropertyChangeListener("page_change", evt -> updateStatusBar());
-
     }
 
     /**
@@ -187,28 +184,20 @@ public class SSJasperPreviewFrame extends SSDefaultTableFrame implements Propert
         toolbar.add(iButton);
         toolbar.addSeparator();
 
-        iZoomLevels.addActionListener(
-                e -> {
-
-
-                        int iZoom;
-
-                        try {
-                            if (iZoomLevels.getSelectedIndex() >= 0) {
-                                SSZoomLevel iSelected = (SSZoomLevel) iZoomLevels.getSelectedItem();
-
-                                iZoom = iSelected.getZoom();
-                            } else {
-                                iZoom = Integer.parseInt((String) iZoomLevels.getSelectedItem());
-                            }
-
-                        } catch (NumberFormatException e1) {
-                            return;
-                        }
-                        iViewer.setZoom(iZoom);
-
-
-                    });
+        iZoomLevels.addActionListener(e -> {
+            Object selected = iZoomLevels.getSelectedItem();
+            if (selected instanceof SSZoomLevel level) {
+                iViewer.setZoom(level.getZoom());
+            } else if (selected instanceof String input) {
+                try {
+                    iViewer.setZoom(Integer.parseInt(input.strip().replaceFirst("%$", "")));
+                } catch (NumberFormatException ignored) {
+                    // Restore the last valid zoom below.
+                }
+                String current = iViewer.getZoom() + "%";
+                if (!current.equals(input)) iZoomLevels.setSelectedItem(current);
+            }
+        });
 
         toolbar.add(iZoomLevels);
 
@@ -312,8 +301,8 @@ public class SSJasperPreviewFrame extends SSDefaultTableFrame implements Propert
      *
      */
     private void updateStatusBar() {
-        int iCurrent = iViewer.getCurrentPage() + 1;
         int iTotal = iViewer.getPageCount();
+        int iCurrent = iTotal == 0 ? 0 : iViewer.getCurrentPage() + 1;
 
         // iStatusBar.setText( String.format(bundle.getString("printpreviewframe.pages"), iCurrent,iTotal )   );
         iPageLabel.setText(
