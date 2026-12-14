@@ -67,15 +67,15 @@ with an unbooked result is not implemented here.
 
 ## Explicit acceptance and saved suggestions
 
-The user must check the review acknowledgement for every report. Any changed
-allocation invalidates that acknowledgement. The active table editor must commit
-before acceptance. The printer receives the exact accepted immutable snapshot;
+Creating the report explicitly accepts the current review. Unresolved mappings and
+a mismatched annual result still block creation. The active table editor must
+commit before acceptance. The printer receives the exact accepted immutable snapshot;
 it does not reread balances after review. Reopen after new bookkeeping.
 
 Saving suggestions is separate, explicit and unchecked by default. Suggestions
 are per company, declaration and source edition, keyed by account number. They
 are reusable proposals, **not historic approval**: opening any old or new year
-still requires fresh acknowledgement. No saved accounting year or prior PDF is
+still requires a fresh review and explicit creation. No saved accounting year or prior PDF is
 rewritten. The underlay includes the actual rules, codes and balances used.
 
 Other-edition/unknown keys are preserved. Unknown same-edition values stay visible
@@ -93,9 +93,9 @@ activation and no claim that the paused representation can store these fields.
 ## Output and verification
 
 The PDF contains all 84 modern INK2 fields, including zeros, followed by account
-allocations and source-group net evidence. It identifies accounting currency,
-source edition/hash and ISO accounting-year dates independently of locale-specific
-short date formatting. Keeping zeros is not a completeness certification.
+allocations and source-group net evidence. The report header shows the accounting
+year in ISO date format and the accounting currency. The BAS edition, source URL
+and checksum appear at the end. Keeping zeros is not a completeness certification.
 
 Verification must cover the real Jasper PDF, actual factory Save/Cancel and SQL
 readback, fresh review after changes, unchanged account SRU/voucher/invoice data,

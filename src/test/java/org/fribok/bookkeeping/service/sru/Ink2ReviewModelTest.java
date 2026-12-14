@@ -16,8 +16,10 @@ class Ink2ReviewModelTest {
         var snapshot = snapshot();
         var model = new SruReviewModel(Ink2RuleCatalogue.load(), snapshot, Map.of());
         assertFalse(model.canAccept());
-        model.setValueAt(choice(model, "7511"), 0, 5);
+        assertTrue(model.needsChoice(0));
+        model.setValueAt(choice(model, "7511"), 0, SruReviewModel.CHOICE_COLUMN);
         assertTrue(model.canAccept());
+        assertFalse(model.needsChoice(0));
         assertEquals("7511", model.result().assignments().getFirst().fieldCode());
         assertEquals(null, snapshot.accounts().getFirst().storedSruCode());
         var saved = model.mergeSuggestions(Map.of("ink4/future/4010", "future-choice"));
