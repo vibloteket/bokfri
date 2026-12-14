@@ -1,18 +1,25 @@
 package se.swedsoft.bookkeeping.print.dialog;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.util.Collections;
+import java.util.EventObject;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultCellEditor;
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -20,8 +27,10 @@ import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.KeyStroke;
 import javax.swing.JTextArea;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
 import org.fribok.bookkeeping.service.sru.SruMappingReview;
 import org.fribok.bookkeeping.service.sru.SruReviewModel;
 import org.fribok.bookkeeping.service.sru.SruRuleCatalogue;
@@ -36,7 +45,6 @@ public final class SSSruReviewDialog extends JDialog {
     private final SruReviewModel model;
     private final String resultMismatchKey;
     private final JTable table;
-    private final JCheckBox acknowledged = new JCheckBox(text("acknowledge"));
     private final JCheckBox saveSuggestions = new JCheckBox(text("save_suggestions"));
     private final JButton create = new JButton(text("create"));
     private final JButton cancel = new JButton(text("cancel"));
@@ -85,7 +93,22 @@ public final class SSSruReviewDialog extends JDialog {
         model = new SruReviewModel(catalogue, snapshot, savedSuggestions);
         table = new JTable(model) {
             @Override
-            public String getToolTipText(java.awt.event.MouseEvent event) {
+            public boolean editCellAt(int row, int column, EventObject event) {
+                boolean started = super.editCellAt(row, column, event);
+                if (started && (event == null || event instanceof MouseEvent)) {
+                    var editor = (JComboBox<?>) getEditorComponent();
+                    SwingUtilities.invokeLater(() -> {
+                        if (getEditorComponent() == editor && editor.isShowing()) {
+                            editor.requestFocusInWindow();
+                            editor.setPopupVisible(true);
+                        }
+                    });
+                }
+                return started;
+            }
+
+            @Override
+            public String getToolTipText(MouseEvent event) {
                 int row = rowAtPoint(event.getPoint());
                 int column = columnAtPoint(event.getPoint());
                 if (row < 0 || column < 0) {
@@ -104,12 +127,51 @@ public final class SSSruReviewDialog extends JDialog {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setRowHeight(table.getFontMetrics(table.getFont()).getHeight() + 10);
-        var choices = new JComboBox<>(model.choices().toArray(SruReviewModel.Choice[] ::new));
+        table.setSurrendersFocusOnKeystroke(true);
+        var options = model.choices();
+        var choices = new JComboBox<SruReviewModel.Choice>();
         choices.setMaximumRowCount(15);
-        table.getColumnModel().getColumn(5).setCellEditor(new DefaultCellEditor(choices));
+        choices.getAccessibleContext().setAccessibleName(text("column.5"));
+        var choiceColumn = table.getColumnModel().getColumn(SruReviewModel.CHOICE_COLUMN);
+        var editor = new DefaultCellEditor(choices) {
+            @Override
+            public Component getTableCellEditorComponent(JTable source, Object value, boolean selected,
+                    int row, int column) {
+                choices.setModel(new DefaultComboBoxModel<>(options.toArray(SruReviewModel.Choice[]::new)));
+                var current = (SruReviewModel.Choice) value;
+                if (!options.contains(current)) {
+                    choices.addItem(current); // Keep an unknown saved value unless explicitly replaced.
+                }
+                return super.getTableCellEditorComponent(source, current, selected, row, column);
+            }
+        };
+        editor.setClickCountToStart(1);
+        choiceColumn.setCellEditor(editor);
+        var picker = new JComboBox<String>();
+        choiceColumn.setCellRenderer((source, value, selected, focused, row, column) -> {
+            picker.setFont(source.getFont());
+            picker.setModel(new DefaultComboBoxModel<>(new String[] {
+                model.needsChoice(source.convertRowIndexToModel(row)) ? text("choice.required") : value.toString()
+            }));
+            picker.setBackground(selected ? source.getSelectionBackground() : source.getBackground());
+            picker.setForeground(selected ? source.getSelectionForeground() : source.getForeground());
+            return picker;
+        });
+        table.moveColumn(SruReviewModel.CHOICE_COLUMN, 2);
+        table.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "editSruChoice");
+        table.getActionMap().put("editSruChoice", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                int row = table.getSelectedRow();
+                int column = table.getSelectedColumn();
+                if (row >= 0 && column >= 0 && table.isCellEditable(row, column)) {
+                    table.editCellAt(row, column);
+                }
+            }
+        });
         int[] widths = {65, 170, 110, 100, 140, 280, 100, 340};
         for (int column = 0; column < widths.length; column++) {
-            table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
+            table.getColumnModel().getColumn(table.convertColumnIndexToView(column)).setPreferredWidth(widths[column]);
         }
         var panel = new JPanel(new BorderLayout(8, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
@@ -121,7 +183,7 @@ public final class SSSruReviewDialog extends JDialog {
                 case "ink4" -> "\n" + text("ink4_partner_fields");
                 case "ne" -> "\n" + text("ne.fields");
                 default -> "";
-            });
+            } + "\n" + text("choice.hint"));
         introduction.setEditable(false);
         introduction.setLineWrap(true);
         introduction.setWrapStyleWord(true);
@@ -142,7 +204,6 @@ public final class SSSruReviewDialog extends JDialog {
         status.setBackground(panel.getBackground());
         confirmations.add(status);
         if (!mappingOnly) {
-            confirmations.add(acknowledged);
             confirmations.add(saveSuggestions);
         }
         bottom.add(confirmations, BorderLayout.CENTER);
@@ -154,11 +215,7 @@ public final class SSSruReviewDialog extends JDialog {
         setContentPane(panel);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         getRootPane().setDefaultButton(create);
-        model.addTableModelListener(event -> {
-            acknowledged.setSelected(false);
-            refresh();
-        });
-        acknowledged.addActionListener(event -> refresh());
+        model.addTableModelListener(event -> refresh());
         cancel.addActionListener(event -> dispose());
         create.addActionListener(event -> {
             if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
@@ -172,7 +229,7 @@ public final class SSSruReviewDialog extends JDialog {
                 }
                 return;
             }
-            if (!model.canAccept() || !acknowledged.isSelected()) {
+            if (!model.canAccept()) {
                 return;
             }
             accepted = new Accepted(model.snapshot(), model.result(), originalSuggestions,
@@ -217,7 +274,7 @@ public final class SSSruReviewDialog extends JDialog {
         status.setText(text(!model.mappingsResolved() ? "status.unresolved"
                 : model.canAccept()                   ? "status.ready"
                                                       : resultMismatchKey));
-        create.setEnabled(model.canAccept() && acknowledged.isSelected());
+        create.setEnabled(model.canAccept());
     }
 
     private static String text(String key) {

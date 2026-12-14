@@ -22,6 +22,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ### Changed
 - **Räkenskapsschema**: Företag, räkenskapsår och valuta visas i rapporthuvudet. BAS-källans länk och kontrollsumma ligger sist (#268).
+- **SRU-granskning**: Välj koppling direkt i en synlig rullista. **Skapa underlag** ersätter den extra bekräftelserutan, utan att ta bort valideringen (#268).
 - **Byggmärkning**: Statusraden och Om Bokfri visar paketets version och kort commit-hash. Dev-byggen heter `Bokfri-dev`; ordinarie utgåvor behåller namnet `Bokfri` (#300).
 - **Deklarationstyp**: Kryssa i rekommenderat läge för att följa bolagsformen, eller välj själv i listan. Befintliga företag behåller manuellt läge.
 - **Kontoplaner (mallar)** flyttas från Arkiv till Register, bredvid det aktiva årets kontoplan och SRU-mappningen.
