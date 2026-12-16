@@ -53,6 +53,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - Expand the maintainer release checklist with hotfix branches, GitHub Release verification,
   mandatory website deployment and live download-link checks; link it from README and agent instructions.
   End the checklist by asking vb to announce the release in the forum; AI agents must not publish it themselves.
+- Selected-year VAT history reads and settlement source rechecks now include recorded V22
+  claims (#75). Changes invalidate source equality, not the frozen proposal. Claims remain
+  unaccepted; no posting, new UI, or startup changes.
 - Explicit transactional VAT history evidence recording (#75), with immutable scoped claims,
   savepoint-protected inserts and exact read-back. This records unaccepted evidence only: no
   baseline acceptance, owner/UI/CLI integration, voucher posting or startup-guard change.

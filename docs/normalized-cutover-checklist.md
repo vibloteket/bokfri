@@ -562,3 +562,12 @@ are distinct from source references; fractional cents and storage/manual-entry
 range observations do not round, repair or authorize posting. Source checks remain
 status-only; old warnings/PDF stay frozen/exported without SQL. Empty findings, a
 source match and balance do not approve posting or the remaining gates.
+
+
+## G2 — Selected-year VAT history reads
+
+- [x] Read [recorded VAT evidence](vat-settlement-history-policy.md) through the active report
+  lease and compare it alongside accounting inputs in settlement reviews and rechecks. Invalid
+  evidence fails closed. No coverage is accepted, even when the source check matches.
+- [ ] Define review authority, bind acceptance and corrections to accounting sources, and
+  enforce period overlap and posting atomically. No posting or format-3 startup change here.

@@ -37,6 +37,105 @@ class NormalizedApplicationVatSettlementSourceReviewTest {
         }
     }
 
+    private static String claim(int year) {
+        return """
+        INSERT INTO vat_history_evidence(company_id, accounting_year_id, fiscal_first,
+            fiscal_last, recorded_at, recorded_by, evidence_reference)
+        SELECT company_id, id, starts_on, ends_on, CURRENT_TIMESTAMP, 'Reviewer', 'Ref'
+        FROM accounting_year WHERE legacy_id=
+        """
+                + year;
+    }
+
+    @Test
+    void evidenceReadUsesLeaseWithoutHydratingVouchersOrCommittingTest() throws Exception {
+        try (var f = new Fixture();
+                var observed = new Observed(f);
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var reports = observed.owner.select(71, 11).reports();
+            sql(f, claim(12));
+            observed.reset();
+            observed.failure = "query"; // Fails if this read tries to load vouchers.
+            var empty = reports.vatHistoryEvidence();
+            assertEquals(71, empty.scope().company());
+            assertEquals(11, empty.scope().year());
+            assertTrue(empty.evidence().isEmpty());
+            assertEquals(2, observed.rollbacks.get());
+            assertEquals(1, observed.closes.get());
+            sql(f, claim(11));
+            var history = reports.vatHistoryEvidence();
+            assertEquals(1, history.evidence().size());
+            assertEquals("Ref", history.evidence().getFirst().reference());
+            assertThrows(UnsupportedOperationException.class, history.evidence()::clear);
+            observed.failure = "close";
+            assertThrows(SQLException.class, reports::vatHistoryEvidence);
+            assertFalse(observed.owner.isBlocked());
+            assertEquals(0, observed.commits.get());
+        }
+    }
+
+    @Test
+    void evidenceChangesInvalidateOnlyScopedReviewsWithoutChangingProposalTest() throws Exception {
+        try (var f = new Fixture();
+                var owner = f.owner()) {
+            prepared(f, owner);
+            var reports = owner.select(71, 11).reports();
+            var initial = reports.vatSettlementReview(FROM, TO);
+            sql(
+                    f,
+                    claim(12),
+                    """
+                    INSERT INTO accounting_year(company_id,legacy_id,starts_on,ends_on)
+                    SELECT company_id,13,DATE '2027-01-01',DATE '2027-12-31'
+                    FROM accounting_year WHERE legacy_id=11
+                    """,
+                    claim(13));
+            assertEquals(UNCHANGED, reports.checkVatSettlementSources(initial));
+            sql(f, claim(11));
+            assertEquals(CHANGED, reports.checkVatSettlementSources(initial));
+            long id = reports.vatHistoryEvidence().evidence().getFirst().id();
+            for (String change :
+                    List.of(
+                            "UPDATE vat_history_evidence SET recorded_by='Other' WHERE id=" + id,
+                            "INSERT INTO vat_history_coverage VALUES ("
+                                    + id
+                                    + ",1,DATE '2026-01-01',DATE '2026-12-31')",
+                            "INSERT INTO vat_history_known_settlement VALUES ("
+                                    + id
+                                    + ",1,DATE '2026-01-01',DATE '2026-01-31')",
+                            "DELETE FROM vat_history_evidence WHERE id=" + id)) {
+                var review = reports.vatSettlementReview(FROM, TO);
+                assertEquals(UNCHANGED, reports.checkVatSettlementSources(review));
+                sql(f, change);
+                assertEquals(CHANGED, reports.checkVatSettlementSources(review), change);
+                assertEquals(initial.preview(), review.preview());
+            }
+            assertEquals(UNCHANGED, reports.checkVatSettlementSources(initial));
+        }
+    }
+
+    @Test
+    void malformedEvidenceFailsReadsAndChecksButNotOrdinaryPreviewTest() throws Exception {
+        try (var f = new Fixture();
+                var owner = f.owner()) {
+            prepared(f, owner);
+            var reports = owner.select(71, 11).reports();
+            var review = reports.vatSettlementReview(FROM, TO);
+            sql(
+                    f,
+                    claim(11),
+                    """
+                    INSERT INTO vat_history_coverage
+                    SELECT id, 2, fiscal_first, fiscal_last FROM vat_history_evidence
+                    """);
+            assertThrows(SQLException.class, reports::vatHistoryEvidence);
+            assertThrows(SQLException.class, () -> reports.checkVatSettlementSources(review));
+            assertThrows(SQLException.class, () -> reports.vatSettlementReview(FROM, TO));
+            assertEquals(review.preview(), reports.vatSettlementPreview(FROM, TO));
+            assertFalse(owner.isBlocked());
+        }
+    }
+
     @Test
     void issueAndRepeatedChecksUseOneRollbackOnlyConnectionPerCallWithoutMutatingSqlTest()
             throws Exception {
@@ -139,8 +238,8 @@ class NormalizedApplicationVatSettlementSourceReviewTest {
                                 + " AND accounting_year_id=(SELECT id FROM accounting_year WHERE"
                                 + " legacy_id=11)",
                             "UPDATE account_plan SET name='Changed selected plan' WHERE"
-                                + " accounting_year_id=(SELECT id FROM accounting_year WHERE"
-                                + " legacy_id=11)",
+                                    + " accounting_year_id=(SELECT id FROM accounting_year WHERE"
+                                    + " legacy_id=11)",
                             "UPDATE account SET description='Unrelated selected-year account' WHERE"
                                     + " number=3010 AND accounting_year_id=(SELECT id FROM"
                                     + " accounting_year WHERE legacy_id=11)",
@@ -226,6 +325,7 @@ class NormalizedApplicationVatSettlementSourceReviewTest {
             opens = f.opens.get();
             assertThrows(SQLException.class, () -> report.checkVatSettlementSources(review));
             assertThrows(SQLException.class, () -> report.vatSettlementReview(FROM, TO));
+            assertThrows(SQLException.class, report::vatHistoryEvidence);
             assertEquals(opens, f.opens.get());
         }
     }
@@ -245,6 +345,7 @@ class NormalizedApplicationVatSettlementSourceReviewTest {
             assertTrue(owner.isBlocked());
             assertThrows(SQLException.class, () -> reports.checkVatSettlementSources(review));
             assertThrows(SQLException.class, () -> reports.vatSettlementReview(FROM, TO));
+            assertThrows(SQLException.class, reports::vatHistoryEvidence);
             assertEquals(opens, f.opens.get());
         }
     }
@@ -346,6 +447,7 @@ class NormalizedApplicationVatSettlementSourceReviewTest {
             sql(f, "UPDATE accounting_year SET ends_on=DATE '2026-12-30' WHERE legacy_id=11");
             assertThrows(SQLException.class, () -> reports.checkVatSettlementSources(review));
             assertThrows(SQLException.class, () -> reports.vatSettlementReview(FROM, TO));
+            assertThrows(SQLException.class, reports::vatHistoryEvidence);
         }
     }
 
