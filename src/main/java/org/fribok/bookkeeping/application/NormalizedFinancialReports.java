@@ -1,6 +1,8 @@
 package org.fribok.bookkeeping.application;
 
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader.History;
 import org.fribok.bookkeeping.service.report.FinancialReportService;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
 import org.fribok.bookkeeping.service.vat.VatSettlementDiagnostics;
@@ -114,6 +116,32 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         return read(context -> settlementPreview(context, from, to), true);
     }
 
+    /**
+     * Reads recorded claims for this selection without loading vouchers. Empty means unknown. No
+     * claim is accepted as reviewed coverage or authorization to post. Run off EDT.
+     *
+     * @return immutable evidence with its current SQL identities and fiscal scope
+     * @throws SQLException if the selection is unavailable, bounds changed or evidence is invalid
+     */
+    public History vatHistoryEvidence() throws SQLException {
+        return transaction(this::history);
+    }
+
+    private History history(Connection connection) throws SQLException {
+        var history =
+                new NormalizedVatHistoryReader()
+                        .read(connection, selection.company().id(), selection.year().id());
+        var fiscal = history.scope().fiscalYear();
+        if (!fiscal.first().equals(selection.year().from())
+                || !fiscal.last().equals(selection.year().to())) {
+            throw new SQLException("Selected year bounds changed since selection");
+        }
+        return history;
+    }
+
+    private record SettlementSources(
+            NormalizedVatSettlementSourceSnapshot accounting, History history) {}
+
     /** Source comparison only; neither value approves posting or locks a source. */
     public enum VatSettlementSourceState {
         UNCHANGED,
@@ -127,12 +155,12 @@ public final class NormalizedFinancialReports implements AutoCloseable {
     public static final class VatSettlementReview {
         private final NormalizedFinancialReports issuer;
         private final VatSettlementPreview preview;
-        private final NormalizedVatSettlementSourceSnapshot sources;
+        private final SettlementSources sources;
 
         private VatSettlementReview(
                 NormalizedFinancialReports issuer,
                 VatSettlementPreview preview,
-                NormalizedVatSettlementSourceSnapshot sources) {
+                SettlementSources sources) {
             this.issuer = issuer;
             this.preview = preview;
             this.sources = sources;
@@ -282,7 +310,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
             Scope scope,
             SSNewAccountingYear year,
             VatSettlementDimensionDiagnostics.Catalogue dimensions,
-            NormalizedVatSettlementSourceSnapshot sources) {}
+            SettlementSources sources) {}
 
     @FunctionalInterface
     private interface Read<T> {
@@ -417,8 +445,12 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                 year,
                 catalogue,
                 sources
-                        ? NormalizedVatSettlementSourceSnapshot.capture(
-                                connection, selection.company().id(), selection.year().id())
+                        ? new SettlementSources(
+                                NormalizedVatSettlementSourceSnapshot.capture(
+                                        connection,
+                                        selection.company().id(),
+                                        selection.year().id()),
+                                history(connection))
                         : null);
     }
 
@@ -431,6 +463,15 @@ public final class NormalizedFinancialReports implements AutoCloseable {
     }
 
     private <T> T read(Read<T> work, boolean dimensions, boolean sources) throws SQLException {
+        return transaction(connection -> work.run(load(connection, dimensions, sources)));
+    }
+
+    @FunctionalInterface
+    private interface TransactionRead<T> {
+        T run(Connection connection) throws SQLException;
+    }
+
+    private <T> T transaction(TransactionRead<T> work) throws SQLException {
         requireAvailable();
         synchronized (gate) {
             requireAvailable();
@@ -438,7 +479,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                 connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
                 connection.setAutoCommit(false);
                 try {
-                    T result = work.run(load(connection, dimensions, sources));
+                    T result = work.run(connection);
                     requireAvailable();
                     connection.rollback();
                     return result;

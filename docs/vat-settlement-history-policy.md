@@ -36,7 +36,7 @@ and known-settlement checks are linear, not per-calendar-day work.
 
 ## Trust boundary and remaining work
 
-This is **not yet connected to the application owner, preview, PDF, UI or any posting command**.
+The pure policy is **not yet connected to the application owner, preview, PDF, UI or any posting command**.
 A caller can construct these plain data records. A `Snapshot` is consequently not proof of an
 authorized review, an owner-bound capability, or persisted provenance. Empty findings mean only
 that the supplied facts contain no history-policy conflict. They do not certify those facts, approve
@@ -79,7 +79,7 @@ short and own its rollback/close lifecycle.
 This storage records **claims**, not authenticated identities, reviewer permissions, immutable audit
 proof, voucher links, accepted baselines or posting history. Attribution/reference text is not
 verified evidence; records are not append-only or tamper-proof. There is deliberately no
-review-acceptance command, automatic import/backfill, owner/UI/PDF/CLI integration, correction
+review-acceptance command, automatic import/backfill, owner write integration, UI/PDF/CLI evidence display, correction
 workflow or baseline generation. Initial reader tests use explicit SQL fixture inserts; these are
 not an application review shortcut. Existing migration machinery installs V22 only where it already installs catalogue
 migrations; no new startup upgrade or legacy import path was added. Safe review/correction semantics,
@@ -115,9 +115,26 @@ concurrent settlement-overlap gate.
 The API has no update/delete/accept methods, but direct SQL can still alter the underlying tables.
 It is not an append-only audit guarantee. No voucher, number reservation, accepted baseline or
 posting status is created. Recorded coverage is still only a claim: neither an empty record nor a
-full-year claim establishes accepted review coverage. There is no owner, GUI, CLI, PDF or automatic
+full-year claim establishes accepted review coverage. The writer has no owner, GUI, CLI, PDF or automatic
 startup caller. Authority, source binding, explicit acceptance/correction and an atomic posting
 transaction remain future prerequisites; the startup guard and posting prohibition are unchanged.
+
+## Owner-scoped reads and settlement source comparison (G2)
+
+`NormalizedFinancialReports.vatHistoryEvidence()` returns the immutable V22 claims for the
+active legacy company/year identifiers and checks the selected fiscal bounds. It uses the
+shared gate and rollback-only SERIALIZABLE transaction without loading vouchers. The SQL IDs
+identify the rows found at read time; a lease is not proof of their continuity. No reader
+certifies provenance, applies the pure policy or constructs a writer target automatically.
+
+Settlement Generate and Recheck also read that history **in their own existing transaction**
+(two scope/header queries plus two per record). An addition, deletion or edit can therefore
+change the check even if the accounting proposal is identical. Exact restoration can compare
+equal. The review handle remains opaque except for its original preview. Invalid evidence
+fails these reads; ordinary preview, VAT reports and frozen PDF export do not read evidence.
+
+`NormalizedApplicationVatSettlementSourceReviewTest` checks isolation, changes to both period
+lists and attribution, malformed positions, rollback-only reads, selection and uncertainty fences.
 
 ## Verification
 

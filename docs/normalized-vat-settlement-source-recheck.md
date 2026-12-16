@@ -21,7 +21,7 @@ A match is explicitly **NOT posting approval, transaction history, a lock or a
 guarantee for a later write**. Exact restoration of source values may match again.
 A difference does not refresh or repair the old proposal. Generate again is the
 only way to obtain a new displayed proposal and source review. The conservative
-nine-table scope, issuer binding, value-equality limitations and remaining gates
+accounting and recorded-evidence scope, issuer binding, value-equality limitations and remaining gates
 are documented in [source review](normalized-vat-settlement-source-review.md).
 
 ## Frozen display and PDF

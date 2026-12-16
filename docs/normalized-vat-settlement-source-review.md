@@ -21,7 +21,7 @@ existing active selection. A handle from another owner—even the same company/y
 is rejected before SQL. Retired, closed, replaced or uncertain-commit-blocked
 selections retain the existing fences. Null input dates/handles fail before SQL.
 
-Private source state captures nine scoped tables, with deterministic ordering:
+Private accounting state captures nine scoped tables, with deterministic ordering:
 
 - Selected company and accounting year.
 - Selected-year accounts and account-plan metadata.
@@ -29,7 +29,13 @@ Private source state captures nine scoped tables, with deterministic ordering:
 - Selected-company projects and result units, including unused entries and closure
   metadata.
 
-Comparison uses deeply copied, structured SQL string rows including explicit table
+The same transaction also captures the selected year's immutable V22 evidence via
+`NormalizedVatHistoryReader`. Equality includes SQL identities, fiscal scope, attribution,
+recording instant, references and both ordered period lists, including duplicates and claims
+outside the proposal dates. No claim is accepted or displayed. Malformed evidence fails the
+review or check rather than returning a status. See [history policy](vat-settlement-history-policy.md).
+
+Accounting comparison uses deeply copied, structured SQL string rows including explicit table
 and column/type boundaries, not concatenated keys, displayed totals or a lossy hash.
 SQL null remains distinct from empty, whitespace, literal `null` and delimiter-
 containing strings. No mutable JDBC objects or source values escape through the
@@ -45,7 +51,7 @@ schema verification mechanism.
 ## Lifecycle and limitations
 
 Ordinary `vatSettlementPreview` and other existing report calls do not perform the
-nine additional source queries. Review issuance uses the same connection/read as
+nine additional accounting queries or evidence reads. Review issuance uses the same connection/read as
 its captured preview; checks neither recalculate nor replace that old preview.
 No number is assigned, reserved or consumed. Repeated checks are allowed.
 
@@ -65,11 +71,11 @@ must never treat this read-only result as authorization.
 ## Proof and unchanged surfaces
 
 Four pure snapshot tests cover deep immutability, null/empty/raw-key distinctions,
-structure/order and malformed containers. Twelve owner/SQL tests cover one read per
+structure/order and malformed containers. Owner/SQL tests cover one read per
 call/no writes; equal-preview raw row/header edits; changed amounts, opening balances,
 account/plan and catalogue/company metadata; foreign-company/other-year isolation;
 outside-period changes; pre-SQL foreign/null/retired fences; uncertain commits;
-query/rollback/close failures; lazy nine-query source reads; changed selected-year
+query/rollback/close failures; lazy accounting and evidence reads; changed selected-year
 bounds; and late owner-close fences. Existing VAT preview/diagnostics/PDF contracts
 remain unchanged.
 
