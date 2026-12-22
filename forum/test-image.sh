@@ -77,7 +77,7 @@ $d = new PDO("sqlite:/data/forum.sqlite");
 $logo = $d->query("SELECT value FROM settings WHERE key = '\''logo_path'\''")->fetchColumn();
 if (!$logo || pathinfo($logo, PATHINFO_EXTENSION) !== "webp") exit(1);
 $info = getimagesize("/data/assets/" . $logo);
-if ($info === false || $info[1] !== 60 || $info["mime"] !== "image/webp") exit(2);
+if ($info === false || $info[1] !== 90 || $info["mime"] !== "image/webp") exit(2);
 echo $logo;
 ')
 fetch "$url/assets/$logo" >"$work/logo.webp"
