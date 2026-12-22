@@ -709,6 +709,77 @@ class BokfriCliTest {
     }
 
     @Test
+    void unpostedLossCannotBeRoundedAwayAndSieWarnsAboutOldTransfers() throws Exception {
+        for (boolean normalized : List.of(false, true)) {
+            Path data = temporaryDirectory.resolve("loss-" + normalized);
+            extractLegacyDatabase(data.resolve("db"));
+            String[] base = {"--data-dir", data.toString(), "--format", "json"};
+            assertThat(execute(concat(base, "database", "migrate")).exitCode()).isZero();
+            String[] from;
+            String[] to;
+            String sourceId;
+            LocalDate date;
+            try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
+                var company = runtime.getCompanies().get(0);
+                runtime.selectCompany(company.getId());
+                var year = runtime.getYears(company).get(0);
+                runtime.selectYear(company, year.getId());
+                date = year.getLocalFrom();
+                var next = new SSNewAccountingYear();
+                next.setLocalFrom(year.getLocalTo().plusDays(1));
+                next.setLocalTo(next.getLocalFrom().plusYears(1).minusDays(1));
+                next.setAccountPlan(new SSAccountPlan(year.getAccountPlan()));
+                runtime.database().addAccountingYear(next);
+                sourceId = Integer.toString(year.getId());
+                String[] context = concat(base, "--company-id", Integer.toString(company.getId()), "--year-id");
+                from = concat(context, sourceId);
+                to = concat(context, Integer.toString(next.getId()));
+            }
+            if (normalized) {
+                assertThat(execute(concat(base, "database", "normalize")).exitCode()).isZero();
+            }
+            ObjectMapper mapper = new ObjectMapper();
+            Path input = data.resolve("input.json");
+            // Recreate the incorrect opening balances previously produced by carry-forward.
+            Files.writeString(input, mapper.writeValueAsString(Map.of("balances", List.of(
+                    Map.of("account", 1310, "amount", 25149), Map.of("account", 1930, "amount", 9851),
+                    Map.of("account", 2081, "amount", -25000), Map.of("account", 2093, "amount", -10000)))));
+            Result set = execute(concat(to, "opening-balance", "set", "--file", input.toString()));
+            assertThat(set.exitCode()).as(set.stderr()).isZero();
+            String[] carry = concat(to, "opening-balance", "carry-forward", "--from-year-id", sourceId);
+            String[] export = concat(to, "sie", "export", "--overwrite", "--output", data.resolve("test.se").toString());
+            for (int[] entry : new int[][]{{1930, 2081, 25000}, {1930, 2093, 10000},
+                    {1310, 1930, 25000}, {6570, 1930, 149}, {2099, 8999, 149}}) {
+                Files.writeString(input, mapper.writeValueAsString(Map.of("date", date.toString(),
+                        "description", "Test", "rows", List.of(Map.of("account", entry[0], "debit", entry[2]),
+                                Map.of("account", entry[1], "credit", entry[2])))));
+                Result voucher = execute(concat(from, "voucher", "create", "--file", input.toString()));
+                assertThat(voucher.exitCode()).as(voucher.stderr()).isZero();
+                if (entry[0] == 6570) {
+                    for (String[] command : List.of(carry, concat(carry, "--commit"))) {
+                        Result rejected = execute(command);
+                        assertThat(rejected.exitCode()).isEqualTo(1);
+                        assertThat(rejected.stderr()).contains("OPENING_BALANCE_INVALID", "149");
+                    }
+                    Result warning = execute(export);
+                    assertThat(warning.exitCode()).as(warning.stderr()).isZero();
+                    JsonNode rows = mapper.readTree(warning.stdout()).get("balanceMismatches");
+                    assertThat(rows.size()).isOne();
+                    assertThat(rows.get(0).get("account").asInt()).isEqualTo(1310);
+                    assertThat(rows.get(0).get("previousClosing").asText()).isEqualTo("25000.00");
+                    assertThat(rows.get(0).get("opening").asText()).isEqualTo("25149.00");
+                }
+            }
+            Result balanced = execute(concat(carry, "--commit"));
+            assertThat(balanced.exitCode()).as(balanced.stderr()).isZero();
+            assertThat(mapper.readTree(balanced.stdout()).path("adjustment").isNull()).isTrue();
+            Result clean = execute(export);
+            assertThat(clean.exitCode()).as(clean.stderr()).isZero();
+            assertThat(mapper.readTree(clean.stdout()).get("balanceMismatches").size()).isZero();
+        }
+    }
+
+    @Test
     void openingBalanceCommandsWorkOnNormalizedStorage() throws Exception {
         Path data = temporaryDirectory.resolve("normalized-opening-balance-data");
         extractLegacyDatabase(data.resolve("db"));

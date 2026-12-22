@@ -1,7 +1,6 @@
 package se.swedsoft.bookkeeping.importexport.sie.fields;
 
 
-import se.swedsoft.bookkeeping.calc.SSBalanceCalculator;
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
 import se.swedsoft.bookkeeping.data.system.SSDB;
@@ -54,7 +53,7 @@ public class SIEEntryOutBalance implements SIEEntry {
         boolean iHasData = false;
 
         if (iPreviousYearData != null) {
-            Map<SSAccount, BigDecimal> iOutBalance = SSBalanceCalculator.getOutBalance(
+            Map<SSAccount, BigDecimal> iOutBalance = iExporter.getOutBalance(
                     iPreviousYearData);
 
             for (Map.Entry<SSAccount, BigDecimal> ssAccountBigDecimalEntry : iOutBalance.entrySet()) {
@@ -67,7 +66,7 @@ public class SIEEntryOutBalance implements SIEEntry {
             }
         }
         if (iCurrentYearData != null) {
-            Map<SSAccount, BigDecimal> iOutBalance = SSBalanceCalculator.getOutBalance(
+            Map<SSAccount, BigDecimal> iOutBalance = iExporter.getOutBalance(
                     iCurrentYearData);
 
             for (Map.Entry<SSAccount, BigDecimal> ssAccountBigDecimalEntry : iOutBalance.entrySet()) {

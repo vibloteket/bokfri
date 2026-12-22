@@ -34,13 +34,14 @@ public final class SieExportService {
             SSSIEExporter exporter = new SSSIEExporter(type, comment);
             if (context != null) exporter.setContext(context);
             exporter.setAllowRoundingAdjustments(allowRoundingAdjustments);
+            var mismatches = exporter.findBalanceMismatches();
             exporter.exportSIE(temporary.toFile());
             if (overwrite) {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
             } else {
                 Files.move(temporary, target);
             }
-            return new SieExportResult(target, exporter.getAdjustments());
+            return new SieExportResult(target, exporter.getAdjustments(), mismatches);
         } finally {
             Files.deleteIfExists(temporary);
         }
