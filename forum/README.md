@@ -1,15 +1,15 @@
 # Bokfri forum
 
 Independent Flarum 2 service; does not change the Java application or GitHub Pages website.
-Flarum core **2.0.2**, SQLite, PHP **8.4**, Swedish language pack **2.0.4**.
+Flarum core **2.1.0**, SQLite, PHP **8.4**, Swedish language pack **2.0.4**.
 The build downloads the **official PHP 8.4 installation archive with `public/`**, verifies its pinned
 SHA-256, and extracts the complete application and installed dependencies. No upstream application files,
 lockfiles or directory-placeholder `.gitignore` files are copied into this repository.
 The upstream MIT license remains in the image with the application.
 The PHP base image follows the supported 8.4/Bookworm patch stream; rebuild periodically for security fixes.
 
-The archive supplies Flarum's dependency lockfile. A build-time, Swedish-only Composer update adds the exact
-pinned language-pack version while leaving the archive's existing package versions locked. Composer and
+The archive supplies Flarum's dependency lockfile. A build-time, targeted Composer update adds the
+pinned language pack and extensions while leaving the archive's existing package versions locked. Composer and
 its download tools are not copied into the final image. Nothing is downloaded or updated at container startup.
 
 ## Requirements
@@ -27,6 +27,26 @@ FoF Subscribed is also installed in the image, but is not enabled automatically.
 reviewed `SUBSCRIBED_COMMIT` in the Dockerfile. Upstream 2.0.0 uses SQL REGEXP queries that fail
 on SQLite when generating notifications; the fork fixes all five recipient-selection queries.
 The Composer version alias preserves compatibility, while the smoke test verifies the actual commit.
+
+## First post moderation
+
+New installs enable FoF First Post Approval 2.1.1 with Flags and Approval. Until a moderator
+approves one reply **or** discussion, all new posts by that member wait in the flag queue.
+Check the queue regularly. Keep normal member permissions to start and reply without blanket
+approval, but do not grant Members the FoF bypass permission.
+
+For an **existing forum**, hide existing spam and suspend spammers first: authors of visible,
+approved comments are grandfathered, not accounts with only hidden, private or pending posts.
+Follow the upgrade procedure below, adding this command after `flarum migrate` while offline:
+
+```sh
+docker compose run --rm flarum php enable-first-post.php
+```
+
+This explicit step sets one shared threshold (posts 1, discussions 0); rebuilding alone does
+not change the database. Verify with a new non-moderator account and a logged-out browser.
+To stop first-post moderation, disable only FoF First Post Approval in Administration after
+reviewing pending posts. Restarts do not re-enable it.
 
 ## Deploy
 
