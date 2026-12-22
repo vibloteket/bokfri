@@ -59,6 +59,24 @@ public class SSExportSIEDialog {
                         try {
                             SSSIEExporter iExporter = new SSSIEExporter(iType, iComment);
                             var adjustments = iExporter.findRequiredAdjustments();
+                            var mismatches = iExporter.findBalanceMismatches();
+                            if (!mismatches.isEmpty()) {
+                                JTextArea details = new JTextArea(Math.min(12, mismatches.size()), 46);
+                                details.setEditable(false);
+                                for (var row : mismatches) {
+                                    details.append("Konto " + row.account() + ": UB " + row.previousClosing()
+                                            + " kr, IB " + row.opening() + " kr\n");
+                                }
+                                details.setCaretPosition(0);
+                                Object[] message = {"Föregående års utgående balans (UB) skiljer sig från",
+                                        "årets ingående balans (IB) på följande konton:",
+                                        new JScrollPane(details), "Exportera ändå med oförändrade saldon?"};
+                                if (JOptionPane.showConfirmDialog(iMainFrame, message, "SIE-export",
+                                        JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
+                                        != JOptionPane.OK_OPTION) {
+                                    return;
+                                }
+                            }
                             if (!adjustments.isEmpty()) {
                                 int response = JOptionPane.showConfirmDialog(iMainFrame,
                                         adjustments.size() + " verifikation(er) behöver en "

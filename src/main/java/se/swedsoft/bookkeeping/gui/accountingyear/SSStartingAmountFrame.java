@@ -267,8 +267,15 @@ public class SSStartingAmountFrame extends SSDefaultTableFrame {
         if (iResponce != JOptionPane.YES_OPTION) {
             return;
         }
-        OpeningBalancePlan plan = new OpeningBalanceService(SSDB.getInstance())
-                .carryForward(iPreviousYear, iAccountingYear, false);
+        OpeningBalancePlan plan;
+        try {
+            plan = new OpeningBalanceService(SSDB.getInstance())
+                    .carryForward(iPreviousYear, iAccountingYear, false);
+        } catch (IllegalArgumentException exception) {
+            JOptionPane.showMessageDialog(getMainFrame(), exception.getMessage(),
+                    "Överför ingående balans", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
         Map<SSAccount, BigDecimal> inBalance = new java.util.LinkedHashMap<>();
         for (var entry : plan.balances()) {
             inBalance.put(iAccountingYear.getAccountPlan().getAccount(entry.account()),

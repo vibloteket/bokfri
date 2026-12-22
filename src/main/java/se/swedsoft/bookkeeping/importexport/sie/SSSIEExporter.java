@@ -17,6 +17,8 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -243,6 +245,30 @@ public class SSSIEExporter {    private static final Logger LOG = LoggerFactory.
         return getVouchers().stream().map(se.swedsoft.bookkeeping.data.SSVoucher::getLocalDate)
                 .filter(java.util.Objects::nonNull).max(java.util.Comparator.naturalOrder())
                 .orElse(getYear().getLocalFrom());
+    }
+
+    /** A difference between the two amounts as printed in #UB -1 and #IB 0. */
+    public record BalanceMismatch(int account, BigDecimal previousClosing, BigDecimal opening) {}
+
+    /** Compare by account number across plans, treating an omitted balance as zero. */
+    public List<BalanceMismatch> findBalanceMismatches() {
+        if (iType == SIEType.SIE_4I) {
+            return List.of();
+        }
+        SSNewAccountingYear previous = getPreviousYear();
+        if (previous == null) {
+            return List.of();
+        }
+        var closing = new TreeMap<Integer, BigDecimal>();
+        var opening = new TreeMap<Integer, BigDecimal>();
+        getOutBalance(previous).forEach((account, amount) -> closing.put(account.getNumber(), amount));
+        getYear().getInBalance().forEach((account, amount) -> opening.put(account.getNumber(), amount));
+        var accounts = new TreeSet<>(closing.keySet());
+        accounts.addAll(opening.keySet());
+        return accounts.stream().map(number -> new BalanceMismatch(number,
+                        SIERounding.money(closing.getOrDefault(number, BigDecimal.ZERO)),
+                        SIERounding.money(opening.getOrDefault(number, BigDecimal.ZERO))))
+                .filter(row -> row.previousClosing().compareTo(row.opening()) != 0).toList();
     }
 
     /** Finds rounding rows that would be needed without writing an export file. */

@@ -1895,11 +1895,21 @@ public class BokfriCli implements Runnable {
                                 "account", adjustment.account(),
                                 "amount", money(adjustment.amount()))).toList());
                 result.put("selection", selectedContext(context, company, year));
+                result.put("balanceMismatches", exported.balanceMismatches().stream().map(row ->
+                        Map.<String, Object>of("account", row.account(),
+                                "previousClosing", money(row.previousClosing()),
+                                "opening", money(row.opening()))).toList());
+                StringBuilder warnings = new StringBuilder();
+                for (var row : exported.balanceMismatches()) {
+                    warnings.append("\nWarning: account ").append(row.account())
+                            .append(" previous closing balance ").append(money(row.previousClosing()))
+                            .append(" differs from opening balance ").append(money(row.opening()));
+                }
                 String adjustmentText = exported.adjustments().isEmpty() ? ""
                         : "\nAdded " + exported.adjustments().size()
                                 + " SIE-only rounding adjustment(s)";
                 root.output(result, "Created SIE export " + file + " (" + Files.size(file)
-                        + " bytes)" + adjustmentText);
+                        + " bytes)" + adjustmentText + warnings);
                 return 0;
             } catch (java.nio.file.FileAlreadyExistsException exception) {
                 throw new CliException("OUTPUT_EXISTS",

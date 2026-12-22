@@ -34,6 +34,8 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Tydligare fakturaavrundning**: Företagsinställningen heter nu ”Avrunda slutsumman till hela kronor”, där kryss betyder aktiverad avrundning. Befintliga sparade värden behåller samma betydelse och etiketten anger att avrundningen gäller försäljningsdokument. Ingen avrundningsalgoritm ändras (#278). Placering och större layoutförändringar hanteras separat i #279.
 
 ### Fixed
+- **Ingående balans**: Överföring stoppas om utgående balans inte balanserar före avrundning eller om ett konto med saldo saknas som balanskonto i det nya året. Kontrollera tidigare överföringar genom att jämföra föregående års UB med årets IB.
+- **SIE-export**: Varnar för skillnader mellan UB och IB per konto utan att ändra saldon. Verifikationer som inte balanserar före avrundning stoppar exporten även när avrundningsrader tillåts.
 - **Omsättningsrapporter**: Månadsrader och summor tar med fakturor och krediter inom hela det valda datumintervallet, även vid delmånader och när slutdatumet är den första i en månad (#158).
 - **Återställning av hela databasen**: Bokfri varnar innan nuvarande data ersätts och visar en kvittens först när den återställda databasen har öppnats. Vid fel visas ett felmeddelande i stället (#283).
 - **Kundfakturaverifikat**: Nya verifikat får inte momsrader för momssatser med nollbelopp, så datum och beskrivning kan ändras utan att först stryka sådana rader. Redan bokförda verifikat ändras inte (#287).

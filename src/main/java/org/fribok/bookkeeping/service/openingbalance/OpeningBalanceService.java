@@ -61,6 +61,12 @@ public final class OpeningBalanceService {
                                            boolean commit) {
         to = hydrate(to);
         Map<Integer, BigDecimal> source = carryForwardSource(from, to);
+        BigDecimal originalDifference = totals(source).difference();
+        if (originalDifference.signum() != 0) {
+            throw new IllegalArgumentException("Utgående balans har en differens på "
+                    + originalDifference.toPlainString() + " kr före avrundning (debet − kredit). "
+                    + "Kontrollera att årets resultat är bokfört innan du överför saldon.");
+        }
         Map<Integer, BigDecimal> rounded = new LinkedHashMap<>();
         source.forEach((account, value) -> rounded.put(account, money(value)));
 
@@ -95,10 +101,14 @@ public final class OpeningBalanceService {
         Map<Integer, BigDecimal> input = new LinkedHashMap<>();
         for (Map.Entry<SSAccount, BigDecimal> entry : outBalance.entrySet()) {
             SSAccount target = to.getAccountPlan().getAccount(entry.getKey().getNumber());
-            if (target != null && SSAccountMath.isBalanceAccount(target, to)
-                    && entry.getValue().signum() != 0) {
-                input.put(target.getNumber(), entry.getValue());
+            if (entry.getValue().signum() == 0) {
+                continue;
             }
+            if (target == null || !SSAccountMath.isBalanceAccount(target, to)) {
+                throw new IllegalArgumentException("Konto " + entry.getKey().getNumber()
+                        + " har saldo men saknas som balanskonto i det nya räkenskapsåret.");
+            }
+            input.put(target.getNumber(), entry.getValue());
         }
         return input;
     }
