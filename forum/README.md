@@ -28,6 +28,26 @@ reviewed `SUBSCRIBED_COMMIT` in the Dockerfile. Upstream 2.0.0 uses SQL REGEXP q
 on SQLite when generating notifications; the fork fixes all five recipient-selection queries.
 The Composer version alias preserves compatibility, while the smoke test verifies the actual commit.
 
+## First post moderation
+
+New installs enable FoF First Post Approval 2.0.0 with Flags and Approval. Until a moderator
+approves one reply **or** discussion, all new posts by that member wait in the flag queue.
+Check the queue regularly. Keep normal member permissions to start and reply without blanket
+approval, but do not grant Members the FoF bypass permission.
+
+For an **existing forum**, hide existing spam and suspend spammers first: authors of visible,
+approved comments are grandfathered, not accounts with only hidden, private or pending posts.
+Follow the upgrade procedure below, adding this command after `flarum migrate` while offline:
+
+```sh
+docker compose run --rm flarum php enable-first-post.php
+```
+
+This explicit step sets one shared threshold (posts 1, discussions 0); rebuilding alone does
+not change the database. Verify with a new non-moderator account and a logged-out browser.
+To stop first-post moderation, disable only FoF First Post Approval in Administration after
+reviewing pending posts. Restarts do not re-enable it.
+
 ## Deploy
 
 1. Check out the branch containing this directory on your server. Copy the service from

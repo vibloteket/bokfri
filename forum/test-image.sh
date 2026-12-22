@@ -83,7 +83,7 @@ echo $logo;
 fetch "$url/assets/$logo" >"$work/logo.webp"
 test -s "$work/logo.webp"
 # Database/configuration must never be reachable through Apache.
-for path in /config.php /forum.sqlite /storage/logs/flarum.log /vendor/autoload.php /install-forum.php; do
+for path in /config.php /forum.sqlite /storage/logs/flarum.log /vendor/autoload.php /install-forum.php /enable-first-post.php; do
     code=$(curl -s -o "$work/private" -w '%{http_code}' "$url$path")
     test "$code" = 404 || { echo "Unexpected status $code for $path" >&2; exit 1; }
 done
@@ -99,6 +99,40 @@ $d = new PDO("sqlite:/data/forum.sqlite");
 if ($d->query("SELECT COUNT(*) FROM users")->fetchColumn() != 1) exit(2);
 if ($d->query("SELECT value FROM settings WHERE key = '\''default_locale'\''")->fetchColumn() !== "sv") exit(3);
 $d->exec("INSERT INTO settings (key,value) VALUES ('\''smoke_persistence'\'','\''ok'\'')");
+'
+# A confirmed ordinary member needs one approval, not one per content type.
+docker exec -i "$name" php <<'PHP'
+<?php
+require 'vendor/autoload.php';
+if (Composer\InstalledVersions::getPrettyVersion('fof/first-post-approval') !== '2.0.0') exit(1);
+$d = new PDO('sqlite:/data/forum.sqlite');
+$d->prepare('INSERT INTO users (username,email,password,is_email_confirmed,joined_at) VALUES (?,?,?,1,CURRENT_TIMESTAMP)')
+    ->execute(['newmember','member@example.com',password_hash('test-password-for-ci-only', PASSWORD_BCRYPT)]);
+foreach (['bypassTagCounts','postWithoutThrottle'] as $permission) {
+    $d->prepare('INSERT OR IGNORE INTO group_permission (group_id,permission,created_at) VALUES (3,?,CURRENT_TIMESTAMP)')->execute([$permission]);
+}
+PHP
+member=$(fetch --header 'Content-Type: application/json' \
+    --data '{"identification":"newmember","password":"test-password-for-ci-only"}' "$url/api/token" |
+    docker exec -i "$name" php -r 'echo json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR)["token"];')
+test -n "$member"
+start_topic() {
+    fetch --header "Authorization: Token $member" --header 'Content-Type: application/json' \
+        --data "{\"data\":{\"attributes\":{\"title\":\"$1\",\"content\":\"First post moderation test\"}}}" \
+        "$url/api/discussions" >"$work/discussion.json"
+}
+start_topic 'Pending discussion'
+post=$(docker exec "$name" php -r '
+$d = new PDO("sqlite:/data/forum.sqlite");
+echo $d->query("SELECT p.id FROM posts p JOIN flags f ON f.post_id=p.id JOIN discussions d ON d.id=p.discussion_id WHERE p.is_approved=0 AND d.is_approved=0 AND f.type=\x27approval\x27")->fetchColumn();')
+test -n "$post"
+fetch --request PATCH --header "Authorization: Token $token" --header 'Content-Type: application/json' \
+    --data '{"data":{"attributes":{"isApproved":true}}}' "$url/api/posts/$post" >"$work/approved.json"
+start_topic 'Published discussion'
+docker exec "$name" php -r '
+$d = new PDO("sqlite:/data/forum.sqlite");
+if ($d->query("SELECT COUNT(*) FROM discussions WHERE is_approved=1")->fetchColumn() != 2) exit(1);
+if ($d->query("SELECT value FROM settings WHERE key=\x27fof-first-post-approval.discussionCount\x27")->fetchColumn() !== "0") exit(2);
 '
 docker restart "$name" >/dev/null
 # Docker may allocate a different ephemeral host port on restart.
@@ -126,4 +160,4 @@ $d = new PDO("sqlite:/data/forum.sqlite");
 if ($d->query("PRAGMA integrity_check")->fetchColumn() !== "ok") exit(1);
 if ($d->query("SELECT value FROM settings WHERE key = '\''smoke_persistence'\''")->fetchColumn() !== "ok") exit(2);
 '
-echo 'PASS: official archive versions, closed installer, SQLite install, Swedish homepage, CSS, admin logo upload/WebP, private paths, restart, offline backup/restore'
+echo 'PASS: official archive versions, closed installer, SQLite install, Swedish homepage, moderation, CSS, admin logo upload/WebP, private paths, restart, offline backup/restore'

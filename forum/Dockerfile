@@ -27,8 +27,8 @@ RUN curl --fail --show-error --location --retry 3 \
     && test -f public/index.php && test -f vendor/autoload.php && test -f composer.lock \
     && composer config github-protocols https \
     && composer config repositories.subscribed vcs https://github.com/vibloteket/subscribed \
-    && composer require "flarum-lang/swedish:${SWEDISH_VERSION}" "fof/subscribed:2.x-dev#${SUBSCRIBED_COMMIT} as 2.0.0" --no-update --no-interaction --no-scripts \
-    && composer update flarum-lang/swedish fof/subscribed --no-dev --no-interaction --no-scripts --prefer-dist --optimize-autoloader
+    && composer require "flarum-lang/swedish:${SWEDISH_VERSION}" "fof/first-post-approval:2.0.0" "fof/subscribed:2.x-dev#${SUBSCRIBED_COMMIT} as 2.0.0" --no-update --no-interaction --no-scripts \
+    && composer update flarum-lang/swedish fof/first-post-approval fof/subscribed --no-dev --no-interaction --no-scripts --prefer-dist --optimize-autoloader
 
 FROM runtime
 WORKDIR /opt/flarum
@@ -37,6 +37,7 @@ COPY apache.conf /etc/apache2/sites-available/000-default.conf
 COPY php.ini /usr/local/etc/php/conf.d/forum.ini
 COPY entrypoint.sh /usr/local/bin/forum-entrypoint
 COPY install-forum.php /opt/flarum/install-forum.php
+COPY enable-first-post.php /opt/flarum/enable-first-post.php
 RUN mkdir -p /opt/flarum-seed \
     && cp -a storage /opt/flarum-seed/storage \
     && cp -a public/assets /opt/flarum-seed/assets \

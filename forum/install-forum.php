@@ -71,4 +71,7 @@ try {
 } finally {
     unlink($file);
 }
+if ($status === 0) {
+    require __DIR__."/enable-first-post.php";
+}
 exit($status);
