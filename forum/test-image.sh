@@ -89,7 +89,7 @@ for path in /config.php /forum.sqlite /storage/logs/flarum.log /vendor/autoload.
 done
 docker exec "$name" php -r '
 require "/opt/flarum/vendor/autoload.php";
-if (Composer\InstalledVersions::getPrettyVersion("flarum/core") !== "v2.0.2") exit(4);
+if (Composer\InstalledVersions::getPrettyVersion("flarum/core") !== "v2.1.0") exit(4);
 if (Composer\InstalledVersions::getPrettyVersion("flarum-lang/swedish") !== "2.0.4") exit(5);
 if (Composer\InstalledVersions::getPrettyVersion("fof/subscribed") !== "2.x-dev") exit(6);
 if (Composer\InstalledVersions::getReference("fof/subscribed") !== "cf7e7a3ec26423067e29dc1680a5e2b49e9b4cea") exit(7);
@@ -104,7 +104,7 @@ $d->exec("INSERT INTO settings (key,value) VALUES ('\''smoke_persistence'\'','\'
 docker exec -i "$name" php <<'PHP'
 <?php
 require 'vendor/autoload.php';
-if (Composer\InstalledVersions::getPrettyVersion('fof/first-post-approval') !== '2.0.0') exit(1);
+if (Composer\InstalledVersions::getPrettyVersion('fof/first-post-approval') !== '2.1.1') exit(1);
 $d = new PDO('sqlite:/data/forum.sqlite');
 $d->prepare('INSERT INTO users (username,email,password,is_email_confirmed,joined_at) VALUES (?,?,?,1,CURRENT_TIMESTAMP)')
     ->execute(['newmember','member@example.com',password_hash('test-password-for-ci-only', PASSWORD_BCRYPT)]);

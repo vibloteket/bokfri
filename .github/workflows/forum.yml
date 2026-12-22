@@ -44,7 +44,7 @@ jobs:
         env:
           DB_DRIVER: sqlite
         run: |
-          composer update --with=flarum/core:2.0.2 --no-interaction --prefer-dist --no-progress
+          composer update --with=flarum/core:2.1.0 --no-interaction --prefer-dist --no-progress
           composer test:unit
           composer test:integration
           composer analyse:phpstan

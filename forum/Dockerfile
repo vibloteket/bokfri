@@ -7,8 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 FROM runtime AS application
-ARG FLARUM_VERSION=2.0.2
-ARG FLARUM_ARCHIVE_SHA256=5de9af0920f09706eff008cce41a96568c78a9bb4b12c7f75b66d86debdb5fef
+ARG FLARUM_VERSION=2.1.0
+ARG FLARUM_ARCHIVE_SHA256=78a0102a7c880234dcbc976e1568e4bc214126dce6162184346a2970776c74c6
 ARG SWEDISH_VERSION=2.0.4
 # SQLite-compatible 2.0.0 fork; pin the reviewed source, not a moving branch.
 ARG SUBSCRIBED_COMMIT=cf7e7a3ec26423067e29dc1680a5e2b49e9b4cea
@@ -27,7 +27,7 @@ RUN curl --fail --show-error --location --retry 3 \
     && test -f public/index.php && test -f vendor/autoload.php && test -f composer.lock \
     && composer config github-protocols https \
     && composer config repositories.subscribed vcs https://github.com/vibloteket/subscribed \
-    && composer require "flarum-lang/swedish:${SWEDISH_VERSION}" "fof/first-post-approval:2.0.0" "fof/subscribed:2.x-dev#${SUBSCRIBED_COMMIT} as 2.0.0" --no-update --no-interaction --no-scripts \
+    && composer require "flarum-lang/swedish:${SWEDISH_VERSION}" "fof/first-post-approval:2.1.1" "fof/subscribed:2.x-dev#${SUBSCRIBED_COMMIT} as 2.0.0" --no-update --no-interaction --no-scripts \
     && composer update flarum-lang/swedish fof/first-post-approval fof/subscribed --no-dev --no-interaction --no-scripts --prefer-dist --optimize-autoloader
 
 FROM runtime
