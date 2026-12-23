@@ -34,6 +34,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Tydligare fakturaavrundning**: Företagsinställningen heter nu ”Avrunda slutsumman till hela kronor”, där kryss betyder aktiverad avrundning. Befintliga sparade värden behåller samma betydelse och etiketten anger att avrundningen gäller försäljningsdokument. Ingen avrundningsalgoritm ändras (#278). Placering och större layoutförändringar hanteras separat i #279.
 
 ### Fixed
+- **Kundfaktura**: Konton och moms visar bara relevanta konton. Försäljningskonto väljs per fakturarad under Fakturauppgifter (#299).
 - **Ingående balans**: Överföring stoppas om utgående balans inte balanserar före avrundning eller om ett konto med saldo saknas som balanskonto i det nya året. Kontrollera tidigare överföringar genom att jämföra föregående års UB med årets IB.
 - **SIE-export**: Varnar för skillnader mellan UB och IB per konto utan att ändra saldon. Verifikationer som inte balanserar före avrundning stoppar exporten även när avrundningsrader tillåts.
 - **Omsättningsrapporter**: Månadsrader och summor tar med fakturor och krediter inom hela det valda datumintervallet, även vid delmånader och när slutdatumet är den första i en månad (#158).

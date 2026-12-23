@@ -157,6 +157,8 @@ public class SSInvoicePanel {
      * @param iOwner
      */
     public SSInvoicePanel(final SSDialog iOwner) {
+        iDefaultAccounts.add(new JLabel(SSBundle.getBundle().getString("invoiceframe.salesaccount.hint")),
+                BorderLayout.NORTH);
         iNumber.setFormatterFactory(
                 new DefaultFormatterFactory(new NumberFormatter(new DecimalFormat("0"))));
         iNumber.setHorizontalAlignment(JTextField.RIGHT);
@@ -610,6 +612,9 @@ public class SSInvoicePanel {
         // Leveransadress
         iDeliveryAddress.setAdress(iInvoice.getDeliveryAddress());
         // Standard konton
+        iDefaultAccounts.showAccounts(java.util.EnumSet.of(
+                iInvoice.getType() == SSInvoiceType.CASH ? SSDefaultAccount.Cash : SSDefaultAccount.CustomerClaim,
+                SSDefaultAccount.Tax1, SSDefaultAccount.Tax2, SSDefaultAccount.Tax3, SSDefaultAccount.Rounding));
         iDefaultAccounts.setDefaultAccounts(iInvoice.getDefaultAccounts());
         // Bokförd
         iEntered.setSelected(iInvoice.isEntered());
