@@ -1,6 +1,8 @@
 package se.swedsoft.bookkeeping.gui.invoice;
 
 import org.fribok.bookkeeping.GuiTestLookAndFeel;
+import org.fribok.bookkeeping.service.invoice.InvoiceService;
+import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -506,6 +508,76 @@ class SSInvoiceDialogGuiTest {
             }
             return null;
         });
+    }
+
+    @Test
+    void invoiceUsesRowAccountsThroughRefreshSaveAndJournal() throws Exception {
+        onEdt(() -> {
+            var db = SSDB.getInstance();
+            var invoice = sampleInvoice();
+            var sales = SSDefaultAccount.Sales;
+            invoice.getDefaultAccounts().put(sales, 3999);
+            var first = invoice.getRows().get(0);
+            first.setAccountNr(3001);
+            invoice.getRows().add(new se.swedsoft.bookkeeping.data.base.SSSaleRow(first));
+            SSDialog dialog = new SSDialog((javax.swing.JFrame) null, "Invoice accounts", false);
+            try {
+                var panel = new SSInvoicePanel(dialog);
+                panel.setInvoice(invoice);
+                var root = panel.getPanel();
+                var accounts = findTabs(root).getComponentAt(2);
+                var labels = new ArrayList<String>();
+                collectLabels((Container) accounts, labels);
+                assertFalse(labels.contains("Försäljning"));
+                assertFalse(labels.contains("Kontant"));
+                assertTrue(labels.contains("Kundfordran"));
+                assertTrue(labels.contains(SSBundle.getBundle().getString("invoiceframe.salesaccount.hint")));
+                var table = descriptionTable(root, first.getDescription());
+                assertNotNull(table);
+                int column = table.getColumnModel().getColumnIndex(SSBundle.getBundle().getString("salerowtable.column.9"));
+                table.setValueAt(db.getCurrentAccountPlan().getAccount(3308), 0, column);
+                findButton(root, SSBundle.getBundle().getString("invoiceframe.voucherrefresh")).doClick();
+                assertTrue(invoice.getVoucher().getRows().stream().anyMatch(r -> Integer.valueOf(3308).equals(r.getAccountNr())));
+                var saved = panel.getInvoice();
+                db.addInvoice(saved);
+                try {
+                    SSDBTestFixture.resetCaches();
+                    var read = db.getInvoice(saved).orElseThrow();
+                    assertEquals(3999, read.getDefaultAccounts().get(sales));
+                    assertEquals(3308, read.getRows().get(0).getAccountNr());
+                    assertEquals(3001, read.getRows().get(1).getAccountNr());
+                    assertEquals(se.swedsoft.bookkeeping.data.common.SSTaxCode.TAXRATE_1, read.getRows().get(0).getTaxCode());
+                    var date = read.getLocalDate();
+                    var plan = new InvoiceService(db).planJournal(date, date);
+                    for (int account : List.of(3001, 3308)) {
+                        assertTrue(plan.voucher().getRows().stream().anyMatch(r -> Integer.valueOf(account).equals(r.getAccountNr())
+                                && new java.math.BigDecimal("100").compareTo(r.getCredit()) == 0));
+                    }
+                } finally {
+                    db.deleteInvoice(saved);
+                }
+                var cash = sampleInvoice();
+                cash.setType(SSInvoiceType.CASH);
+                panel.setInvoice(cash);
+                labels.clear();
+                collectLabels((Container) accounts, labels);
+                assertTrue(labels.contains("Kontant"));
+                assertFalse(labels.contains("Kundfordran"));
+            } finally {
+                dialog.dispose();
+            }
+            return null;
+        });
+    }
+
+    private static void collectLabels(Container parent, List<String> labels) {
+        for (Component child : parent.getComponents()) {
+            if (child instanceof javax.swing.JLabel label && label.isVisible()) {
+                labels.add(label.getText());
+            } else if (child instanceof Container container) {
+                collectLabels(container, labels);
+            }
+        }
     }
 
     private static SSInvoice sampleInvoice() {

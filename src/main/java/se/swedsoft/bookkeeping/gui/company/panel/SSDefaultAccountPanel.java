@@ -1,6 +1,7 @@
 package se.swedsoft.bookkeeping.gui.company.panel;
 
 
+import com.intellij.uiDesigner.core.GridLayoutManager;
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSAccountPlan;
 import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
@@ -11,8 +12,11 @@ import se.swedsoft.bookkeeping.gui.util.model.SSAccountTableModel;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 
 /**
@@ -29,6 +33,7 @@ public class SSDefaultAccountPanel extends JPanel {
     private Map<SSDefaultAccount, JTextField                > iTextFields;
 
     private JPanel iPanel;
+    private Set<SSDefaultAccount> shownAccounts = EnumSet.allOf(SSDefaultAccount.class);
 
     // Kundfodran
     private SSTableComboBox<SSAccount> iCustomerClaim;
@@ -185,6 +190,20 @@ public class SSDefaultAccountPanel extends JPanel {
         return iPanel;
     }
 
+    /** Filter whole form rows, including the unbound labels. Other dialogs show all accounts. */
+    public void showAccounts(Set<SSDefaultAccount> accounts) {
+        shownAccounts = EnumSet.copyOf(accounts);
+        Container grid = iSales.getParent();
+        GridLayoutManager layout = (GridLayoutManager) grid.getLayout();
+        Set<Integer> rows = new HashSet<>();
+        for (SSDefaultAccount account : shownAccounts) {
+            rows.add(layout.getConstraintsForComponent(iComboBoxes.get(account)).getRow());
+        }
+        for (Component component : grid.getComponents()) {
+            component.setVisible(rows.contains(layout.getConstraintsForComponent(component).getRow()));
+        }
+    }
+
     /**
      *
      * @param iDefaultAccounts
@@ -194,7 +213,7 @@ public class SSDefaultAccountPanel extends JPanel {
 
         SSAccountPlan iAccountPlan = SSDB.getInstance().getCurrentAccountPlan();
 
-        for (SSDefaultAccount iCurrent : SSDefaultAccount.values()) {
+        for (SSDefaultAccount iCurrent : shownAccounts) {
             SSTableComboBox<SSAccount> iComboBox = iComboBoxes.get(iCurrent);
 
             Integer iAccountNumber = iDefaultAccounts.get(iCurrent);
@@ -218,7 +237,7 @@ public class SSDefaultAccountPanel extends JPanel {
      */
     public Map<SSDefaultAccount, Integer> getDefaultAccounts() {
 
-        for (SSDefaultAccount iCurrent : SSDefaultAccount.values()) {
+        for (SSDefaultAccount iCurrent : shownAccounts) {
             SSTableComboBox<SSAccount> iComboBox = iComboBoxes.get(iCurrent);
 
             Integer iAccountNumber;
