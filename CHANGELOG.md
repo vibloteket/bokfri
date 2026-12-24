@@ -12,6 +12,10 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ## [Unreleased]
 
+## [1.3.0] - utkast
+
+Det vanliga skrivbordsprogrammet använder fortsatt dataformat 2. Arbetet med format 3 innebär inget automatiskt formatbyte.
+
 ### Added
 - **Räkna i verifikatets beloppsfält**: Skriv t.ex. `(100+50)/2` direkt i debet eller kredit, utan inledande `=`. Enter eller Tab använder resultatet; Esc behåller föregående belopp (#174).
 - **SRU-mappning under Register**: Granska och spara företagsförslag för det aktiva året utan att skapa ett räkenskapsschema. Samma kopplingar kan sedan användas i rapportens granskningsvy (#268).
@@ -29,8 +33,6 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Kontoplaner (mallar)** flyttas från Arkiv till Register, bredvid det aktiva årets kontoplan och SRU-mappningen.
 - **Överskådligare företagsinställningar**: Grunduppgifter samlar företagsidentitet och kontaktuppgifter. Villkor, ränta, valuta, leverans, bankuppgifter, e-postserver och avrundning finns under Fakturering och betalning. Bolagsform och deklarationstyp kan anges separat, med uttryckligt accepterade förslag och Ej angiven för befintliga företag. Kontoplan, bokföring, momsberäkningar och SRU-kopplingar ändras inte (#279).
 - **Anpassad inställningsdialog**: Navigeringen dimensioneras efter sidnamn och textstorlek; dialogen ryms på skärmen, långa sidor går att rulla och tangentbordsfokus hålls synligt. Spara/Avbryt kräver ingen manuell förstoring (#279).
-
-### Changed
 - **Tydligare fakturaavrundning**: Företagsinställningen heter nu ”Avrunda slutsumman till hela kronor”, där kryss betyder aktiverad avrundning. Befintliga sparade värden behåller samma betydelse och etiketten anger att avrundningen gäller försäljningsdokument. Ingen avrundningsalgoritm ändras (#278). Placering och större layoutförändringar hanteras separat i #279.
 
 ### Fixed
@@ -41,18 +43,12 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Återställning av hela databasen**: Bokfri varnar innan nuvarande data ersätts och visar en kvittens först när den återställda databasen har öppnats. Vid fel visas ett felmeddelande i stället (#283).
 - **Kundfakturaverifikat**: Nya verifikat får inte momsrader för momssatser med nollbelopp, så datum och beskrivning kan ändras utan att först stryka sådana rader. Redan bokförda verifikat ändras inte (#287).
 - **Tydligare momsperiod**: Inställningen finns nu under Moms med valen Månad, Kvartal och År. Rapportdialogen föreslår avslutad kalendermånad/kalenderkvartal eller ett känt avslutat räkenskapsårs faktiska datum, inte ett rullande antal månader. Okända äldre värden eller osäker årshistorik kräver manuell granskning; datum utanför aktivt bokföringsår kan inte godkännas. Befintliga giltiga värden och momsberäkningar ändras inte (#5). Se `docs/vat-periods.md`.
-
-### Fixed
 - **BAS 2026 – momskopplingar och SIE-export**: Sexton konton för EU-/utlandsköp, import och försäljning har fått uttryckliga momskoder i de fem fullständiga medföljande kontoplanerna. SIE-exporten skriver inte längre ofullständiga `#SRU`-rader för tomma koder (#268). Befintliga sparade kontoplaner och år ändras inte automatiskt. SRU-kopplingar med flera möjliga BAS-koder lämnas fortsatt tomma; fullständig SRU-mappning är inte löst. Se `docs/bas-2026-mappings.md` för granskning och uppdateringsråd.
-
-### Fixed
 - **Momsavräkning vid omvänd skattskyldighet**: Momskoderna U1MI, U2MI och U3MI tas nu med när momsavräkningsverifikationen skapas och momsnettot beräknas. Utgående moms nollas därmed även för dessa konton, utan felaktig momsfordran när ingående och utgående moms tar ut varandra (#269). Befintliga verifikationer och kontoplanernas momskoder ändras inte.
-
-### Fixed
-- Commit active invoice-row edits before saving so descriptions are retained without pressing Enter; keep the dialog open if the editor cannot commit (#274).
+- **Fakturarader**: Den senaste ändringen sparas även utan Enter. Om ändringen inte kan sparas hålls dialogen öppen (#274).
 - Keep local database trigger callbacks on the writing thread to avoid a connection/session deadlock during company rollback and deletion after merging the 1.2.1 hotfixes.
 
-### Added
+### Utveckling och tekniska ändringar
 - Expand the maintainer release checklist with hotfix branches, GitHub Release verification,
   mandatory website deployment and live download-link checks; link it from README and agent instructions.
   End the checklist by asking vb to announce the release in the forum; AI agents must not publish it themselves.
@@ -490,6 +486,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
   Repeated boolean switches remain allowed.
 - Use tabular CLI help and report unknown options or extra arguments even when `--help` is present (exit 2).
   Valid help still works without otherwise-required inputs and exits 0.
+
 ## [1.2.1] - 2026-11-30
 
 ### Fixed
