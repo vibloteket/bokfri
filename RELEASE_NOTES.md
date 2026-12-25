@@ -4,7 +4,7 @@ Bokfri kontrollerar nu saldon vid årsskiftet och hjälper dig att ta fram under
 
 ## Innan du uppgraderar
 
-Ta en fullständig säkerhetskopia och stäng Bokfri. Vid uppgradering från 1.2.1 behöver du inte konvertera databasen. Skrivbordsprogrammet använder fortfarande dataformat 2.
+Ta en fullständig säkerhetskopia och stäng Bokfri.
 
 **Har du redan fört över balanser?** Jämför föregående års utgående balans (UB) med det nya årets ingående balans (IB) konto för konto. Bokfri ändrar inte tidigare överföringar eller bokförda verifikationer automatiskt.
 
