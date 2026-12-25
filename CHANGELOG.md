@@ -12,7 +12,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ## [Unreleased]
 
-## [1.3.0] - utkast
+## [1.3.0] - 2026-12-25
 
 ### Added
 - **Räkna i verifikatets beloppsfält**: Skriv t.ex. `(100+50)/2` direkt i debet eller kredit, utan inledande `=`. Enter eller Tab använder resultatet; Esc behåller föregående belopp (#174).
