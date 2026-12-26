@@ -160,6 +160,15 @@ source/fixture evidence and an acceptance test.
   a late failure writing the difference snapshot rolls back the main snapshot and entered
   flag. Six focused Linux tests passed, including both existing CLI payment/credit flows.
   This is a repository primitive, not a complete GUI or payment-journal transaction.
+- [x] Shared normalized payment journal service for incoming and outgoing payments: plans
+  by company, year and stable payment ID, rejects stale allocations, and writes payment
+  snapshots, journal counter and ledger under one caller-owned savepoint. Reopened file
+  tests verify both directions, company/year isolation, rollback after a ledger failure,
+  retry and exclusion of crossed rows. Five focused service/store tests passed on Linux.
+  Both normalized CLI journal commands now use this service and commit once. Four focused
+  Linux tests passed: both migrated payment/credit workflows (including late ledger failure),
+  the shared service test, and PDF parity with legacy output and refusal to commit on export
+  failure. GUI payment and reconciliation remain unverified.
 - [ ] Establish corresponding posting services for remaining document families;
   connect the GUI workflows. Repository-local savepoints alone do not prove
   whole-workflow atomicity.
@@ -370,6 +379,17 @@ selection calls and legacy-only overloads; they are **not** 203 proven defects o
 under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lines.
 
 ### G3 — End-to-end parity and backup/restore
+
+- [x] `NormalizedPaymentRegistrationServiceTest` registers incoming and outgoing partial
+  payments by company-scoped SQL invoice identity. The persisted allocation retains the
+  existing invoice-number representation, so ambiguous historical numbers are rejected.
+  The file-backed tests verify selected year/date, stale previews after credit reservations,
+  allocation-insert rollback and retry, and remaining balances and links after reopen.
+  26 focused Linux tests passed (2 registration, 11 customer credit, 13 supplier journal).
+  Application-owner registration commands bind confirmation to a single selection lease.
+  16 focused Linux tests passed, including both directions with retired and reused tokens,
+  a lost commit acknowledgement, write fencing and verification of the committed reservations
+  after reopening. Desktop controls and the combined document workflow remain open.
 
 - [x] Normalize a native format-2 database created from an empty directory by the
   released v1.3.0 code, and separately restore and normalize its full backup.
