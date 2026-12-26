@@ -12,7 +12,7 @@ import java.util.Objects;
  * The complete opt-in normalized migration pipeline.
  *
  * <p>Order: recovery-state rejection, engine upgrade check, staging creation with all converters
- * and fingerprint verification, activation with rollback artifacts, then data-format 3 recording.
+ * and fingerprint verification, format marking in staging, then activation with rollback artifacts.
  * The caller must hold exclusive application ownership of the data directory; this service never
  * runs during normal startup yet.
  */
@@ -53,8 +53,11 @@ public final class NormalizedMigrationService {
                 new NormalizedActivationService(clock).activate(data, staged.stagingDirectory());
 
         try (Connection normalized = DriverManager.getConnection(
-                "jdbc:hsqldb:file:" + database, "sa", "")) {
-            normalized.setAutoCommit(false);
+                "jdbc:hsqldb:file:" + database + ";ifexists=true;shutdown=true", "sa", "")) {
+            normalized.setReadOnly(true);
+            if (DataFormatManager.detect(normalized) != DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
+                throw new IOException("Activated catalog is missing the normalized format marker");
+            }
             SemanticFingerprint reopened =
                     new AccountingCoreStagingConverter().fingerprintNormalized(normalized);
             var differences = staged.conversion().destinationFingerprint().differences(reopened);
@@ -69,9 +72,6 @@ public final class NormalizedMigrationService {
                 throw new IOException("Activated account-plan catalogue fingerprint mismatch: "
                         + String.join("; ", catalogDifferences));
             }
-            DataFormatManager.recordVersion(normalized,
-                    DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
-            try (var statement = normalized.createStatement()) { statement.execute("SHUTDOWN"); }
         }
         return new MigrationResult(staged, activated, clock.instant());
     }

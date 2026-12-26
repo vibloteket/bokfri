@@ -263,6 +263,12 @@ public final class AccountingCoreStagingCatalogService {
                 throw new IOException("Durable account-plan catalogue fingerprint mismatch after reopen: "
                         + String.join("; ", catalogDifferences));
             }
+            // Persist the marker before the catalog can be moved to the active path.
+            // An interruption after the move must not make it look like legacy format 1.
+            try (Connection verified = DriverManager.getConnection(
+                    url + ";ifexists=true;shutdown=true", "sa", "")) {
+                DataFormatManager.recordVersion(verified, DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
+            }
             requireCatalogFiles(database);
             success = true;
             return new StagingCatalogResult(staging, database,

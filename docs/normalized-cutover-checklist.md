@@ -351,11 +351,26 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] `NormalizedApplicationMigratedAccountingGuiTest`: activate a normalized copy of the
+  v1.0.1 database fixture, select company/year and post a manual voucher via the guarded
+  workspace. Close the workspace, shut down the file database and reopen both. Compare
+  complete ledger, balance sheet and income statement results before and after the posting
+  against an independent copy using legacy storage. Reject legacy singleton JDBC access and
+  check that the active normalized catalogue contains neither legacy tables nor object columns.
+  Linux/Xvfb: 19 focused tests passed, including the fixture and workspace regressions.
+  The existing `NormalizedApplication*Test` display CI selection includes this test.
+  This covers one migrated manual-voucher workflow, not production startup or all of G3.
+
 - [ ] Run normalized GUI workflows for company/year selection, register editing,
   voucher posting/correction, invoices/credits/payments, periodic generation,
   purchasing, stock and custom reports. Cover copy/convert/import/export actions.
 - [ ] Verify accounting journals, taxes, balances, dimensions and stock against
   equivalent legacy fixtures, including failure and restart midway through writes.
+- [x] Normalized CLI backup uses the detected data format and JSON-only metadata. Restore
+  checks the staged database's format and installed schema before replacing the target.
+  The v1.0.1 migration fixture test posts a voucher, backs up, restores into a new directory,
+  reopens and compares ledger rows. A mislabeled overwrite is rejected without changing the
+  restored ledger. Linux: 20 focused CLI, backup and legacy-compatibility tests passed.
 - [ ] Exercise the GUI backup/restore paths, not only CLI physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.
@@ -371,6 +386,10 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   no domain `OTHER` columns and no legacy trigger/table bootstrap.
 - [ ] Enable GUI format-3 opening only after G1–G3 evidence, with explicit supported
   schema/version handling and actionable recovery messages.
+- [x] Record the normalized format marker on the verified staging catalog before activation.
+  The v1.0.1 integration test reopens staging, verifies the source still reports the legacy
+  format, then activates directly and reads the marker without any post-activation writes.
+  Linux: all 27 focused migration, activation, recovery and CLI tests passed.
 - [ ] Make supported legacy activation an explicit verified staging operation;
   preserve original sources and rollback archives, including failure recovery.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
