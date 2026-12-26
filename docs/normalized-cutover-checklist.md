@@ -417,8 +417,16 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   After integrating #342 and sharing the recovery check with `database normalize`, 27 focused
   tests passed under Xvfb. Swing test component lookup now runs on the event dispatch thread
   to address a Windows test failure caused by traversing the live component tree off-thread.
+- [x] Exercise failed activation swaps with a filesystem fault after moving the source aside.
+  Successful rollback restores the original catalog bytes; a failed rollback preserves both
+  errors, the retained source, staging and the byte-identical physical rollback ZIP. Both
+  states block a migration retry until recovery. On the v1.0.1 fixture a subprocess also
+  halts immediately after each directory move. A fresh process state detects abandoned
+  activation, refuses retry and reopens the retained legacy and staged/active normalized
+  catalogs with matching accounting-core fingerprints. Linux: 11 activation/recovery tests passed.
 - [ ] Make supported legacy activation an explicit verified staging operation;
-  preserve original sources and rollback archives, including failure recovery.
+  preserve original sources and rollback archives, including failure recovery. Post-swap
+  verification failure and operator recovery still require coverage.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
   historical reader only in the migration/restore compatibility boundary.
 - [ ] Audit packaged resources and normal runtime paths for domain object SQL and
