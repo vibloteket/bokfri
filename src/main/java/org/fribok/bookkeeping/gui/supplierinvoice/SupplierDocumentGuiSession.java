@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.gui.supplierinvoice;
 
+import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierCreditCreation;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedOutpaymentStore;
@@ -320,6 +321,34 @@ public final class SupplierDocumentGuiSession implements AutoCloseable {
     public SupplierJournalAdapter journal(SupplierJournalAdapter.Kind kind) throws SQLException {
         requireAvailable();
         return new SupplierJournalAdapter(this, kind);
+    }
+
+    static final class CreditPreview {
+        private final SupplierDocumentGuiSession owner;
+        private final NormalizedSupplierCreditCreation.Plan plan;
+        private boolean used;
+
+        private CreditPreview(SupplierDocumentGuiSession owner, NormalizedSupplierCreditCreation.Plan plan) {
+            this.owner = owner;
+            this.plan = plan;
+        }
+
+        NormalizedSupplierCreditCreation.Preview summary() { return plan.preview(); }
+    }
+
+    CreditPreview previewCredit(long id, LocalDate date, BigDecimal amount) throws SQLException {
+        return run(false, (connection, selected, selectedYear) -> new CreditPreview(this,
+                new NormalizedSupplierCreditCreation(connection, clock).plan(company, year, id, date, amount)));
+    }
+
+    void createCredit(CreditPreview preview) throws SQLException {
+        run(true, (connection, selected, selectedYear) -> {
+            if (preview.owner != this || preview.used) {
+                throw new IllegalArgumentException("Supplier credit confirmation is no longer valid");
+            }
+            preview.used = true;
+            return new NormalizedSupplierCreditCreation(connection, clock).create(preview.plan);
+        });
     }
 
     void requireAvailable() throws SQLException {

@@ -147,7 +147,12 @@ source/fixture evidence and an acceptance test.
   on reopen the allocation and credit link are intact, VAT and cost movements match,
   both invoice balance and account 2440 net to zero, and the other company is unchanged.
   20 focused Linux tests passed, including stale preview rejection and rollback/retry
-  after a credit row insert failure. Desktop and CLI adapters are not included.
+  after a credit row insert failure. The supplier workspace now previews and saves
+  credits from a selected booked invoice and posts them through the credit journal.
+  32 Linux/Xvfb tests passed (15 supplier journal/service, 17 GUI), including preview
+  invalidation after edits, zero outstanding balance on workspace reopen and company
+  isolation. The GUI test starts with a booked invoice and does not restart the database;
+  the combined desktop flow and CLI adapter remain open.
 - [x] Add bounded supplier invoice/credit stable-ID snapshot replacement and deletion, with
   atomic inserts, updates, deletes and booking primitives. Require caller-owned transactions;
   preserve header identities/legacy IDs, raw nullable accounts/totals, ordered rows, main/manual
