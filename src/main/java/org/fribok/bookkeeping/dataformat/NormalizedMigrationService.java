@@ -11,7 +11,7 @@ import java.util.Objects;
 /**
  * The complete opt-in normalized migration pipeline.
  *
- * <p>Order: engine upgrade check, recovery-state rejection, staging creation with all converters
+ * <p>Order: recovery-state rejection, engine upgrade check, staging creation with all converters
  * and fingerprint verification, format marking in staging, then activation with rollback artifacts.
  * The caller must hold exclusive application ownership of the data directory; this service never
  * runs during normal startup yet.
@@ -25,13 +25,13 @@ public final class NormalizedMigrationService {
 
     public MigrationResult migrate(Path dataDirectory) throws IOException, SQLException {
         Path data = dataDirectory.toAbsolutePath().normalize();
+        MigrationRecoveryInspector.requireClean(data);
         try {
             Class.forName("org.hsqldb.jdbcDriver");
             HsqlEngineMigrationService.migrateIfRequired(data);
         } catch (ClassNotFoundException exception) {
             throw new IOException("HSQLDB driver is unavailable", exception);
         }
-        MigrationRecoveryInspector.requireClean(data);
 
         Path database = data.resolve("db/JFSDB");
         AccountingCoreStagingCatalogService.StagingCatalogResult staged;

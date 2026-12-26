@@ -1,11 +1,15 @@
 package org.fribok.bookkeeping.dataformat;
 
+import org.fribok.bookkeeping.cli.BokfriCli;
+import org.fribok.bookkeeping.service.backup.BackupService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -17,6 +21,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The full opt-in pipeline on the real v1.0.1 fixture: migrate → format 3 → readable normalized DB. */
 @Tag("integration")
@@ -101,17 +106,59 @@ class NormalizedMigrationServiceTest {
     }
 
     @Test
-    void rejectsUnresolvedRecoveryState(@TempDir Path tempDir) throws Exception {
+    void restoresHistoricalFullBackupAndMigratesInASeparateDirectory(@TempDir Path tempDir)
+            throws Exception {
+        Path archive = tempDir.resolve("v1.0.1.zip");
+        try (InputStream input = getClass().getResourceAsStream("/compat/v1.0.1/backup-v1.0.1.zip")) {
+            if (input == null) throw new IOException("Missing historical full backup fixture");
+            Files.copy(input, archive);
+        }
+        var originalArchive = Files.readAllBytes(archive);
+        Path restored = tempDir.resolve("restored");
+        var backups = new BackupService(restored);
+        assertThat(backups.verify(archive).legacy()).isTrue();
+        backups.restore(archive, restored, false, false);
+        assertThat(restored).doesNotExist();
+        backups.restore(archive, restored, false, true);
+
+        Path reference = tempDir.resolve("direct-fixture");
+        extractFixture(reference.resolve("db"));
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(restored.resolve("db")))
+                .isEqualTo(NormalizedCatalogRecoveryService.catalogHashes(reference.resolve("db")));
+        var migration = new NormalizedMigrationService(Clock.systemUTC());
+        var result = migration.migrate(restored);
+        var direct = migration.migrate(reference);
+        assertThat(result.activation().retainedSource()).isDirectory();
+        assertThat(result.activation().rollbackArchive()).isRegularFile();
+        assertThat(DataFormatManager.inspect(restored).format()).isEqualTo(3);
+        try (var db = DriverManager.getConnection(
+                "jdbc:hsqldb:file:" + restored.resolve("db/JFSDB") + ";ifexists=true;shutdown=true", "sa", "")) {
+            assertThat(new AccountingCoreStagingConverter().fingerprintNormalized(db))
+                    .isEqualTo(direct.staging().durableFingerprint());
+        }
+        assertThat(Files.readAllBytes(archive)).isEqualTo(originalArchive);
+    }
+
+    @Test
+    void rejectsInterruptedStagingBeforeOpeningOrUpgradingTheSource(@TempDir Path tempDir) throws Exception {
         Path data = tempDir.resolve("data");
         extractFixture(data.resolve("db"));
-        HsqlEngineMigrationService.migrateIfRequired(data);
-        Files.createDirectories(data.resolve(".bokfri-normalized-staging-old"));
+        var original = NormalizedCatalogRecoveryService.catalogHashes(data.resolve("db"));
+        Path staging = Files.createDirectories(data.resolve(".bokfri-normalized-staging-old"));
+        Path marker = Files.writeString(staging.resolve("marker"), "preserve interrupted state");
 
-        NormalizedMigrationService service =
-                new NormalizedMigrationService(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.migrate(data))
+        assertThatThrownBy(() -> new NormalizedMigrationService(Clock.systemUTC()).migrate(data))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("Unresolved normalized database migration state");
+        var output = new StringWriter();
+        var error = new StringWriter();
+        int code = BokfriCli.execute(new String[]{"--data-dir", data.toString(), "--format", "json",
+                "database", "normalize"}, new PrintWriter(output, true), new PrintWriter(error, true));
+        assertThat(code).isEqualTo(1);
+        assertThat(error.toString()).contains("Unresolved normalized database migration state");
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(data.resolve("db"))).isEqualTo(original);
+        assertThat(data.resolve("backups")).doesNotExist();
+        assertThat(marker).hasContent("preserve interrupted state");
     }
 
     @Test

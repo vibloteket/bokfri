@@ -2078,6 +2078,7 @@ class BokfriCliTest {
         assertThat(pending.at("/rows/0/amount").asText()).isEqualTo("25.00");
         assertThat(checkedJson(context, "invoice", "show", Integer.toString(number))
                 .required("balance").asText()).isEqualTo("75.00");
+        assertPaymentJournalRejectsMissingAccounts(data, context, "inpayment", paymentNumber, date, "CustomerClaim");
         JsonNode paymentJournal = checkedJson(context, "inpayment", "journal", "--from", date, "--to", date, "--commit");
         assertThat(paymentJournal.required("inpaymentNumbers").get(0).asInt()).isEqualTo(paymentNumber);
         assertThat(checkedJson(context, "inpayment", "show", Integer.toString(paymentNumber))
@@ -2112,6 +2113,56 @@ class BokfriCliTest {
         assertThat(source.path("entered").asBoolean()).isTrue();
         assertThat(new java.math.BigDecimal(source.path("total").asText())).isEqualByComparingTo("100");
         assertThat(new java.math.BigDecimal(source.path("balance").asText())).isEqualByComparingTo("0");
+    }
+
+    private void assertPaymentJournalRejectsMissingAccounts(Path data, String[] context, String kind,
+            int paymentNumber, String date, String accountType) throws Exception {
+        JsonNode before = checkedJson(context, "voucher", "list").required("vouchers");
+        int journalNumber = checkedJson(context, kind, "journal", "--from", date, "--to", date)
+                .required("journalNumber").asInt();
+        String url = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        String key = kind + "_id=(SELECT id FROM " + kind + " WHERE number=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)) AND account_type=?";
+        int company = Integer.parseInt(context[3]);
+        int oldAccount;
+        try (var db = DriverManager.getConnection(url, "sa", "");
+                var query = db.prepareStatement("SELECT account_number FROM " + kind + "_default_account WHERE " + key)) {
+            query.setInt(1, paymentNumber);
+            query.setInt(2, company);
+            query.setString(3, accountType);
+            try (var rows = query.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                oldAccount = rows.getInt(1);
+                assertThat(oldAccount).isPositive();
+            }
+        }
+        try {
+            setPaymentAccount(url, kind, key, company, paymentNumber, accountType, null);
+            String[] journal = concat(context, kind, "journal", "--from", date, "--to", date);
+            for (String[] args : List.of(journal, concat(journal, "--commit"))) {
+                Result rejected = execute(args);
+                assertThat(rejected.exitCode()).as(rejected.stdout()).isEqualTo(1);
+                assertThat(rejected.stderr()).contains("posting without an account in the selected year");
+            }
+            assertThat(checkedJson(context, "voucher", "list").required("vouchers")).isEqualTo(before);
+            assertThat(checkedJson(context, kind, "show", Integer.toString(paymentNumber))
+                    .required("entered").asBoolean()).isFalse();
+        } finally {
+            setPaymentAccount(url, kind, key, company, paymentNumber, accountType, oldAccount);
+        }
+        assertThat(checkedJson(context, kind, "journal", "--from", date, "--to", date)
+                .required("journalNumber").asInt()).isEqualTo(journalNumber);
+    }
+
+    private static void setPaymentAccount(String url, String kind, String key, int company,
+            int paymentNumber, String accountType, Integer account) throws Exception {
+        try (var db = DriverManager.getConnection(url, "sa", "");
+                var update = db.prepareStatement("UPDATE " + kind + "_default_account SET account_number=? WHERE " + key)) {
+            update.setObject(1, account, java.sql.Types.INTEGER);
+            update.setInt(2, paymentNumber);
+            update.setInt(3, company);
+            update.setString(4, accountType);
+            assertThat(update.executeUpdate()).isEqualTo(1);
+        }
     }
 
     private JsonNode checkedJson(String[] context, String... command) throws Exception {
@@ -2197,6 +2248,7 @@ class BokfriCliTest {
                 """.formatted(yearFrom, invoiceNumber));
         int paymentNumber = checkedJson(context, "outpayment", "create", "--file", payment.toString())
                 .required("number").asInt();
+        assertPaymentJournalRejectsMissingAccounts(data, context, "outpayment", paymentNumber, yearFrom, "OutPayment");
         JsonNode journal = checkedJson(context, "outpayment", "journal", "--from", yearFrom, "--to", yearFrom, "--commit");
         assertThat(journal.required("outpaymentNumbers").get(0).asInt()).isEqualTo(paymentNumber);
         assertJournalPosting(context, journal, 2440, 1930, "25.00");
