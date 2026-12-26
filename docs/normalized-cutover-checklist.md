@@ -82,6 +82,21 @@ These are compatibility gates. They are not permission to overwrite accounting
 entered after normalization, invent missing snapshots or migrate automatically
 from an arbitrary old backup.
 
+### Verified historical sources (not a general support claim)
+
+| Source fixture | Verified path |
+|---|---|
+| Bokfri v1.0.1 closed HSQLDB 1.8 catalog | Engine upgrade and normalization in staging, then reopen and compare fingerprints. |
+| Bokfri v1.0.1 full backup with legacy `backup.info` | Restore to a new directory, verify the extracted files match the catalog fixture, normalize, and compare the reopened accounting fingerprint. The source archive is unchanged. |
+
+`NormalizedMigrationServiceTest` also verifies that explicit CLI and service normalization
+refuse an interrupted staging attempt before upgrading the HSQLDB 1.8 source; original
+catalog file checksums and the staging marker remain unchanged. Twelve focused tests
+passed locally. This is a simulated interrupted staging state, not proof of recovery at
+every activation boundary. Other historical versions and graph variants remain unverified.
+Issue #74's portable archive is not required for this physical backup/migration path;
+verified rollback and historical restore remain required for #75.
+
 ## Ordered completion gates
 
 A gate is complete only with the evidence named below. Each implementation PR
