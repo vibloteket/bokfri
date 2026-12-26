@@ -9,6 +9,7 @@ import org.fribok.bookkeeping.app.Path;
 import org.fribok.bookkeeping.app.Version;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.DataMigrationService;
+import org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector;
 import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
 import org.fribok.bookkeeping.dataformat.NormalizedCatalogRecoveryService;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicRecoveryService;
@@ -511,6 +512,13 @@ public class BokfriCli implements Runnable {
             BokfriCli root = root();
             java.nio.file.Path data = root.resolveContext(false, false).dataDir();
             try {
+                // Do not open or upgrade a catalog while a staging attempt is unresolved.
+                // A successful activation retains its legacy source on purpose.
+                var recovery = MigrationRecoveryInspector.inspect(data);
+                if (!recovery.stagingDirectories().isEmpty()
+                        || (!recovery.activeDatabaseExists() && !recovery.retainedSourceDirectories().isEmpty())) {
+                    MigrationRecoveryInspector.requireClean(data);
+                }
                 DataFormatManager.DataFormatStatus before = DataFormatManager.inspect(data);
                 if (!before.exists()) {
                     throw new CliException("DATABASE_NOT_FOUND",

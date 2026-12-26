@@ -24,18 +24,29 @@ public final class NormalizedActivationService {
     private static final String DATABASE_NAME = "JFSDB";
 
     private final Clock clock;
+    private final CatalogMove catalogMove;
 
     public NormalizedActivationService(Clock clock) {
+        this(clock, NormalizedActivationService::move);
+    }
+
+    NormalizedActivationService(Clock clock, CatalogMove catalogMove) {
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.catalogMove = Objects.requireNonNull(catalogMove, "catalogMove");
+    }
+
+    @FunctionalInterface
+    interface CatalogMove {
+        void move(Path source, Path target) throws IOException;
     }
 
     /**
      * Activates {@code stagingDirectory} as the active database directory for {@code dataDirectory}.
      *
      * <p>Steps: verify both catalogs, create and read-verify a physical rollback ZIP, retain the
-     * unpacked source under backups, move active db aside, move staging db into place. If moving
-     * staging into place fails, attempt to restore the original catalog. The rollback archive
-     * is preserved.
+     * unpacked source under backups, move active db aside, move staging db into place. If the swap
+     * fails before staging becomes active, attempt to restore the original catalog. If rollback
+     * fails or execution is interrupted, leave the artifacts for explicit recovery.
      */
     public ActivationResult activate(Path dataDirectory, Path stagingDirectory)
             throws IOException {
@@ -75,15 +86,9 @@ public final class NormalizedActivationService {
                 MigrationRecoveryInspector.ACTIVATION_SOURCE_PREFIX + timestamp);
         boolean moved = false;
         try {
-            move(activeDb, retainedSource);
+            catalogMove.move(activeDb, retainedSource);
             moved = true;
-            try {
-                move(stagingDb, activeDb);
-            } catch (IOException activationFailure) {
-                move(retainedSource, activeDb);
-                moved = false;
-                throw activationFailure;
-            }
+            catalogMove.move(stagingDb, activeDb);
             try {
                 verification.verify();
             } catch (IOException | RuntimeException failure) {
@@ -96,8 +101,8 @@ public final class NormalizedActivationService {
         } catch (IOException | RuntimeException exception) {
             if (moved && !Files.exists(activeDb) && Files.exists(retainedSource)) {
                 try {
-                    move(retainedSource, activeDb);
-                } catch (IOException rollbackFailure) {
+                    catalogMove.move(retainedSource, activeDb);
+                } catch (IOException | RuntimeException rollbackFailure) {
                     exception.addSuppressed(rollbackFailure);
                 }
             }

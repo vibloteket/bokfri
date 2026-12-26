@@ -3,11 +3,13 @@ package org.fribok.bookkeeping.dataformat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.zip.ZipFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -85,6 +87,65 @@ class NormalizedActivationServiceTest {
         assertThat(data.resolve("backups/bokfri-before-normalized-20260926-150000-000.zip")).isRegularFile();
         assertThatThrownBy(() -> MigrationRecoveryInspector.requireClean(data))
                 .hasMessageContaining("ACTIVE_DATABASE_WITH_LEFTOVERS");
+    }
+
+    @Test
+    void failedSwapRestoresOriginalBytes(@TempDir Path data) throws Exception {
+        verifyFailedSwap(data, false);
+    }
+
+    @Test
+    void failedRollbackPreservesBothErrorsAndRecoveryArtifacts(@TempDir Path data) throws Exception {
+        verifyFailedSwap(data, true);
+    }
+
+    private static void verifyFailedSwap(Path data, boolean rollbackFails) throws Exception {
+        Path active = Files.createDirectories(data.resolve("db"));
+        writeCatalog(active, "legacy-data");
+        Map<String, byte[]> source = Map.of(
+                "JFSDB.properties", Files.readAllBytes(active.resolve("JFSDB.properties")),
+                "JFSDB.script", Files.readAllBytes(active.resolve("JFSDB.script")),
+                "JFSDB.data", Files.readAllBytes(active.resolve("JFSDB.data")));
+        Path staging = Files.createDirectories(data.resolve(".bokfri-normalized-staging-x/db"));
+        writeCatalog(staging, "normalized-data");
+        Path backups = data.resolve("backups");
+        Path retained = backups.resolve("bokfri-normalized-source-20260926-150000-000");
+        var swapError = new IOException("staging move failed");
+        var rollbackError = new IOException("source restore failed");
+        var service = new NormalizedActivationService(Clock.fixed(AT, ZoneOffset.UTC), (from, to) -> {
+            if (from.equals(staging)) {
+                assertThat(active).doesNotExist();
+                assertThat(retained.resolve("JFSDB.script")).isRegularFile();
+                throw swapError;
+            }
+            if (from.equals(retained) && rollbackFails) throw rollbackError;
+            Files.move(from, to);
+        });
+
+        assertThatThrownBy(() -> service.activate(data, staging.getParent()))
+                .isSameAs(swapError);
+        if (rollbackFails) {
+            assertThat(swapError.getSuppressed()).containsExactly(rollbackError);
+            assertThat(active).doesNotExist();
+        } else {
+            assertThat(swapError.getSuppressed()).isEmpty();
+            assertThat(retained).doesNotExist();
+        }
+        assertThat(Files.readString(staging.resolve("JFSDB.script"))).isEqualTo("normalized-data");
+        assertThat(MigrationRecoveryInspector.inspect(data).kind()).isEqualTo(rollbackFails
+                ? MigrationRecoveryInspector.RecoveryKind.ACTIVE_DATABASE_MISSING_SOURCE_RETAINED
+                : MigrationRecoveryInspector.RecoveryKind.ACTIVE_DATABASE_WITH_LEFTOVERS);
+        assertThatThrownBy(() -> MigrationRecoveryInspector.requireClean(data))
+                .isInstanceOf(IOException.class).hasMessageContaining("Unresolved");
+        try (ZipFile zip = new ZipFile(backups.resolve("bokfri-before-normalized-20260926-150000-000.zip").toFile())) {
+            for (var entry : source.entrySet()) {
+                assertThat(Files.readAllBytes((rollbackFails ? retained : active).resolve(entry.getKey())))
+                        .isEqualTo(entry.getValue());
+                try (var input = zip.getInputStream(zip.getEntry(entry.getKey()))) {
+                    assertThat(input.readAllBytes()).isEqualTo(entry.getValue());
+                }
+            }
+        }
     }
 
     private static void writeCatalog(Path dir, String marker) throws Exception {

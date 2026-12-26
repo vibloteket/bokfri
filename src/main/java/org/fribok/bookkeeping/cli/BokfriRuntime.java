@@ -14,6 +14,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedSaleValuesStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.service.SaleValuesData;
 import org.fribok.bookkeeping.dataformat.NormalizedSupplierInvoiceStore;
+import se.swedsoft.bookkeeping.calc.math.SSVoucherMath;
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSAccountPlan;
 import se.swedsoft.bookkeeping.data.SSCustomer;
@@ -37,6 +38,7 @@ import se.swedsoft.bookkeeping.data.common.SSUnit;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -649,16 +651,47 @@ public final class BokfriRuntime implements AutoCloseable {
 
     /** Generates the booking voucher for an inpayment in the active storage. */
     public SSVoucher generateInpaymentVoucher(SSInpayment inpayment) throws SQLException {
-        return isNormalized()
-                ? inpayment.generateVoucher(currentAccountPlan(), getProjects(), getResultUnits())
-                : inpayment.generateVoucher();
+        if (!isNormalized()) return inpayment.generateVoucher();
+        var accounts = currentAccountPlan();
+        var projects = getProjects();
+        var units = getResultUnits();
+        var voucher = inpayment.generateUncompressedVoucher(accounts);
+        validatePaymentPosting(accounts, voucher, "Inpayment " + inpayment.getNumber());
+        voucher = SSVoucherMath.compress(voucher, accounts.getAccounts(), projects, units);
+        inpayment.setVoucher(voucher);
+        return voucher;
     }
 
     /** Generates the booking voucher for an outpayment in the active storage. */
     public SSVoucher generateOutpaymentVoucher(SSOutpayment outpayment) throws SQLException {
-        return isNormalized()
-                ? outpayment.generateVoucher(currentAccountPlan(), getProjects(), getResultUnits())
-                : outpayment.generateVoucher();
+        if (!isNormalized()) return outpayment.generateVoucher();
+        var accounts = currentAccountPlan();
+        var projects = getProjects();
+        var units = getResultUnits();
+        var voucher = outpayment.generateUncompressedVoucher(accounts);
+        validatePaymentPosting(accounts, voucher, "Outpayment " + outpayment.getNumber());
+        voucher = SSVoucherMath.compress(voucher, accounts.getAccounts(), projects, units);
+        outpayment.setVoucher(voucher);
+        return voucher;
+    }
+
+    private static void validatePaymentPosting(SSAccountPlan accounts, SSVoucher voucher, String payment) {
+        BigDecimal debit = BigDecimal.ZERO;
+        BigDecimal credit = BigDecimal.ZERO;
+        for (var row : voucher.getRows()) {
+            if (row.isCrossed()) continue;
+            var d = row.getDebet() == null ? BigDecimal.ZERO : row.getDebet();
+            var c = row.getCredit() == null ? BigDecimal.ZERO : row.getCredit();
+            if (d.signum() == 0 && c.signum() == 0) continue;
+            if (accounts.getAccount(row.getAccountNr()) == null) {
+                throw new IllegalArgumentException(payment + " has a posting without an account in the selected year");
+            }
+            debit = debit.add(d);
+            credit = credit.add(c);
+        }
+        if (debit.compareTo(credit) != 0) {
+            throw new IllegalArgumentException(payment + " does not balance");
+        }
     }
 
     /** Marks a credit invoice as booked and stores its voucher snapshot. */

@@ -14,10 +14,12 @@ import java.sql.DriverManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** End-to-end: v1.0.1 fixture → staging → activation → reopened normalized catalog is functional. */
 @Tag("integration")
@@ -83,6 +85,85 @@ class NormalizedActivationIntegrationTest {
         assertThat(activated.rollbackArchive()).isRegularFile();
         assertThat(activated.retainedSource().resolve("JFSDB.script")).isRegularFile();
         assertThat(staged.stagingDirectory()).doesNotExist();
+    }
+
+    @Test
+    void processDeathBetweenMovesLeavesRecoverableLegacyCatalog(@TempDir Path data) throws Exception {
+        verifyInterruptedSwap(data, false);
+    }
+
+    @Test
+    void processDeathAfterSecondMoveLeavesVerifiedNormalizedCatalog(@TempDir Path data) throws Exception {
+        verifyInterruptedSwap(data, true);
+    }
+
+    private static void verifyInterruptedSwap(Path data, boolean afterSwap) throws Exception {
+        extractFixture(data.resolve("db"));
+        HsqlEngineMigrationService.migrateIfRequired(data);
+        Clock clock = Clock.systemUTC();
+        AccountingCoreStagingCatalogService.StagingCatalogResult staged;
+        var converter = new AccountingCoreStagingConverter();
+        SemanticFingerprint original;
+        try (var source = DriverManager.getConnection("jdbc:hsqldb:file:" + data.resolve("db/JFSDB")
+                + ";ifexists=true;shutdown=true", "sa", "")) {
+            source.setAutoCommit(false);
+            original = converter.fingerprintLegacy(source);
+            staged = new AccountingCoreStagingCatalogService(clock).create(data, source);
+            source.rollback();
+        }
+        byte[] sourceScript = Files.readAllBytes(data.resolve("db/JFSDB.script"));
+        Path log = data.resolve("interrupt.log");
+        Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"), InterruptedActivation.class.getName(),
+                data.toString(), staged.stagingDirectory().toString(), Boolean.toString(afterSwap))
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
+            assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("activation subprocess finished").isTrue();
+            assertThat(process.exitValue()).as(Files.readString(log)).isEqualTo(71);
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+                assertThat(process.waitFor(10, TimeUnit.SECONDS)).isTrue();
+            }
+        }
+        var state = MigrationRecoveryInspector.inspect(data);
+        assertThat(state.kind()).isEqualTo(afterSwap
+                ? MigrationRecoveryInspector.RecoveryKind.ACTIVE_DATABASE_WITH_LEFTOVERS
+                : MigrationRecoveryInspector.RecoveryKind.ACTIVE_DATABASE_MISSING_SOURCE_RETAINED);
+        assertThat(state.stagingDirectories()).containsExactly(staged.stagingDirectory());
+        assertThat(state.retainedSourceDirectories()).hasSize(1);
+        assertThatThrownBy(() -> MigrationRecoveryInspector.requireClean(data))
+                .isInstanceOf(IOException.class).hasMessageContaining(state.kind().name());
+        Path retained = state.retainedSourceDirectories().getFirst();
+        assertThat(Files.readAllBytes(retained.resolve("JFSDB.script"))).isEqualTo(sourceScript);
+        try (var source = DriverManager.getConnection("jdbc:hsqldb:file:" + retained.resolve("JFSDB")
+                + ";ifexists=true;shutdown=true", "sa", "")) {
+            assertThat(original.differences(converter.fingerprintLegacy(source))).isEmpty();
+        }
+        if (!afterSwap) assertThat(data.resolve("db")).doesNotExist();
+        Path normalized = afterSwap ? data.resolve("db/JFSDB") : staged.database();
+        try (var db = DriverManager.getConnection("jdbc:hsqldb:file:" + normalized
+                + ";ifexists=true;shutdown=true", "sa", "")) {
+            assertThat(DataFormatManager.detect(db)).isEqualTo(DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
+            assertThat(staged.conversion().destinationFingerprint()
+                    .differences(converter.fingerprintNormalized(db))).isEmpty();
+        }
+    }
+
+    public static final class InterruptedActivation {
+        public static void main(String[] args) throws IOException {
+            Path data = Path.of(args[0]);
+            Path staging = Path.of(args[1]);
+            Path active = data.resolve("db");
+            boolean afterSwap = Boolean.parseBoolean(args[2]);
+            new NormalizedActivationService(Clock.systemUTC(), (from, to) -> {
+                Files.move(from, to);
+                if (afterSwap ? to.equals(active) : from.equals(active)) {
+                    Runtime.getRuntime().halt(71); // Skip all migration cleanup and shutdown hooks.
+                }
+            }).activate(data, staging);
+            throw new AssertionError("Expected abrupt termination");
+        }
     }
 
     private static void extractFixture(Path destination) throws IOException {
