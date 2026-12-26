@@ -236,6 +236,24 @@ The engine-upgrade flow in `HsqlEngineMigrationService` is the pattern to extend
 
 On any failure before activation, delete staging and leave the source untouched. On activation failure, restore the moved source directory. Startup must recognize abandoned staging/activation directories and report recovery instructions instead of guessing.
 
+### Inspecting a rollback copy offline
+
+Close Bokfri and preserve the entire affected data directory before attempting recovery.
+Do not start Bokfri against a missing active database, promote staging, or extract an archive
+into an existing `db`. Identify the retained source and `backups/bokfri-before-normalized-*.zip`
+from the same activation; confirm their provenance. The ZIP is a physical HSQLDB catalog,
+not the standard Bokfri full backup with `backup.info` or `backup.json`.
+
+To inspect it, create a separate empty data directory and extract the archive's `JFSDB.*`
+files directly into its `db/` subdirectory. Verify that `JFSDB.properties` and `JFSDB.script`
+are present, and that the extracted files match the retained source if it is available.
+Run `bokfri --data-dir <copy> database status` and compare the company, accounting years and
+accounting reports against the known pre-migration results. Use only a trusted archive:
+opening a historical catalog can deserialize legacy objects. Leave the original archive,
+retained source and affected active database untouched. A verified pre-migration copy does
+not include writes made to the normalized database after activation; do not replace that
+database without reconciling those writes. There is no automatic production rollback here.
+
 ## Semantic verification
 
 Byte equality is impossible after normalization. Verification therefore compares a deterministic snapshot extracted independently from source and destination.

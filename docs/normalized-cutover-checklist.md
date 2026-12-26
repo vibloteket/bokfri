@@ -408,6 +408,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 migration fixture test posts a voucher, backs up, restores into a new directory,
   reopens and compares ledger rows. A mislabeled overwrite is rejected without changing the
   restored ledger. Linux: 20 focused CLI, backup and legacy-compatibility tests passed.
+- [x] Reopen the physical activation rollback ZIP from the v1.0.1 fixture in an isolated
+  data directory. Extracted catalog files match the retained source; the reopened legacy
+  accounting-core fingerprint matches the migration source. The active catalog, retained
+  source and ZIP remain unchanged. Linux: all 4 migration-service tests passed. This is
+  offline validation of a rollback copy, not an in-place replacement or GUI restore.
 - [ ] Exercise the GUI backup/restore paths, not only CLI physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.
