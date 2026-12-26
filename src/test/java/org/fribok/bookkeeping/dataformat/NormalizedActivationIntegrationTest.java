@@ -44,6 +44,10 @@ class NormalizedActivationIntegrationTest {
             try (var statement = legacy.createStatement()) { statement.execute("SHUTDOWN"); }
         }
 
+        assertThat(DataFormatManager.inspect(data).format()).isEqualTo(DataFormatManager.LEGACY_DATA_FORMAT_VERSION);
+        assertThat(DataFormatManager.inspect(staged.stagingDirectory()).format())
+                .isEqualTo(DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
+
         NormalizedActivationService.ActivationResult activated =
                 new NormalizedActivationService(
                         Clock.fixed(Instant.parse("2026-09-26T15:11:00Z"), ZoneOffset.UTC))
@@ -52,6 +56,9 @@ class NormalizedActivationIntegrationTest {
         try (Connection normalized = DriverManager.getConnection(
                 "jdbc:hsqldb:file:" + data.resolve("db/JFSDB"), "sa", "")) {
             normalized.setReadOnly(true);
+            // No migration-service finalization ran after the directory move.
+            assertThat(DataFormatManager.detect(normalized))
+                    .isEqualTo(DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
             try (var statement = normalized.createStatement();
                  var tables = statement.executeQuery("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                          + "WHERE TABLE_SCHEMA='PUBLIC' AND TABLE_NAME='COMPANY'")) {

@@ -356,6 +356,10 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   no domain `OTHER` columns and no legacy trigger/table bootstrap.
 - [ ] Enable GUI format-3 opening only after G1–G3 evidence, with explicit supported
   schema/version handling and actionable recovery messages.
+- [x] Record the normalized format marker on the verified staging catalog before activation.
+  The v1.0.1 integration test reopens staging, verifies the source still reports the legacy
+  format, then activates directly and reads the marker without any post-activation writes.
+  Linux: all 27 focused migration, activation, recovery and CLI tests passed.
 - [ ] Make supported legacy activation an explicit verified staging operation;
   preserve original sources and rollback archives, including failure recovery.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
