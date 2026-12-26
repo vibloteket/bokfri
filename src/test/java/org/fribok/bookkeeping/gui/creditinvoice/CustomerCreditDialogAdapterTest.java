@@ -230,13 +230,23 @@ class CustomerCreditDialogAdapterTest {
                 });
     }
     static <T extends Component> T component(Container container, String name, Class<T> type) {
-        for (Component c : container.getComponents()) {
-            if (name.equals(c.getName())) return type.cast(c);
-            if (c instanceof Container nested) {
-                T found = find(nested, name, type); if (found != null) return found;
+        T found;
+        if (SwingUtilities.isEventDispatchThread()) {
+            found = find(container, name, type);
+        } else {
+            var result = new java.util.concurrent.FutureTask<>(() -> find(container, name, type));
+            try {
+                SwingUtilities.invokeAndWait(result);
+                found = result.get();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted while finding " + name, interrupted);
+            } catch (InvocationTargetException | java.util.concurrent.ExecutionException failure) {
+                throw new AssertionError("Could not find " + name, failure.getCause());
             }
         }
-        throw new AssertionError("Missing component " + name);
+        if (found == null) throw new AssertionError("Missing component " + name);
+        return found;
     }
     private static <T extends Component> T find(Container container, String name, Class<T> type) {
         for (Component c : container.getComponents()) {

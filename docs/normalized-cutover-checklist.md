@@ -363,6 +363,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] Normalize a native format-2 database created from an empty directory by the
+  released v1.3.0 code, and separately restore and normalize its full backup.
+  `NativeV130NormalizationTest` compares complete ledger, balance sheet and income
+  statement JSON with the original release outputs before and after the migration,
+  verifies company/year selection and confirms the input backup is unchanged.
+  Both integration tests passed on Linux; this fixture covers one manually posted
+  voucher, not all format-2 document types or GUI restore.
+
 - [x] On the migrated v1.0.1 fixture, CLI regression tests reopen the selected company/year for
   each command and check stored ledger postings after customer invoice, partial inpayment,
   and credit journals. The customer receivable is cleared by the payment and credit together.
@@ -370,6 +378,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   bank postings, and remaining invoice balance. Both payment creation paths use the selected
   company's account defaults without legacy singleton defaults. All 51 CLI tests passed locally.
   This is not GUI payment parity or recovery of previously booked journal entries.
+- [x] Reconcile customer and supplier control accounts after reopening the migrated catalog:
+  the selected company/year, opening and closing balances, and all pre-existing ledger rows
+  remain unchanged after each complete invoice–partial payment–credit sequence. Exactly one
+  row per new journal matches the expected net movement on 1510 or 2440. Both CLI regression
+  tests passed on Linux. GUI posting and reconciliation remain unverified.
 
 - [x] `NormalizedApplicationMigratedAccountingGuiTest`: activate a normalized copy of the
   v1.0.1 database fixture, select company/year and post a manual voucher via the guarded
@@ -395,6 +408,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   and commit reject a missing account for each payment direction without changing the
   ledger, entered flag or journal counter. Restoring the account permits normal posting.
   Five focused CLI and payment-store tests passed locally.
+- [x] Force the final ledger insert to fail after normalized CLI payment journal writes.
+  In both directions, reopening shows the same payment snapshot, voucher list and journal
+  preview/counter as before the attempt. Removing the test constraint permits posting and
+  the rest of the invoice/credit flow. Both Linux CLI regression tests passed; this does not
+  cover GUI transaction ownership or an uncertain commit result.
 - [ ] Verify accounting journals, taxes, balances, dimensions and stock against
   equivalent legacy fixtures, including failure and restart midway through writes.
 - [x] Normalized CLI backup uses the detected data format and JSON-only metadata. Restore
@@ -402,6 +420,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 migration fixture test posts a voucher, backs up, restores into a new directory,
   reopens and compares ledger rows. A mislabeled overwrite is rejected without changing the
   restored ledger. Linux: 20 focused CLI, backup and legacy-compatibility tests passed.
+- [x] Reopen the physical activation rollback ZIP from the v1.0.1 fixture in an isolated
+  data directory. Extracted catalog files match the retained source; the reopened legacy
+  accounting-core fingerprint matches the migration source. The active catalog, retained
+  source and ZIP remain unchanged. Linux: all 4 migration-service tests passed. This is
+  offline validation of a rollback copy, not an in-place replacement or GUI restore.
 - [ ] Exercise the GUI backup/restore paths, not only CLI physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.
@@ -421,6 +444,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 integration test reopens staging, verifies the source still reports the legacy
   format, then activates directly and reads the marker without any post-activation writes.
   Linux: all 27 focused migration, activation, recovery and CLI tests passed.
+- [x] Refuse ordinary desktop and CLI startup when normalized staging remains, or the active
+  database is missing and a retained source exists. Check before JDBC/engine upgrade so a CLI
+  open cannot create a fresh database over the interrupted state. A completed swap with a
+  retained source and no staging is still openable by the CLI. The desktop format guard stays
+  in force. Linux: 12 focused recovery, activation and normalized payment-flow tests passed.
+  After integrating #342 and sharing the recovery check with `database normalize`, 27 focused
+  tests passed under Xvfb. Swing test component lookup now runs on the event dispatch thread
+  to address a Windows test failure caused by traversing the live component tree off-thread.
 - [x] Exercise failed activation swaps with a filesystem fault after moving the source aside.
   Successful rollback restores the original catalog bytes; a failed rollback preserves both
   errors, the retained source, staging and the byte-identical physical rollback ZIP. Both
@@ -433,6 +464,10 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   verification failure and operator recovery still require coverage.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
   historical reader only in the migration/restore compatibility boundary.
+- [x] Keep the staging recovery signal until the reopened active catalog passes verification.
+  An injected post-swap verification failure preserves the active files, retained source and
+  rollback ZIP, reports their paths and blocks migration retry. The successful v1.0.1 path
+  still removes staging. Linux: 7 focused activation and migration tests passed.
 - [ ] Audit packaged resources and normal runtime paths for domain object SQL and
   serialized domain payloads; keep `bookkeeping.config` GUI preferences out of
   scope as specified by the design, not as an accidental blocker.
