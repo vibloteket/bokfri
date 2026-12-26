@@ -26,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 class NormalizedApplicationYearCreationTest {
@@ -227,6 +228,7 @@ class NormalizedApplicationYearCreationTest {
         final AtomicInteger opens = new AtomicInteger();
         int planId;
         volatile String failure = "";
+        final AtomicBoolean loseNextCommitAcknowledgement = new AtomicBoolean();
         volatile CountDownLatch entered;
         volatile CountDownLatch release;
 
@@ -363,7 +365,8 @@ class NormalizedApplicationYearCreationTest {
                                                     throw new SQLException("before");
                                                 if (mode.equals("runtime"))
                                                     throw new IllegalStateException("runtime");
-                                                if (mode.equals("after")) {
+                                                if (mode.equals("after")
+                                                        || loseNextCommitAcknowledgement.getAndSet(false)) {
                                                     c.commit();
                                                     throw new SQLException("after");
                                                 }

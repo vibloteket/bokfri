@@ -92,6 +92,11 @@ service tests. This includes format-2 parity, full-path subtype refusal and rele
 of the source file lock on refusal. A portable #74 archive is not required for these
 physical backup and recovery paths. After merging current main (`a9dd2777`) into #364,
 19 Linux tests passed (9 periodic snapshot, 8 full migration, 2 native v1.3.0).
+After Ubuntu CI failed in the opening-balances GUI test, the test now injects the
+lost acknowledgement on commit rather than on connection open. It explicitly
+checks that a read-only session leaves the fault armed and the balance is saved
+before the owner blocks further writes. 31 focused tests passed on Linux/Xvfb
+(8 year creation, 8 full migration, 9 opening-balances GUI, 6 year-creation GUI).
 
 These are compatibility gates. They are not permission to overwrite accounting
 entered after normalization, invent missing snapshots or migrate automatically
