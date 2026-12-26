@@ -336,6 +336,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] On the migrated v1.0.1 fixture, CLI regression tests reopen the selected company/year for
+  each command and check stored ledger postings after customer invoice, partial inpayment,
+  and credit journals. The customer receivable is cleared by the payment and credit together.
+  The supplier invoice/partial outpayment test checks the persisted payment link, payable and
+  bank postings, and remaining invoice balance. Both payment creation paths use the selected
+  company's account defaults without legacy singleton defaults. All 51 CLI tests passed locally.
+  This is not GUI payment parity or recovery of previously booked journal entries.
+
 - [x] `NormalizedApplicationMigratedAccountingGuiTest`: activate a normalized copy of the
   v1.0.1 database fixture, select company/year and post a manual voucher via the guarded
   workspace. Close the workspace, shut down the file database and reopen both. Compare

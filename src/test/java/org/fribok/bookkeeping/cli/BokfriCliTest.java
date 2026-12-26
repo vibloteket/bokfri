@@ -2054,8 +2054,7 @@ class BokfriCliTest {
         String date = year.path("from").asText();
         String[] context = {"--data-dir", data.toString(), "--company-id", Integer.toString(company),
                 "--year-id", year.path("id").asText(), "--format", "json"};
-        int sales = mapper.readTree(execute(concat(context, "account", "list")).stdout())
-                .path("accounts").get(0).path("number").asInt();
+        int sales = 3011;
         Path customer = temporaryDirectory.resolve("correction-customer.json");
         Files.writeString(customer, "{\"number\":\"CORRECTION\",\"name\":\"Correction customer\"}");
         assertThat(execute(concat(context, "customer", "create", "--file", customer.toString())).exitCode()).isZero();
@@ -2072,6 +2071,18 @@ class BokfriCliTest {
                 + "\"rows\":[{\"invoiceNumber\":%d,\"amount\":25}]}", date, number));
         Result paid = execute(concat(context, "inpayment", "create", "--file", payment.toString()));
         assertThat(paid.exitCode()).as(paid.stderr()).isZero();
+        int paymentNumber = mapper.readTree(paid.stdout()).required("number").asInt();
+        JsonNode pending = checkedJson(context, "inpayment", "show", Integer.toString(paymentNumber));
+        assertThat(pending.required("entered").asBoolean()).isFalse();
+        assertThat(pending.at("/rows/0/invoiceNumber").asInt()).isEqualTo(number);
+        assertThat(pending.at("/rows/0/amount").asText()).isEqualTo("25.00");
+        assertThat(checkedJson(context, "invoice", "show", Integer.toString(number))
+                .required("balance").asText()).isEqualTo("75.00");
+        JsonNode paymentJournal = checkedJson(context, "inpayment", "journal", "--from", date, "--to", date, "--commit");
+        assertThat(paymentJournal.required("inpaymentNumbers").get(0).asInt()).isEqualTo(paymentNumber);
+        assertThat(checkedJson(context, "inpayment", "show", Integer.toString(paymentNumber))
+                .required("entered").asBoolean()).isTrue();
+        assertJournalPosting(context, paymentJournal, 1930, 1510, "25.00");
         int ledgerCount = mapper.readTree(execute(concat(context, "voucher", "list")).stdout()).path("vouchers").size();
         int creditCount = mapper.readTree(execute(concat(context, "credit-invoice", "list")).stdout()).path("count").asInt();
         Path correction = temporaryDirectory.resolve("correction-credit.json");
@@ -2095,10 +2106,37 @@ class BokfriCliTest {
         assertThat(mapper.readTree(duplicate.stderr()).at("/error/code").asText()).isEqualTo("CREDIT_INVOICE_INVALID");
         Result journal = execute(concat(context, "credit-invoice", "journal", "--from", date, "--to", date, "--commit"));
         assertThat(journal.exitCode()).as(journal.stderr()).isZero();
+        assertJournalPosting(context, mapper.readTree(booked.stdout()), 1510, sales, "100.00");
+        assertJournalPosting(context, mapper.readTree(journal.stdout()), sales, 1510, "75.00");
         JsonNode source = mapper.readTree(execute(concat(context, "invoice", "show", Integer.toString(number))).stdout());
         assertThat(source.path("entered").asBoolean()).isTrue();
         assertThat(new java.math.BigDecimal(source.path("total").asText())).isEqualByComparingTo("100");
         assertThat(new java.math.BigDecimal(source.path("balance").asText())).isEqualByComparingTo("0");
+    }
+
+    private JsonNode checkedJson(String[] context, String... command) throws Exception {
+        Result result = execute(concat(context, command));
+        assertThat(result.exitCode()).as(result.stderr()).isZero();
+        return new ObjectMapper().readTree(result.stdout());
+    }
+
+    private void assertJournalPosting(String[] context, JsonNode journal, int debit, int credit,
+            String amount) throws Exception {
+        JsonNode stored = checkedJson(context, "voucher", "show", journal.required("voucherNumber").asText());
+        List<JsonNode> rows = new java.util.ArrayList<>();
+        for (JsonNode row : stored.required("rows")) {
+            if (new BigDecimal(row.path("debit").asText("0")).signum() != 0
+                    || new BigDecimal(row.path("credit").asText("0")).signum() != 0) rows.add(row);
+        }
+        assertThat(rows).hasSize(2);
+        assertThat(rows).anySatisfy(row -> {
+            assertThat(row.required("account").asInt()).isEqualTo(debit);
+            assertThat(row.required("debit").asText()).isEqualTo(amount);
+        });
+        assertThat(rows).anySatisfy(row -> {
+            assertThat(row.required("account").asInt()).isEqualTo(credit);
+            assertThat(row.required("credit").asText()).isEqualTo(amount);
+        });
     }
 
     @Test
@@ -2152,6 +2190,21 @@ class BokfriCliTest {
         assertThat(shown.exitCode()).as(shown.stderr()).isZero();
         assertThat(new ObjectMapper().readTree(shown.stdout()).path("supplierNumber").asText())
                 .isEqualTo("L100");
+
+        checkedJson(context, "supplier-invoice", "journal", "--from", yearFrom, "--to", yearFrom, "--commit");
+        Path payment = Files.writeString(temporaryDirectory.resolve("supplier-payment.json"), """
+                {"date":"%s","text":"Partial payment","rows":[{"invoiceNumber":%d,"amount":25}]}
+                """.formatted(yearFrom, invoiceNumber));
+        int paymentNumber = checkedJson(context, "outpayment", "create", "--file", payment.toString())
+                .required("number").asInt();
+        JsonNode journal = checkedJson(context, "outpayment", "journal", "--from", yearFrom, "--to", yearFrom, "--commit");
+        assertThat(journal.required("outpaymentNumbers").get(0).asInt()).isEqualTo(paymentNumber);
+        assertJournalPosting(context, journal, 2440, 1930, "25.00");
+        JsonNode stored = checkedJson(context, "outpayment", "show", Integer.toString(paymentNumber));
+        assertThat(stored.required("entered").asBoolean()).isTrue();
+        assertThat(stored.at("/rows/0/invoiceNumber").asInt()).isEqualTo(invoiceNumber);
+        assertThat(checkedJson(context, "supplier-invoice", "show", Integer.toString(invoiceNumber))
+                .required("balance").asText()).isEqualTo("225.00");
 
         assertThat(execute(concat(context, "supplier-credit-invoice", "list")).exitCode())
                 .isZero();

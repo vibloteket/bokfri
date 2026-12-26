@@ -4335,7 +4335,10 @@ public class BokfriCli implements Runnable {
 
     private static SSOutpayment toOutpayment(OutpaymentInput input, BokfriRuntime runtime)
             throws java.sql.SQLException {
-        SSOutpayment item = new SSOutpayment();
+        SSOutpayment item = runtime.isNormalized() ? SSOutpayment.forPersistence() : new SSOutpayment();
+        if (runtime.isNormalized()) {
+            item.setDefaultAccounts(new LinkedHashMap<>(runtime.currentCompany().getDefaultAccounts()));
+        }
         item.setLocalDate(input.getDate());
         item.setText(normalized(input.getText()));
         List<SSOutpaymentRow> rows = new java.util.ArrayList<>();
@@ -4523,7 +4526,10 @@ public class BokfriCli implements Runnable {
 
     private static SSInpayment toInpayment(InpaymentInput input, BokfriRuntime runtime)
             throws java.sql.SQLException {
-        SSInpayment item = new SSInpayment();
+        SSInpayment item = runtime.isNormalized() ? SSInpayment.forPersistence() : new SSInpayment();
+        if (runtime.isNormalized()) {
+            item.setDefaultAccounts(new LinkedHashMap<>(runtime.currentCompany().getDefaultAccounts()));
+        }
         item.setLocalDate(input.getDate());
         item.setText(normalized(input.getText()));
         List<SSInpaymentRow> rows = new java.util.ArrayList<>();
