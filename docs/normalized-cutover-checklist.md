@@ -391,6 +391,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   and commit reject a missing account for each payment direction without changing the
   ledger, entered flag or journal counter. Restoring the account permits normal posting.
   Five focused CLI and payment-store tests passed locally.
+- [x] Normalized CLI payment journals refuse a period crossing the selected accounting
+  year's boundary, even when the voucher date itself is inside that year. Both preview and
+  commit were tested in both directions. Reopened payment snapshots, vouchers and the next
+  valid preview were unchanged; valid in-year posting and credit still completed. Two
+  focused CLI tests passed on Linux. Legacy journal behavior is unchanged.
 - [x] Force the final ledger insert to fail after normalized CLI payment journal writes.
   In both directions, reopening shows the same payment snapshot, voucher list and journal
   preview/counter as before the attempt. Removing the test constraint permits posting and

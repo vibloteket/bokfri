@@ -3611,6 +3611,7 @@ public class BokfriCli implements Runnable {
                 if (!runtime.isNormalized()) {
                     runtime.database().init(false);
                 }
+                if (runtime.isNormalized()) validatePaymentJournalYear(year, from, to);
                 InpaymentJournalPlan plan = planInpaymentJournal(runtime, from, to);
                 if (plan.inpayments().isEmpty()) {
                     throw new CliException("INPAYMENT_JOURNAL_EMPTY",
@@ -3815,6 +3816,7 @@ public class BokfriCli implements Runnable {
                 if (!runtime.isNormalized()) {
                     runtime.database().init(false);
                 }
+                if (runtime.isNormalized()) validatePaymentJournalYear(year, from, to);
                 OutpaymentJournalPlan plan = planOutpaymentJournal(runtime, from, to);
                 if (plan.outpayments().isEmpty()) {
                     throw new CliException("INPAYMENT_JOURNAL_EMPTY",
@@ -5075,6 +5077,15 @@ public class BokfriCli implements Runnable {
         }
         return new InvoiceJournalPlan(journalNumber, from, to, invoices,
                 runtime.compressVoucher(combined));
+    }
+
+    private static void validatePaymentJournalYear(SSNewAccountingYear year,
+            java.time.LocalDate from, java.time.LocalDate to) {
+        if (from != null && to != null
+                && (from.isBefore(year.getLocalFrom()) || to.isAfter(year.getLocalTo()))) {
+            throw new IllegalArgumentException("Payment journal period must be within the selected accounting year "
+                    + year.getLocalFrom() + " - " + year.getLocalTo());
+        }
     }
 
     /** Plans an inpayment journal on the active storage, mirroring InpaymentService.planJournal. */
