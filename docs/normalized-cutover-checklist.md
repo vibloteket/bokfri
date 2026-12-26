@@ -485,7 +485,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   accounting-core fingerprint matches the migration source. The active catalog, retained
   source and ZIP remain unchanged. Linux: all 4 migration-service tests passed. This is
   offline validation of a rollback copy, not an in-place replacement or GUI restore.
-- [ ] Exercise the GUI backup/restore paths, not only CLI physical ZIP helpers.
+- [x] Engine-coordinated live snapshots use the catalog's actual format rather than
+  the desktop default. A format-3 snapshot has a JSON manifest and no serialized
+  `backup.info`; staged restore and reopen preserve committed rows and binary data.
+  Format 2 still emits legacy metadata, and refusal of a newer format leaves an
+  existing archive untouched. All 19 focused Linux backup tests passed.
+- [ ] Exercise the normalized GUI backup/restore paths, not only physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.
 - [ ] Restore old supported backups through the documented migration boundary and
