@@ -351,6 +351,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] `NormalizedPaymentRegistrationServiceTest` registers incoming and outgoing partial
+  payments by company-scoped SQL invoice identity. The persisted allocation retains the
+  existing invoice-number representation, so ambiguous historical numbers are rejected.
+  The file-backed tests verify selected year/date, stale previews after credit reservations,
+  allocation-insert rollback and retry, and remaining balances and links after reopen.
+  26 focused Linux tests passed (2 registration, 11 customer credit, 13 supplier journal).
+  This service is not yet connected to desktop payment registration.
+
 - [x] Normalize a native format-2 database created from an empty directory by the
   released v1.3.0 code, and separately restore and normalize its full backup.
   `NativeV130NormalizationTest` compares complete ledger, balance sheet and income
