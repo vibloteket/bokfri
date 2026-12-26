@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.service.payment;
 
+import org.fribok.bookkeeping.application.NormalizedApplicationOwner;
 import org.fribok.bookkeeping.dataformat.*;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.*;
 import org.junit.jupiter.api.Test;
@@ -8,6 +9,8 @@ import se.swedsoft.bookkeeping.data.*;
 import se.swedsoft.bookkeeping.data.base.SSSaleRow;
 import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -17,6 +20,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -111,6 +115,59 @@ class NormalizedPaymentRegistrationServiceTest {
                 service.register(plan);
                 db.commit();
                 assertThat(count(db, direction)).isEqualTo(1);
+            }
+        }
+    }
+
+    @Test
+    void ownerRejectsRetiredConfirmationAndBlocksAllWritesAfterUncertainCommit(@TempDir Path temp) throws Exception {
+        for (var direction : Direction.values()) {
+            String url = url(temp, direction);
+            long own;
+            try (var db = open(url)) {
+                seed(db);
+                DataFormatManager.recordVersion(db, 3);
+                own = invoice(db, direction, 71, 7, true);
+                db.commit();
+            }
+            var loseAcknowledgement = new AtomicBoolean();
+            try (var owner = new NormalizedApplicationOwner(() -> {
+                var connection = open(url + ";ifexists=true");
+                return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                        new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                            try {
+                                var result = method.invoke(connection, args);
+                                if (method.getName().equals("commit") && loseAcknowledgement.getAndSet(false)) {
+                                    throw new SQLException("Commit acknowledgement lost");
+                                }
+                                return result;
+                            } catch (InvocationTargetException failure) {
+                                throw failure.getCause();
+                            }
+                        });
+            }, CLOCK)) {
+                var first = owner.select(71, 11);
+                var draft = draft(direction, own, "25");
+                var retired = first.previewPayment(draft);
+                var second = owner.select(72, 12);
+                assertThatThrownBy(() -> first.registerPayment(retired)).hasMessageContaining("replaced");
+                assertThatThrownBy(() -> second.registerPayment(retired)).hasMessageContaining("no longer valid");
+                var selected = owner.select(71, 11);
+                var successful = selected.previewPayment(draft);
+                assertThat(selected.registerPayment(successful).paymentNumber()).isEqualTo(1);
+                assertThatThrownBy(() -> selected.registerPayment(successful)).hasMessageContaining("no longer valid");
+                var uncertain = selected.previewPayment(draft);
+                loseAcknowledgement.set(true);
+                assertThatThrownBy(() -> selected.registerPayment(uncertain)).hasMessageContaining("acknowledgement lost");
+                assertThat(owner.isBlocked()).isTrue();
+                assertThatThrownBy(() -> selected.registerPayment(uncertain)).hasMessageContaining("outcome is unknown");
+                assertThatThrownBy(() -> owner.select(72, 12)).hasMessageContaining("outcome is unknown");
+            }
+            try (var db = open(url + ";ifexists=true")) {
+                assertThat(count(db, direction)).isEqualTo(2);
+                var service = new NormalizedPaymentRegistrationService(db, CLOCK);
+                assertThat(service.plan(71, 11, draft(direction, own, "50")).preview().lines().getFirst()
+                        .invoice().outstanding()).isEqualByComparingTo("50");
             }
         }
     }
