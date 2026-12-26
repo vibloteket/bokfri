@@ -83,14 +83,20 @@ be checked against actual GUI commands, model setters, copy methods and triggers
 | Explicit format 2, HSQLDB 2.5 | A separate copy of the same fixture is upgraded and marked with the legacy migrator before normalization. The durable accounting-core and account-plan fingerprints match direct normalization of the format-1 copy. This is not a native format-2 release fixture. |
 | v1.0.1 full backup with serialized `backup.info` | #342 verified isolated restore and normalization against the direct fixture on Linux, Windows and macOS. This does not claim support for backups from other releases. |
 | Released v1.3.0 native format-2 database and separate full backup | `NativeV130NormalizationTest` (#353) verifies both routes against the complete release-captured ledger, balance sheet and income statement. The fixture contains one posted voucher; this does not establish parity for other document types. |
-| Periodic invoice with a credit subtype as its template | Full migration of an augmented fixture refuses activation with `PERIODIC_SNAPSHOT_UNSUPPORTED`; the reopened legacy record retains its subtype. Linked nested correction graphs have separate converter-level rejection tests, not full migration coverage. |
+| Periodic invoice with a credit subtype as its template | Full migration of an augmented fixture refuses activation with `PERIODIC_SNAPSHOT_UNSUPPORTED`; the reopened legacy record retains its subtype. A second full-path test refuses a nested correction-linked voucher and verifies both links and the original voucher description after reopening the source. |
 | Older normalized V18/V19 | The dedicated catalog/snapshot recovery commands above are narrower than a fresh migration. Existing or partial V20 catalogues are not silently repaired. |
 
 Linux: 20 focused tests passed with the interrupted-startup guard (#349) integrated:
 7 migration tests, 2 native v1.3.0 tests, 6 recovery-inspector tests and 5 activation
 service tests. This includes format-2 parity, full-path subtype refusal and release
 of the source file lock on refusal. A portable #74 archive is not required for these
-physical backup and recovery paths.
+physical backup and recovery paths. After merging current main (`a9dd2777`) into #364,
+19 Linux tests passed (9 periodic snapshot, 8 full migration, 2 native v1.3.0).
+After Ubuntu CI failed in the opening-balances GUI test, the test now injects the
+lost acknowledgement on commit rather than on connection open. It explicitly
+checks that a read-only session leaves the fault armed and the balance is saved
+before the owner blocks further writes. 31 focused tests passed on Linux/Xvfb
+(8 year creation, 8 full migration, 9 opening-balances GUI, 6 year-creation GUI).
 
 These are compatibility gates. They are not permission to overwrite accounting
 entered after normalization, invent missing snapshots or migrate automatically
