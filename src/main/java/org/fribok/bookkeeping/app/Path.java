@@ -45,7 +45,9 @@ public enum Path {
     private static final Map<Path, File> path = new EnumMap<>(Path.class);
 
     static {
-        File base = new File(new File("").getAbsolutePath());
+        File portableData = PortableData.enabled()
+                ? PortableData.directory(System.getProperty("jpackage.app-path")).toFile() : null;
+        File base = portableData == null ? new File("").getAbsoluteFile() : portableData.getParentFile();
 
         path.put(APP_BASE, base);
         path.put(APP_DATA, new File(base, "data"));
@@ -53,7 +55,10 @@ public enum Path {
         String os = System.getProperty("os.name");
         String appSubdir = getAppSubdir();
 
-        if (os.startsWith("Windows")) {
+        if (portableData != null) {
+            path.put(USER_DATA, portableData);
+            path.put(USER_CONF, portableData);
+        } else if (os.startsWith("Windows")) {
             // Use %LOCALAPPDATA%\bokfri (or \bokfri-dev for dev builds) so data is stored
             // in a writable, per-user location regardless of the working directory at launch
             // (e.g. when started via an installer shortcut from C:\Windows\System32).

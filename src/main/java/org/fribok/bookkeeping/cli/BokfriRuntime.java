@@ -95,15 +95,22 @@ public final class BokfriRuntime implements AutoCloseable {
 
     public static BokfriRuntime open(Path dataDir)
             throws IOException, SQLException, ClassNotFoundException {
+        return open(dataDir, false);
+    }
+
+    static BokfriRuntime open(Path dataDir, boolean requireExisting)
+            throws IOException, SQLException, ClassNotFoundException {
         MigrationRecoveryInspector.requireOpenable(dataDir);
         HsqlEngineMigrationService.migrateIfRequired(dataDir);
         Path databaseDirectory = dataDir.toAbsolutePath().normalize().resolve("db");
-        Files.createDirectories(databaseDirectory);
+        if (!requireExisting) {
+            Files.createDirectories(databaseDirectory);
+        }
         boolean databaseExisted = Files.exists(databaseDirectory.resolve("JFSDB.properties"));
         Class.forName("org.hsqldb.jdbcDriver");
         String databasePath = databaseDirectory.resolve("JFSDB").toString();
         Connection connection = DriverManager.getConnection(
-                "jdbc:hsqldb:file:" + databasePath, "sa", "");
+                "jdbc:hsqldb:file:" + databasePath + (requireExisting ? ";ifexists=true" : ""), "sa", "");
         try {
             connection.setAutoCommit(false);
             int format = DataFormatManager.detect(connection);

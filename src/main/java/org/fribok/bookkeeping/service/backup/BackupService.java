@@ -6,7 +6,6 @@ import org.fribok.bookkeeping.app.Version;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
-import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import se.swedsoft.bookkeeping.data.backup.SSBackup;
 import se.swedsoft.bookkeeping.data.backup.util.SSBackupType;
@@ -37,7 +36,6 @@ import java.util.zip.ZipOutputStream;
 
 /** Creates, lists, and verifies full Bokfri database backups. */
 public final class BackupService {
-    private static final Logger LOG = LoggerFactory.getLogger(BackupService.class);
     private static final String INFO_ENTRY = "backup.info";
     private static final String MANIFEST_ENTRY = "manifest.json";
     private static final String HISTORY_FILE = "backup.history.cli";
@@ -234,7 +232,8 @@ public final class BackupService {
         try {
             deleteTree(staging);
         } catch (IOException cleanupException) {
-            LOG.warn("Restore completed, but could not clean up {}", staging, cleanupException);
+            LoggerFactory.getLogger(BackupService.class)
+                    .warn("Restore completed, but could not clean up {}", staging, cleanupException);
         }
         return plan;
     }
