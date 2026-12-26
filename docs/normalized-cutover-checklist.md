@@ -140,6 +140,12 @@ source/fixture evidence and an acceptance test.
   regenerate from stable identities, reject stale financial previews, and change
   snapshots, entered flags, ledger rows and the journal counter under one savepoint.
   Both CLI customer journals now use this service and commit once on success.
+- [x] Typed creation of ordinary customer invoices with manual rows. A file-backed
+  service test creates and journals an invoice without legacy JDBC, rejects a foreign
+  accounting year, retries after a forced row insert failure, and verifies the selected
+  customer and exact receivable, sales and rounding entries after reopen. 32 focused
+  Linux tests passed across customer document, journal and credit services. The creation
+  service is not yet wired to desktop controls.
 - [x] Payment stores expose company-scoped SQL identities for booking. Both directions
   reject ambiguous business numbers, cross-company identities and already-booked rows;
   a late failure writing the difference snapshot rolls back the main snapshot and entered
