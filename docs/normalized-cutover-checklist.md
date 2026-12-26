@@ -377,6 +377,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   bank postings, and remaining invoice balance. Both payment creation paths use the selected
   company's account defaults without legacy singleton defaults. All 51 CLI tests passed locally.
   This is not GUI payment parity or recovery of previously booked journal entries.
+- [x] Reconcile customer and supplier control accounts after reopening the migrated catalog:
+  the selected company/year, opening and closing balances, and all pre-existing ledger rows
+  remain unchanged after each complete invoice–partial payment–credit sequence. Exactly one
+  row per new journal matches the expected net movement on 1510 or 2440. Both CLI regression
+  tests passed on Linux. GUI posting and reconciliation remain unverified.
 
 - [x] `NormalizedApplicationMigratedAccountingGuiTest`: activate a normalized copy of the
   v1.0.1 database fixture, select company/year and post a manual voucher via the guarded
@@ -438,6 +443,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 integration test reopens staging, verifies the source still reports the legacy
   format, then activates directly and reads the marker without any post-activation writes.
   Linux: all 27 focused migration, activation, recovery and CLI tests passed.
+- [x] Refuse ordinary desktop and CLI startup when normalized staging remains, or the active
+  database is missing and a retained source exists. Check before JDBC/engine upgrade so a CLI
+  open cannot create a fresh database over the interrupted state. A completed swap with a
+  retained source and no staging is still openable by the CLI. The desktop format guard stays
+  in force. Linux: 12 focused recovery, activation and normalized payment-flow tests passed.
+  After integrating #342 and sharing the recovery check with `database normalize`, 27 focused
+  tests passed under Xvfb. Swing test component lookup now runs on the event dispatch thread
+  to address a Windows test failure caused by traversing the live component tree off-thread.
 - [x] Exercise failed activation swaps with a filesystem fault after moving the source aside.
   Successful rollback restores the original catalog bytes; a failed rollback preserves both
   errors, the retained source, staging and the byte-identical physical rollback ZIP. Both
