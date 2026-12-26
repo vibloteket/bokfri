@@ -64,6 +64,32 @@ class NormalizedActivationServiceTest {
     }
 
     @Test
+    void failedVerificationKeepsActiveCatalogAndRollbackEvidence(@TempDir Path data) throws Exception {
+        Path active = Files.createDirectories(data.resolve("db"));
+        writeCatalog(active, "legacy-data");
+        Path staging = Files.createDirectories(data.resolve(".bokfri-normalized-staging-x"));
+        writeCatalog(Files.createDirectory(staging.resolve("db")), "normalized-data");
+        var failure = new java.io.IOException("fingerprint mismatch");
+        var service = new NormalizedActivationService(Clock.fixed(AT, ZoneOffset.UTC));
+        assertThatThrownBy(() -> service.activate(data, staging, () -> {
+            assertThat(Files.readString(active.resolve("JFSDB.script"))).isEqualTo("normalized-data");
+            assertThat(staging).isDirectory();
+            throw failure;
+        })).isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("Activated catalog verification failed").hasCause(failure);
+
+        var state = MigrationRecoveryInspector.inspect(data);
+        assertThat(state.stagingDirectories()).containsExactly(staging);
+        assertThat(state.retainedSourceDirectories()).hasSize(1);
+        assertThat(Files.readString(active.resolve("JFSDB.script"))).isEqualTo("normalized-data");
+        assertThat(Files.readString(state.retainedSourceDirectories().getFirst().resolve("JFSDB.script")))
+                .isEqualTo("legacy-data");
+        assertThat(data.resolve("backups/bokfri-before-normalized-20260926-150000-000.zip")).isRegularFile();
+        assertThatThrownBy(() -> MigrationRecoveryInspector.requireClean(data))
+                .hasMessageContaining("ACTIVE_DATABASE_WITH_LEFTOVERS");
+    }
+
+    @Test
     void failedSwapRestoresOriginalBytes(@TempDir Path data) throws Exception {
         verifyFailedSwap(data, false);
     }

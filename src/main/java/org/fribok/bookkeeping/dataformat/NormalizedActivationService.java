@@ -50,6 +50,17 @@ public final class NormalizedActivationService {
      */
     public ActivationResult activate(Path dataDirectory, Path stagingDirectory)
             throws IOException {
+        return activate(dataDirectory, stagingDirectory, () -> {});
+    }
+
+    @FunctionalInterface
+    interface ActiveCatalogVerification {
+        void verify() throws IOException;
+    }
+
+    /** Keep staging as a recovery signal until the caller verifies the reopened active catalog. */
+    ActivationResult activate(Path dataDirectory, Path stagingDirectory, ActiveCatalogVerification verification)
+            throws IOException {
         Path data = dataDirectory.toAbsolutePath().normalize();
         Path staging = Objects.requireNonNull(stagingDirectory, "stagingDirectory")
                 .toAbsolutePath().normalize();
@@ -78,6 +89,13 @@ public final class NormalizedActivationService {
             catalogMove.move(activeDb, retainedSource);
             moved = true;
             catalogMove.move(stagingDb, activeDb);
+            try {
+                verification.verify();
+            } catch (IOException | RuntimeException failure) {
+                throw new IOException("Activated catalog verification failed; preserve active database "
+                        + activeDb + ", staging " + staging + ", retained source " + retainedSource
+                        + " and rollback archive " + rollbackArchive + " for recovery", failure);
+            }
             deleteTree(staging);
             return new ActivationResult(rollbackArchive, retainedSource, clock.instant());
         } catch (IOException | RuntimeException exception) {

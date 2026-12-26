@@ -444,6 +444,10 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   verification failure and operator recovery still require coverage.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
   historical reader only in the migration/restore compatibility boundary.
+- [x] Keep the staging recovery signal until the reopened active catalog passes verification.
+  An injected post-swap verification failure preserves the active files, retained source and
+  rollback ZIP, reports their paths and blocks migration retry. The successful v1.0.1 path
+  still removes staging. Linux: 7 focused activation and migration tests passed.
 - [ ] Audit packaged resources and normal runtime paths for domain object SQL and
   serialized domain payloads; keep `bookkeeping.config` GUI preferences out of
   scope as specified by the design, not as an accidental blocker.
