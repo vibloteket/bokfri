@@ -106,57 +106,6 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return openingBalances;
         }
 
-        /** Previews the exact journal in this lease without persisting any changes. */
-        public PaymentJournalPreview previewPaymentJournal(NormalizedPaymentJournalService.Direction direction,
-                LocalDate from, LocalDate to) throws SQLException {
-            synchronized (gate) {
-                try (var connection = openLease(this)) {
-                    connection.setAutoCommit(false);
-                    try {
-                        var plan = new NormalizedPaymentJournalService(connection, clock)
-                                .plan(direction, company.id(), year.id(), from, to);
-                        connection.rollback();
-                        requireLease(this);
-                        return new PaymentJournalPreview(this, plan);
-                    } catch (SQLException | RuntimeException | Error failure) {
-                        rollback(connection, failure);
-                        throw failure;
-                    }
-                }
-            }
-        }
-
-        /** Confirms a single-use token under the shared writer gate and commit uncertainty guard. */
-        public NormalizedPaymentJournalService.Preview postPaymentJournal(PaymentJournalPreview token)
-                throws SQLException {
-            Objects.requireNonNull(token);
-            synchronized (gate) {
-                requireLease(this);
-                if (token.selection != this || token.used) {
-                    throw new IllegalArgumentException("Payment journal confirmation is no longer valid");
-                }
-                token.used = true;
-                boolean committed = false;
-                try (var connection = openLease(this)) {
-                    connection.setAutoCommit(false);
-                    try {
-                        var posted = new NormalizedPaymentJournalService(connection, clock).post(token.plan);
-                        connection.commit();
-                        committed = true;
-                        return posted;
-                    } catch (SQLException | RuntimeException | Error failure) {
-                        rollback(connection, failure);
-                        throw failure;
-                    }
-                } catch (SQLException failure) {
-                    if (committed) {
-                        throw new SQLException("Payment journal committed but connection close failed; do not retry", failure);
-                    }
-                    throw failure;
-                }
-            }
-        }
-
         /** Previews a payment in the selected company/year without reserving any balance. */
         public PaymentRegistrationPreview previewPayment(NormalizedPaymentRegistrationService.Draft draft)
                 throws SQLException {
@@ -208,6 +157,57 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Previews the exact journal in this lease without persisting any changes. */
+        public PaymentJournalPreview previewPaymentJournal(NormalizedPaymentJournalService.Direction direction,
+                LocalDate from, LocalDate to) throws SQLException {
+            synchronized (gate) {
+                try (var connection = openLease(this)) {
+                    connection.setAutoCommit(false);
+                    try {
+                        var plan = new NormalizedPaymentJournalService(connection, clock)
+                                .plan(direction, company.id(), year.id(), from, to);
+                        connection.rollback();
+                        requireLease(this);
+                        return new PaymentJournalPreview(this, plan);
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                }
+            }
+        }
+
+        /** Confirms a single-use token under the shared writer gate and commit uncertainty guard. */
+        public NormalizedPaymentJournalService.Preview postPaymentJournal(PaymentJournalPreview token)
+                throws SQLException {
+            Objects.requireNonNull(token);
+            synchronized (gate) {
+                requireLease(this);
+                if (token.selection != this || token.used) {
+                    throw new IllegalArgumentException("Payment journal confirmation is no longer valid");
+                }
+                token.used = true;
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setAutoCommit(false);
+                    try {
+                        var posted = new NormalizedPaymentJournalService(connection, clock).post(token.plan);
+                        connection.commit();
+                        committed = true;
+                        return posted;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) {
+                        throw new SQLException("Payment journal committed but connection close failed; do not retry", failure);
+                    }
+                    throw failure;
+                }
+            }
+        }
+
         public boolean isActive() {
             return !closed && current == this && customers.isActive() && suppliers.isActive();
         }
@@ -226,19 +226,6 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
-    public static final class PaymentJournalPreview {
-        private final Selection selection;
-        private final NormalizedPaymentJournalService.Plan plan;
-        private boolean used;
-
-        private PaymentJournalPreview(Selection selection, NormalizedPaymentJournalService.Plan plan) {
-            this.selection = selection;
-            this.plan = plan;
-        }
-
-        public NormalizedPaymentJournalService.Preview journal() { return plan.preview(); }
-    }
-
     /** Single-use confirmation bound to the exact selection that issued it. */
     public static final class PaymentRegistrationPreview {
         private final Selection selection;
@@ -251,6 +238,19 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         public NormalizedPaymentRegistrationService.Preview payment() { return plan.preview(); }
+    }
+
+    public static final class PaymentJournalPreview {
+        private final Selection selection;
+        private final NormalizedPaymentJournalService.Plan plan;
+        private boolean used;
+
+        private PaymentJournalPreview(Selection selection, NormalizedPaymentJournalService.Plan plan) {
+            this.selection = selection;
+            this.plan = plan;
+        }
+
+        public NormalizedPaymentJournalService.Preview journal() { return plan.preview(); }
     }
 
     /** Immutable explicit template choice; duplicate names are distinguished by identity. */
