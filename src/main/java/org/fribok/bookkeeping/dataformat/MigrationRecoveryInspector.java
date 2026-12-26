@@ -33,14 +33,28 @@ public final class MigrationRecoveryInspector {
         return new RecoveryState(kind, activeDatabase, staging, retained);
     }
 
-    /** Throws before migration/startup when manual or dedicated automatic recovery is required. */
+    /** Refuses interrupted swaps before ordinary startup can open or create an active database. */
+    public static void requireOpenable(Path dataDirectory) throws IOException {
+        RecoveryState state = inspect(dataDirectory);
+        // A completed swap retains its source, but no longer has a staging directory.
+        if (!state.stagingDirectories().isEmpty()
+                || (!state.activeDatabaseExists() && !state.retainedSourceDirectories().isEmpty())) {
+            throw unresolved(state);
+        }
+    }
+
+    /** Refuses a new conversion when migration artifacts already exist. */
     public static void requireClean(Path dataDirectory) throws IOException {
         RecoveryState state = inspect(dataDirectory);
         if (state.kind() != RecoveryKind.CLEAN) {
-            throw new IOException("Unresolved normalized database migration state: " + state.kind()
-                    + "; staging=" + state.stagingDirectories()
-                    + "; retainedSources=" + state.retainedSourceDirectories());
+            throw unresolved(state);
         }
+    }
+
+    private static IOException unresolved(RecoveryState state) {
+        return new IOException("Unresolved normalized database migration state: " + state.kind()
+                + "; staging=" + state.stagingDirectories()
+                + "; retainedSources=" + state.retainedSourceDirectories());
     }
 
     private static List<Path> childrenWithPrefix(Path parent, String prefix) throws IOException {
