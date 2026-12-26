@@ -74,6 +74,33 @@ class NormalizedMigrationServiceTest {
     }
 
     @Test
+    void recoversActivationRollbackZipInSeparateDirectoryWithoutChangingActiveData(@TempDir Path tempDir)
+            throws Exception {
+        Path active = tempDir.resolve("active");
+        extractFixture(active.resolve("db"));
+        var result = new NormalizedMigrationService(Clock.systemUTC()).migrate(active);
+        Path archive = result.activation().rollbackArchive();
+        String archiveBefore = NormalizedCatalogRecoveryService.sha256(archive);
+        var activeBefore = NormalizedCatalogRecoveryService.catalogHashes(active.resolve("db"));
+        var retainedBefore = NormalizedCatalogRecoveryService.catalogHashes(result.activation().retainedSource());
+
+        Path isolated = Files.createDirectory(tempDir.resolve("recovered"));
+        NormalizedCatalogRecoveryService.extractCatalog(archive, isolated.resolve("db"));
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(isolated.resolve("db")))
+                .isEqualTo(retainedBefore);
+        try (var db = DriverManager.getConnection("jdbc:hsqldb:file:" + isolated.resolve("db/JFSDB")
+                + ";ifexists=true;shutdown=true", "sa", "")) {
+            assertThat(DataFormatManager.detect(db)).isEqualTo(DataFormatManager.LEGACY_DATA_FORMAT_VERSION);
+            assertThat(new AccountingCoreStagingConverter().fingerprintLegacy(db))
+                    .isEqualTo(result.staging().conversion().sourceFingerprint());
+        }
+        assertThat(NormalizedCatalogRecoveryService.sha256(archive)).isEqualTo(archiveBefore);
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(active.resolve("db"))).isEqualTo(activeBefore);
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(result.activation().retainedSource()))
+                .isEqualTo(retainedBefore);
+    }
+
+    @Test
     void rejectsUnresolvedRecoveryState(@TempDir Path tempDir) throws Exception {
         Path data = tempDir.resolve("data");
         extractFixture(data.resolve("db"));
