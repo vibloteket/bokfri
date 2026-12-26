@@ -18,6 +18,7 @@ import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSAccountPlan;
 import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
+import se.swedsoft.bookkeeping.data.SSSupplier;
 import se.swedsoft.bookkeeping.data.SSSupplierCreditInvoice;
 import se.swedsoft.bookkeeping.data.SSSupplierInvoice;
 import se.swedsoft.bookkeeping.data.SSSupplierInvoiceRow;
@@ -324,6 +325,66 @@ class NormalizedSupplierJournalServiceTest {
     }
 
     @Test
+    void createsAndPostsManualInvoiceThenReopensExactPayableCostAndVat() throws Exception {
+        String url = "jdbc:hsqldb:file:" + temporary.resolve("creation") + ";shutdown=true";
+        long id;
+        try (var guard = new LegacyGuard(); var c = DriverManager.getConnection(url, "SA", "")) {
+            initialize(c);
+            var register = new NormalizedRegisterStore(c);
+            for (int company : List.of(71, 72)) {
+                var supplier = SSSupplier.forPersistence();
+                supplier.setNumber("S1");
+                supplier.setName("Supplier " + company);
+                register.addSupplier(company, supplier);
+            }
+            try (var sql = c.createStatement()) {
+                sql.executeUpdate("INSERT INTO company_default_account SELECT id,'SupplierDebt',2440 FROM company");
+                sql.executeUpdate("INSERT INTO company_default_account SELECT id,'IncommingTax',2641 FROM company");
+                sql.execute("ALTER TABLE supplier_invoice_row ADD CONSTRAINT TEST_DRAFT_ROW CHECK (unit_price < 20)");
+            }
+            var row = new NormalizedSupplierInvoiceCreation.Row("Manual cost", 1, new BigDecimal("100"), 4010);
+            var draft = new NormalizedSupplierInvoiceCreation.Draft("S1", FROM, TO, "REF-1",
+                    new BigDecimal("25"), null, List.of(row));
+            var creation = new NormalizedSupplierInvoiceCreation(c, CLOCK);
+            assertThrows(IllegalArgumentException.class, () -> creation.create(71, 12, draft));
+            var badRow = new NormalizedSupplierInvoiceCreation.Row("Unknown account", 1, BigDecimal.TEN, 9999);
+            assertThrows(IllegalArgumentException.class, () -> creation.create(71, 11,
+                    new NormalizedSupplierInvoiceCreation.Draft("S1", FROM, TO, null, null, null, List.of(badRow))));
+            assertThrows(SQLException.class, () -> creation.create(71, 11, draft));
+            c.commit();
+            assertEquals(0, count(c, "supplier_invoice"));
+            try (var sql = c.createStatement()) {
+                sql.execute("ALTER TABLE supplier_invoice_row DROP CONSTRAINT TEST_DRAFT_ROW");
+            }
+            var created = creation.create(71, 11, draft);
+            id = created.id();
+            assertEquals(1, created.number());
+            assertEquals(0, created.total().compareTo(new BigDecimal("125")));
+            var invoice = new NormalizedSupplierInvoiceStore(c).findSupplierInvoice(71, id).orElseThrow().document();
+            assertFalse(invoice.isEntered());
+            assertNull(invoice.getVoucher());
+            var journal = new NormalizedSupplierJournalService(c, CLOCK);
+            assertEquals(List.of(id), journal.post(journal.planInvoices(71, 11, FROM, TO)).documentIds());
+            c.commit();
+        }
+        try (var guard = new LegacyGuard(); var c = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            var store = new NormalizedSupplierInvoiceStore(c);
+            var invoice = store.findSupplierInvoice(71, id).orElseThrow().document();
+            assertEquals("Supplier 71", invoice.getSupplierName());
+            assertEquals("REF-1", invoice.getReferencenumber());
+            assertTrue(invoice.isEntered());
+            assertTrue(store.getSupplierInvoices(72).isEmpty());
+            var ledger = accounting(c).getVouchers().getFirst();
+            assertEquals(3, ledger.getRows().size());
+            var entries = Map.of(2440, "-125", 4010, "100", 2641, "25");
+            for (var entry : entries.entrySet()) {
+                assertTrue(ledger.getRows().stream().anyMatch(row -> entry.getKey().equals(row.getAccountNr())
+                        && row.getValue().compareTo(new BigDecimal(entry.getValue())) == 0));
+            }
+        }
+    }
+
+    @Test
     void postingSurvivesTwoReopensWithoutLegacyTables() throws Exception {
         String url = "jdbc:hsqldb:file:" + temporary.resolve("posting");
         long invoice, credit;
@@ -550,7 +611,7 @@ class NormalizedSupplierJournalServiceTest {
             year.setLocalTo(LocalDate.of(2026, 12, 31));
             SSAccountPlan accounts = new SSAccountPlan();
             accounts.setAccounts(
-                    new java.util.ArrayList<>(List.of(new SSAccount(2440), new SSAccount(4010))));
+                    new java.util.ArrayList<>(List.of(new SSAccount(2440), new SSAccount(4010), new SSAccount(2641))));
             year.setAccountPlan(accounts);
             writer.addAccountingYear(c, id, year);
         }

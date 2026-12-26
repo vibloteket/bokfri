@@ -148,6 +148,11 @@ source/fixture evidence and an acceptance test.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
+- [x] Typed creation of unbooked supplier invoices with manual rows. A file-backed
+  service test traps legacy JDBC, rejects a foreign year and unknown cost account,
+  rolls back a failed row insert, then posts and verifies the supplier, reference and
+  exact payable, cost and VAT entries after reopening. 20 focused Linux tests passed.
+  Desktop creation and the combined payment/credit flow are not covered by this test.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
