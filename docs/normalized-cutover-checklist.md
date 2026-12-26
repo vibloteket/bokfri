@@ -351,6 +351,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] Normalize a native format-2 database created from an empty directory by the
+  released v1.3.0 code, and separately restore and normalize its full backup.
+  `NativeV130NormalizationTest` compares complete ledger, balance sheet and income
+  statement JSON with the original release outputs before and after the migration,
+  verifies company/year selection and confirms the input backup is unchanged.
+  Both integration tests passed on Linux; this fixture covers one manually posted
+  voucher, not all format-2 document types or GUI restore.
+
 - [x] On the migrated v1.0.1 fixture, CLI regression tests reopen the selected company/year for
   each command and check stored ledger postings after customer invoice, partial inpayment,
   and credit journals. The customer receivable is cleared by the payment and credit together.
