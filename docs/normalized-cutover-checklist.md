@@ -174,7 +174,12 @@ source/fixture evidence and an acceptance test.
   rows. A real-display test saves both, reopens the workspace, checks amounts and party
   identities, and verifies that the other company has neither invoice. On main
   `c40a2e2b` plus the GUI change, 46 Linux/Xvfb tests passed (25 journal service,
-  21 GUI). The full create-to-credit reconciliation after database restart remains open.
+  21 GUI). Ubuntu native GUI CI timed out waiting for a hover event in `Ink2ReviewGuiTest`
+  despite a focused button and correct pointer location. The test helper now checks the
+  pointer and hit target directly, still requiring a single native press on the exact button.
+  The affected native tests and workspace GUI tests passed on Linux/Xvfb at font scales
+  1, 1.5 and 2 (22 integration and 3 unit tests per scale). The full create-to-credit
+  reconciliation after database restart remains open.
 - [x] Payment stores expose company-scoped SQL identities for booking. Both directions
   reject ambiguous business numbers, cross-company identities and already-booked rows;
   a late failure writing the difference snapshot rolls back the main snapshot and entered
