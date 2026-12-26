@@ -168,7 +168,13 @@ source/fixture evidence and an acceptance test.
   journal counters and empty second-company registers/ledger are verified. The focused
   Linux/Xvfb suite passed (14 integration and 13 unit tests) against the combined
   invoice and supplier-credit GUI branches. This uses a fresh format-3 fixture; it is
-  not packaged-build evidence or a customer-flow restart check.
+  not packaged-build evidence.
+- [x] The same restart test now covers the customer GUI: book a 125.00 invoice, a
+  25.00 inpayment and a 100.00 credit. Reopen after explicit HSQLDB shutdown and
+  verify zero customer balance, booked credit and payment links, journal counters,
+  company isolation and exact 1510/1930/3010/2611 movements. The credit voucher also
+  preserves a zero-value row without an account. Both directions passed the combined
+  Linux/Xvfb suite (15 integration and 13 unit tests).
 - [x] Add bounded supplier invoice/credit stable-ID snapshot replacement and deletion, with
   atomic inserts, updates, deletes and booking primitives. Require caller-owned transactions;
   preserve header identities/legacy IDs, raw nullable accounts/totals, ordered rows, main/manual

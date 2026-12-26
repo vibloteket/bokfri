@@ -393,6 +393,9 @@ class NormalizedApplicationOwnerTest {
                 var company = new SSNewCompany();
                 company.setId(id);
                 company.setName("Company " + id);
+                company.getDefaultAccounts().put(SSDefaultAccount.CustomerClaim, 1510);
+                company.getDefaultAccounts().put(SSDefaultAccount.InPayment, 1930);
+                company.getDefaultAccounts().put(SSDefaultAccount.Tax1, 2611);
                 company.getDefaultAccounts().put(SSDefaultAccount.SupplierDebt, 2440);
                 company.getDefaultAccounts().put(SSDefaultAccount.OutPayment, 1930);
                 company.getDefaultAccounts().put(SSDefaultAccount.IncommingTax, 2641);
@@ -407,6 +410,7 @@ class NormalizedApplicationOwnerTest {
                                 List.of(
                                         new SSAccount(1510),
                                         new SSAccount(1930),
+                                        new SSAccount(2611),
                                         new SSAccount(2641),
                                         new SSAccount(3010),
                                         new SSAccount(2440),

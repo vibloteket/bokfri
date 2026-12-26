@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedInpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore.Metadata;
 import org.fribok.bookkeeping.dataformat.NormalizedOutpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
@@ -19,8 +20,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import se.swedsoft.bookkeeping.data.SSCustomer;
 import se.swedsoft.bookkeeping.data.SSSupplier;
 import se.swedsoft.bookkeeping.data.SSVoucher;
+import se.swedsoft.bookkeeping.data.common.SSTaxCode;
 
 import java.awt.Component;
 import java.awt.Container;
@@ -218,7 +221,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                     });
                     waitFor(() -> edt(() -> invoiceDialog(ui) == null));
                     waitFor(() -> edt(() -> table(ui, "normalized-supplier-invoices").getRowCount() == 2));
-                    postSupplierJournal(ui, "supplier-invoice-journal", date);
+                    postDocumentJournal(ui, "supplier-invoice-journal", "supplier-journal", date);
                     var invoices = edt(() -> table(ui, "normalized-supplier-invoices"));
                     waitFor(() -> edt(() -> Boolean.TRUE.equals(invoices.getModel().getValueAt(1, 7))));
                     edt(() -> {
@@ -248,7 +251,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                         ((JTabbedPane) find(ui.workspace, "workspace-documents")).setSelectedIndex(1);
                         int row = invoices.convertRowIndexToView(1);
                         invoices.setRowSelectionInterval(row, row);
-                        openSupplierDialog(ui, "supplier-create-credit");
+                        openDialog(ui, "supplier-create-credit");
                         return null;
                     });
                     waitFor(() -> edt(() -> ownedDialog(ui, "supplier-credit-creation") != null));
@@ -265,7 +268,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                         return null;
                     });
                     waitFor(() -> edt(() -> table(ui, "normalized-supplier-credits").getRowCount() == 1));
-                    postSupplierJournal(ui, "supplier-credit-journal", date);
+                    postDocumentJournal(ui, "supplier-credit-journal", "supplier-journal", date);
                     waitFor(() -> edt(() -> Boolean.TRUE.equals(table(ui, "normalized-supplier-credits")
                             .getModel().getValueAt(0, 7))));
                 }
@@ -323,33 +326,179 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void customerInvoicePaymentAndCreditReconcileAfterDatabaseShutdown(@TempDir Path temp)
+            throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("customer");
+        String date = "2026-03-01";
+        var clock = NormalizedApplicationOwnerTest.CLOCK;
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url)) {
+                var customer = SSCustomer.forPersistence();
+                customer.setNumber("S1");
+                customer.setName("Restart customer");
+                new NormalizedRegisterStore(fixture.anchor).addCustomer(71, customer);
+                fixture.anchor.commit();
+                try (var ui = new Host(fixture)) {
+                    ready(ui);
+                    apply(ui, 71, 11);
+                    loaded(ui, 71, 1);
+                    edt(() -> {
+                        ((JTabbedPane) find(ui.workspace, "workspace-documents")).setSelectedIndex(0);
+                        SwingUtilities.invokeLater(() -> button(ui, "invoice-create").doClick());
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> invoiceDialog(ui) != null));
+                    edt(() -> {
+                        var dialog = invoiceDialog(ui);
+                        for (var field : Map.of("party", "S1", "date", date, "due", date,
+                                "description", "Restart expense", "quantity", "1", "price", "100",
+                                "account", "3010").entrySet()) {
+                            text(dialog, "invoice-create-" + field.getKey(), field.getValue());
+                        }
+                        ((JComboBox<?>) find(dialog, "invoice-create-tax")).setSelectedItem(SSTaxCode.TAXRATE_1);
+                        click(dialog, "invoice-create-save");
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> invoiceDialog(ui) == null));
+                    waitFor(() -> edt(() -> table(ui, "normalized-invoices").getRowCount() == 2));
+                    postDocumentJournal(ui, "invoice-journal", "customer-journal", date);
+                    var invoices = edt(() -> table(ui, "normalized-invoices"));
+                    waitFor(() -> edt(() -> Boolean.TRUE.equals(invoices.getModel().getValueAt(1, 7))));
+                    edt(() -> {
+                        var tabs = (JTabbedPane) find(ui.workspace, "workspace-documents");
+                        tabs.setSelectedComponent(find(ui.workspace, "workspace-payment-journals"));
+                        ((JComboBox<?>) find(ui.workspace, "payment-journal-direction")).setSelectedIndex(0);
+                        text(ui.workspace, "payment-registration-invoice", invoices.getModel().getValueAt(1, 0).toString());
+                        text(ui.workspace, "payment-registration-amount", "25.00");
+                        text(ui.workspace, "payment-registration-date", date);
+                        text(ui.workspace, "payment-registration-text", "Partial payment");
+                        click(ui.workspace, "payment-registration-preview");
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> find(ui.workspace, "payment-registration-save").isEnabled()));
+                    edt(() -> { click(ui.workspace, "payment-registration-save"); return null; });
+                    waitFor(() -> edt(() -> paymentStatus(ui).equals("Registered payment 1")));
+                    edt(() -> {
+                        text(ui.workspace, "payment-journal-from", date);
+                        text(ui.workspace, "payment-journal-to", date);
+                        click(ui.workspace, "payment-journal-preview");
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> find(ui.workspace, "payment-journal-post").isEnabled()));
+                    edt(() -> { click(ui.workspace, "payment-journal-post"); return null; });
+                    waitFor(() -> edt(() -> paymentStatus(ui).equals("Posted voucher 2")));
+                    edt(() -> {
+                        ((JTabbedPane) find(ui.workspace, "workspace-documents")).setSelectedIndex(0);
+                        openDialog(ui, "document-credit");
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> ownedDialog(ui, "customer-credit-source") != null));
+                    waitFor(() -> edt(() -> ((JComboBox<?>) find(ownedDialog(ui, "customer-credit-source"),
+                            "credit-source")).getItemCount() == 1));
+                    edt(() -> {
+                        var selector = ownedDialog(ui, "customer-credit-source");
+                        ((JComboBox<?>) find(selector, "credit-source")).setSelectedIndex(0);
+                        SwingUtilities.invokeLater(() -> click(selector, "credit-source-choose"));
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> ownedDialog(ui, "normalized-credit-request") != null));
+                    edt(() -> {
+                        var dialog = ownedDialog(ui, "normalized-credit-request");
+                        text(dialog, "credit-date", date);
+                        click(dialog, "credit-preview");
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> find(ownedDialog(ui, "normalized-credit-request"), "credit-create").isEnabled()));
+                    edt(() -> { click(ownedDialog(ui, "normalized-credit-request"), "credit-create"); return null; });
+                    waitFor(() -> edt(() -> table(ui, "normalized-credits").getRowCount() == 1));
+                    postDocumentJournal(ui, "credit-journal", "customer-journal", date);
+                    waitFor(() -> edt(() -> Boolean.TRUE.equals(table(ui, "normalized-credits")
+                            .getModel().getValueAt(0, 7))));
+                }
+            } // Fixture issues explicit SQL SHUTDOWN after the original workspace has closed.
+            assertFalse(java.nio.file.Files.exists(temp.resolve("customer.lck")));
+            String existing = url + ";ifexists=true;shutdown=true";
+            try (var ui = new Host(new NormalizedApplicationOwner(() -> {
+                assertFalse(SwingUtilities.isEventDispatchThread());
+                return DriverManager.getConnection(existing, "SA", "");
+            }, clock))) {
+                ready(ui);
+                apply(ui, 71, 11);
+                waitFor(() -> edt(() -> table(ui, "normalized-invoices") != null && table(ui, "normalized-invoices").getRowCount() == 2));
+                edt(() -> {
+                    var invoices = table(ui, "normalized-invoices").getModel();
+                    var credits = table(ui, "normalized-credits").getModel();
+                    assertEquals(2, invoices.getValueAt(1, 1));
+                    assertEquals(Boolean.TRUE, invoices.getValueAt(1, 7));
+                    assertEquals(0, ((BigDecimal) invoices.getValueAt(1, 6)).signum());
+                    assertEquals(1, credits.getRowCount());
+                    assertEquals(2, credits.getValueAt(0, 6));
+                    assertEquals(Boolean.TRUE, credits.getValueAt(0, 7));
+                    return null;
+                });
+                apply(ui, 72, 12);
+                loaded(ui, 72, 0);
+                assertEquals(0, edt(() -> table(ui, "normalized-credits").getRowCount()));
+            }
+            try (var db = DriverManager.getConnection(existing, "SA", "")) {
+                var store = new NormalizedAccountingStore(db, clock);
+                var counters = new NormalizedRegisterStore(db);
+                for (var company : store.getCompanies()) {
+                    boolean selected = company.getId() == 71;
+                    store.setCurrentCompany(company);
+                    var vouchers = store.getVouchers(store.getYears().getFirst());
+                    var payments = new NormalizedInpaymentStore(db).getInpayments(company.getId());
+                    for (String counter : List.of("invoicejournal", "inpaymentjournal", "creditinvoicejournal")) {
+                        assertEquals(selected ? 1 : 0, counters.autoIncrementValue(company.getId(), counter), counter);
+                    }
+                    if (!selected) {
+                        assertTrue(vouchers.isEmpty());
+                        assertTrue(payments.isEmpty());
+                        continue;
+                    }
+                    assertEquals(1, payments.size());
+                    var payment = payments.getFirst();
+                    assertTrue(payment.isEntered());
+                    assertEquals(2, payment.getRows().getFirst().getInvoiceNr());
+                    assertEquals(3, vouchers.size());
+                    assertEquals(Map.of(3010, "-100", 2611, "-25", 1510, "125"), movements(vouchers, 1));
+                    assertEquals(Map.of(1510, "-25", 1930, "25"), movements(vouchers, 2));
+                    var creditMovements = movements(vouchers, 3);
+                    assertEquals("0", creditMovements.remove(null), "Zero-value rounding row without an account");
+                    assertEquals(Map.of(3010, "80", 2611, "20", 1510, "-100"), creditMovements);
+                }
+            }
+        }
+    }
+
     private static Map<Integer, String> movements(List<SSVoucher> vouchers, int number) {
         var voucher = vouchers.stream().filter(v -> v.getNumber() == number).findFirst().orElseThrow();
         return voucher.getRows().stream().collect(java.util.stream.Collectors.toMap(
                 row -> row.getAccountNr(), row -> row.getValue().stripTrailingZeros().toPlainString()));
     }
 
-    private static void postSupplierJournal(Host ui, String action, String date) throws Exception {
-        edt(() -> { openSupplierDialog(ui, action); return null; });
-        waitFor(() -> edt(() -> ownedDialog(ui, "supplier-journal") != null));
+    private static void postDocumentJournal(Host ui, String action, String dialogName, String date) throws Exception {
+        edt(() -> { openDialog(ui, action); return null; });
+        waitFor(() -> edt(() -> ownedDialog(ui, dialogName) != null));
         edt(() -> {
-            var dialog = ownedDialog(ui, "supplier-journal");
+            var dialog = ownedDialog(ui, dialogName);
             text(dialog, "journal-from", date);
             text(dialog, "journal-to", date);
             click(dialog, "journal-preview");
             return null;
         });
-        waitFor(() -> edt(() -> find(ownedDialog(ui, "supplier-journal"), "journal-confirm").isEnabled()));
+        waitFor(() -> edt(() -> find(ownedDialog(ui, dialogName), "journal-confirm").isEnabled()));
         edt(() -> {
-            var dialog = ownedDialog(ui, "supplier-journal");
+            var dialog = ownedDialog(ui, dialogName);
             click(dialog, "journal-confirm");
             click(dialog, "journal-post");
             return null;
         });
-        waitFor(() -> edt(() -> ownedDialog(ui, "supplier-journal") == null));
+        waitFor(() -> edt(() -> ownedDialog(ui, dialogName) == null));
     }
 
-    private static void openSupplierDialog(Host ui, String name) {
+    private static void openDialog(Host ui, String name) {
         var action = (AbstractButton) find(ui.workspace, name);
         assertTrue(action.isEnabled(), name);
         SwingUtilities.invokeLater(action::doClick);
