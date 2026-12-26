@@ -2157,9 +2157,9 @@ class BokfriCliTest {
         String[] context = {"--data-dir", data.toString(), "--company-id",
                 Integer.toString(companyId), "--year-id", Integer.toString(yearId),
                 "--format", "json"};
-        Result accounts = execute(concat(context, "account", "list"));
-        int expenseAccount = new ObjectMapper().readTree(accounts.stdout())
-                .path("accounts").get(0).path("number").asInt();
+        int expenseAccount = 4010;
+        String[] payableLedger = {"general-ledger", "--account", "2440", "--from", yearFrom, "--to", yearFrom};
+        JsonNode payableBefore = checkedJson(context, payableLedger);
 
         Path supplierFile = temporaryDirectory.resolve("si-supplier.json");
         Files.writeString(supplierFile, "{\"number\":\"L100\",\"name\":\"Leverantör AB\"}");
@@ -2205,6 +2205,33 @@ class BokfriCliTest {
         assertThat(stored.at("/rows/0/invoiceNumber").asInt()).isEqualTo(invoiceNumber);
         assertThat(checkedJson(context, "supplier-invoice", "show", Integer.toString(invoiceNumber))
                 .required("balance").asText()).isEqualTo("225.00");
+
+        Path creditInput = Files.writeString(temporaryDirectory.resolve("supplier-credit.json"), """
+                {"supplierInvoiceNumber":%d,"date":"%s","amount":225}
+                """.formatted(invoiceNumber, yearFrom));
+        JsonNode credit = checkedJson(context, "supplier-credit-invoice", "create", "--file", creditInput.toString());
+        assertThat(credit.required("entered").asBoolean()).isFalse();
+        int creditNumber = credit.required("number").asInt();
+        JsonNode creditJournal = checkedJson(context, "supplier-credit-invoice", "journal",
+                "--from", yearFrom, "--to", yearFrom, "--commit");
+        assertThat(creditJournal.required("supplierCreditInvoiceNumbers").get(0).asInt()).isEqualTo(creditNumber);
+        JsonNode persistedCredit = checkedJson(context, "supplier-credit-invoice", "show", Integer.toString(creditNumber));
+        assertThat(persistedCredit.required("entered").asBoolean()).isTrue();
+        assertThat(persistedCredit.required("creditingSupplierInvoiceNumber").asInt()).isEqualTo(invoiceNumber);
+        JsonNode posting = checkedJson(context, "voucher", "show", creditJournal.required("voucherNumber").asText());
+        Map<Integer, BigDecimal> amounts = new java.util.HashMap<>();
+        for (JsonNode row : posting.required("rows")) {
+            BigDecimal net = new BigDecimal(row.path("debit").asText("0"))
+                    .subtract(new BigDecimal(row.path("credit").asText("0")));
+            if (net.signum() != 0) amounts.merge(row.required("account").intValue(), net, BigDecimal::add);
+        }
+        assertThat(amounts).containsExactlyInAnyOrderEntriesOf(Map.of(
+                2440, new BigDecimal("225.00"), 2640, new BigDecimal("-45.00"),
+                expenseAccount, new BigDecimal("-180.00")));
+        assertThat(checkedJson(context, payableLedger).required("closing"))
+                .isEqualTo(payableBefore.required("closing"));
+        assertThat(checkedJson(context, "supplier-invoice", "show", Integer.toString(invoiceNumber))
+                .required("balance").asText()).isEqualTo("0.00");
 
         assertThat(execute(concat(context, "supplier-credit-invoice", "list")).exitCode())
                 .isZero();

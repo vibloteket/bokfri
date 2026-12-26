@@ -354,6 +354,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The existing `NormalizedApplication*Test` display CI selection includes this test.
   This covers one migrated manual-voucher workflow, not production startup or all of G3.
 
+- [x] On the same migrated fixture, the supplier CLI workflow also posts the credit for
+  the outstanding balance after partial payment. After reopening it checks the saved source
+  invoice link, the payable, expense and VAT entries, zero outstanding balance and a return
+  to the original payable ledger balance. Both customer and supplier workflows passed locally.
+  This does not establish normalized GUI payment parity.
+
 - [ ] Run normalized GUI workflows for company/year selection, register editing,
   voucher posting/correction, invoices/credits/payments, periodic generation,
   purchasing, stock and custom reports. Cover copy/convert/import/export actions.
