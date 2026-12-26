@@ -344,6 +344,16 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   company's account defaults without legacy singleton defaults. All 51 CLI tests passed locally.
   This is not GUI payment parity or recovery of previously booked journal entries.
 
+- [x] `NormalizedApplicationMigratedAccountingGuiTest`: activate a normalized copy of the
+  v1.0.1 database fixture, select company/year and post a manual voucher via the guarded
+  workspace. Close the workspace, shut down the file database and reopen both. Compare
+  complete ledger, balance sheet and income statement results before and after the posting
+  against an independent copy using legacy storage. Reject legacy singleton JDBC access and
+  check that the active normalized catalogue contains neither legacy tables nor object columns.
+  Linux/Xvfb: 19 focused tests passed, including the fixture and workspace regressions.
+  The existing `NormalizedApplication*Test` display CI selection includes this test.
+  This covers one migrated manual-voucher workflow, not production startup or all of G3.
+
 - [x] On the same migrated fixture, the supplier CLI workflow also posts the credit for
   the outstanding balance after partial payment. After reopening it checks the saved source
   invoice link, the payable, expense and VAT entries, zero outstanding balance and a return
