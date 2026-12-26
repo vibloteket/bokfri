@@ -377,7 +377,10 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The file-backed tests verify selected year/date, stale previews after credit reservations,
   allocation-insert rollback and retry, and remaining balances and links after reopen.
   26 focused Linux tests passed (2 registration, 11 customer credit, 13 supplier journal).
-  This service is not yet connected to desktop payment registration.
+  Application-owner registration commands bind confirmation to a single selection lease.
+  16 focused Linux tests passed, including both directions with retired and reused tokens,
+  a lost commit acknowledgement, write fencing and verification of the committed reservations
+  after reopening. Desktop controls and the combined document workflow remain open.
 
 - [x] Normalize a native format-2 database created from an empty directory by the
   released v1.3.0 code, and separately restore and normalize its full backup.
