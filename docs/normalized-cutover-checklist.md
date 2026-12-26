@@ -414,6 +414,9 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   open cannot create a fresh database over the interrupted state. A completed swap with a
   retained source and no staging is still openable by the CLI. The desktop format guard stays
   in force. Linux: 12 focused recovery, activation and normalized payment-flow tests passed.
+  After integrating #342 and sharing the recovery check with `database normalize`, 27 focused
+  tests passed under Xvfb. Swing test component lookup now runs on the event dispatch thread
+  to address a Windows test failure caused by traversing the live component tree off-thread.
 - [ ] Make supported legacy activation an explicit verified staging operation;
   preserve original sources and rollback archives, including failure recovery.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
