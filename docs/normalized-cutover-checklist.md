@@ -90,8 +90,8 @@ Linux: 20 focused tests passed with the interrupted-startup guard (#349) integra
 7 migration tests, 2 native v1.3.0 tests, 6 recovery-inspector tests and 5 activation
 service tests. This includes format-2 parity, full-path subtype refusal and release
 of the source file lock on refusal. A portable #74 archive is not required for these
-physical backup and recovery paths. The subsequent correction-graph check passed in a
-19-test Linux run covering periodic snapshot preservation, full migration and native v1.3.0 parity.
+physical backup and recovery paths. After merging current main (`a9dd2777`) into #364,
+19 Linux tests passed (9 periodic snapshot, 8 full migration, 2 native v1.3.0).
 
 These are compatibility gates. They are not permission to overwrite accounting
 entered after normalization, invent missing snapshots or migrate automatically
