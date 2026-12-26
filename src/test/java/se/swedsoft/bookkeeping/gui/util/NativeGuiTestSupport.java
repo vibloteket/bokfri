@@ -78,8 +78,18 @@ public final class NativeGuiTestSupport {
             return null;
         });
         try {
-            robot.mouseMove(point.x, point.y);
-            robot.waitForIdle();
+            for (int attempt = 0; attempt < 3 && !hovered.get(); attempt++) {
+                // Force a real re-entry if the window system moved the dialog under the pointer.
+                // Retrying pointer motion is safe: there is still exactly one native press.
+                if (attempt > 0) {
+                    var outside = edt(() -> target.getLocationOnScreen());
+                    robot.mouseMove(outside.x, outside.y);
+                    robot.waitForIdle();
+                }
+                robot.mouseMove(point.x, point.y);
+                robot.waitForIdle();
+                for (int sample = 0; sample < 5 && !hovered.get(); sample++) Thread.sleep(80);
+            }
             await(() -> hovered.get() && target.isFocused(),
                     "Swing receives native mouse enter/move on " + edt(button::getText) + " at " + point
                             + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
