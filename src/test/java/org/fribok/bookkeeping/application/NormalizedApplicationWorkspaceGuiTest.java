@@ -82,6 +82,104 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void createsAndPostsSupplierCreditFromBookedSelectionWithoutLegacyJdbc() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var store = new org.fribok.bookkeeping.dataformat.NormalizedSupplierInvoiceStore(f.anchor);
+            var invoice = store.findSupplierInvoice(71, f.supplier).orElseThrow().document();
+            invoice.getDefaultAccounts().put(se.swedsoft.bookkeeping.data.common.SSDefaultAccount.SupplierDebt, 2440);
+            store.updateSupplierInvoice(71, f.supplier, invoice);
+            var journals = new org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService(
+                    f.anchor, NormalizedApplicationOwnerTest.CLOCK);
+            var date = java.time.LocalDate.of(2026, 2, 2);
+            journals.post(journals.planInvoices(71, 11, date, date));
+            f.anchor.commit();
+            try (var ui = new Host(f)) {
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                edt(() -> {
+                    ((JTabbedPane) find(ui.workspace, "workspace-documents")).setSelectedIndex(1);
+                    var action = (JButton) find(ui.workspace, "supplier-create-credit");
+                    assertFalse(action.isEnabled());
+                    table(ui, "normalized-supplier-invoices").setRowSelectionInterval(0, 0);
+                    assertTrue(action.isEnabled());
+                    SwingUtilities.invokeLater(action::doClick);
+                    return null;
+                });
+                waitFor(() -> edt(() -> ownedDialog(ui, "supplier-credit-creation") != null));
+                edt(() -> {
+                    var dialog = ownedDialog(ui, "supplier-credit-creation");
+                    ((JTextField) find(dialog, "supplier-create-credit-date")).setText(date.toString());
+                    ((JButton) find(dialog, "supplier-create-credit-preview")).doClick();
+                    return null;
+                });
+                waitFor(() -> edt(() -> ((JButton) find(ownedDialog(ui, "supplier-credit-creation"),
+                        "supplier-create-credit-save")).isEnabled()));
+                edt(() -> {
+                    var dialog = ownedDialog(ui, "supplier-credit-creation");
+                    var amount = (JTextField) find(dialog, "supplier-create-credit-amount");
+                    assertTrue(((JTextArea) find(dialog, "supplier-create-credit-status")).getText().contains("100"));
+                    amount.setText("100");
+                    assertFalse(((JButton) find(dialog, "supplier-create-credit-save")).isEnabled());
+                    ((JButton) find(dialog, "supplier-create-credit-preview")).doClick();
+                    return null;
+                });
+                waitFor(() -> edt(() -> ((JButton) find(ownedDialog(ui, "supplier-credit-creation"),
+                        "supplier-create-credit-save")).isEnabled()));
+                edt(() -> {
+                    ((JButton) find(ownedDialog(ui, "supplier-credit-creation"), "supplier-create-credit-save")).doClick();
+                    return null;
+                });
+                waitFor(() -> edt(() -> table(ui, "normalized-supplier-credits").getRowCount() == 1));
+                edt(() -> {
+                    var credit = table(ui, "normalized-supplier-credits").getModel();
+                    assertEquals(1, credit.getValueAt(0, 6));
+                    assertEquals(false, credit.getValueAt(0, 7));
+                    assertFalse(((JButton) find(ui.workspace, "supplier-create-credit")).isEnabled());
+                    var action = (JButton) find(ui.workspace, "supplier-credit-journal");
+                    SwingUtilities.invokeLater(action::doClick);
+                    return null;
+                });
+                waitFor(() -> edt(() -> ownedDialog(ui, "supplier-journal") != null));
+                edt(() -> {
+                    ((JButton) find(ownedDialog(ui, "supplier-journal"), "journal-preview")).doClick();
+                    return null;
+                });
+                waitFor(() -> edt(() -> ((JCheckBox) find(ownedDialog(ui, "supplier-journal"), "journal-confirm")).isEnabled()));
+                edt(() -> {
+                    var dialog = ownedDialog(ui, "supplier-journal");
+                    ((JCheckBox) find(dialog, "journal-confirm")).doClick();
+                    ((JButton) find(dialog, "journal-post")).doClick();
+                    return null;
+                });
+                waitFor(() -> edt(() -> Boolean.TRUE.equals(table(ui, "normalized-supplier-credits").getModel().getValueAt(0, 7))));
+            }
+            try (var reopened = new Host(f)) {
+                ready(reopened);
+                apply(reopened, 71, 11);
+                loaded(reopened, 71, 1);
+                edt(() -> {
+                    assertEquals(Boolean.TRUE, table(reopened, "normalized-supplier-credits").getModel().getValueAt(0, 7));
+                    var balance = (java.math.BigDecimal) table(reopened, "normalized-supplier-invoices").getModel().getValueAt(0, 6);
+                    assertEquals(0, balance.signum());
+                    return null;
+                });
+                apply(reopened, 72, 12);
+                loaded(reopened, 72, 0);
+                assertEquals(0, edt(() -> table(reopened, "normalized-supplier-credits").getRowCount()));
+            }
+        }
+    }
+
+    private static JDialog ownedDialog(Host ui, String name) {
+        for (var window : ui.frame.getOwnedWindows()) {
+            if (window instanceof JDialog dialog && dialog.isShowing() && name.equals(dialog.getName())) return dialog;
+        }
+        return null;
+    }
+
+    @Test
     void switchingCompanyReplacesBothViewsAndRetiresOldLeasesWithoutGlobalSelectionWrites()
             throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture();

@@ -38,6 +38,8 @@ public final class SupplierDocumentView extends JPanel implements AutoCloseable 
     private final JLabel context = new JLabel();
     private final JLabel status = new JLabel();
     private final JButton refresh = new JButton(text("refresh"));
+    private SupplierCreditCreationDialog creditCreationDialog;
+    private final JButton createCredit = new JButton(SupplierCreditCreationDialog.text("open"));
     private final JButton invoiceJournal = new JButton(text("invoicejournal"));
     private final JButton creditJournal = new JButton(text("creditjournal"));
     private final JButton invoiceDelete = new JButton(text("deleteinvoice"));
@@ -130,6 +132,9 @@ public final class SupplierDocumentView extends JPanel implements AutoCloseable 
         creditJournal.setName("supplier-credit-journal");
         JPanel actions = new JPanel(new java.awt.GridLayout(0, 4, 8, 4));
         actions.add(refresh);
+        createCredit.setName("supplier-create-credit");
+        createCredit.addActionListener(event -> createCredit());
+        actions.add(createCredit);
         actions.add(invoiceJournal);
         actions.add(creditJournal);
         invoiceDelete.setName("supplier-invoice-delete");
@@ -239,6 +244,7 @@ public final class SupplierDocumentView extends JPanel implements AutoCloseable 
             refresh();
             return;
         }
+        if (creditCreationDialog != null) creditCreationDialog.invalidateSelection();
         var previous = session;
         session = next;
         revision++;
@@ -355,6 +361,22 @@ public final class SupplierDocumentView extends JPanel implements AutoCloseable 
                 controls();
             }
         }.execute();
+    }
+
+    private void createCredit() {
+        if (!createCredit.isEnabled()) return;
+        var selected = session;
+        var id = selection(invoiceTable, invoices);
+        if (id == null) return;
+        var dialog = new SupplierCreditCreationDialog(owner, selected, id, () -> {
+            if (!closed && session == selected && selected.isActive() && !selected.isBlocked()) refresh();
+        });
+        creditCreationDialog = dialog;
+        try {
+            dialog.setVisible(true);
+        } finally {
+            creditCreationDialog = null;
+        }
     }
 
     private void journal(SupplierJournalAdapter.Kind kind) {
@@ -982,6 +1004,10 @@ public final class SupplierDocumentView extends JPanel implements AutoCloseable 
         invoiceJournal.setEnabled(
                 active && !loading && loaded && yearFrom != null && yearTo != null);
         creditJournal.setEnabled(invoiceJournal.isEnabled());
+        var source = selection(invoiceTable, invoices);
+        createCredit.setEnabled(invoiceJournal.isEnabled() && source != null
+                && invoices.values.stream().anyMatch(row -> row.id() == source && row.entered()
+                        && row.balance() != null && row.balance().signum() > 0));
         invoiceDelete.setEnabled(
                 active
                         && !loading
@@ -1076,6 +1102,7 @@ public final class SupplierDocumentView extends JPanel implements AutoCloseable 
             return;
         }
         closed = true;
+        if (creditCreationDialog != null) creditCreationDialog.invalidateSelection();
         revision++;
         for (var dialog : List.copyOf(dialogs)) {
             dialog.invalidateSelection();
