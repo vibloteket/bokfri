@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.app.PortableData;
 import org.fribok.bookkeeping.app.Version;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.DataMigrationService;
@@ -254,13 +255,15 @@ public class BokfriCli implements Runnable {
     }
 
     ResolvedContext resolveContext(boolean requireCompany, boolean requireYear) {
-        Integer selectedCompany = companyId != null
-                ? companyId : SSDBConfig.getCompanyId(selectionFile());
+        File selection = selectionFile();
+        boolean readSelection = !PortableData.enabled() || selection.isFile();
+        Integer selectedCompany = companyId != null ? companyId
+                : readSelection ? SSDBConfig.getCompanyId(selection) : null;
         Integer selectedYear = yearId;
-        if (selectedYear == null && selectedCompany != null) {
-            selectedYear = SSDBConfig.getYearId(selectionFile(), selectedCompany);
+        if (selectedYear == null && selectedCompany != null && readSelection) {
+            selectedYear = SSDBConfig.getYearId(selection, selectedCompany);
             if (selectedYear == null && companyId == null) {
-                selectedYear = SSDBConfig.getYearId(selectionFile());
+                selectedYear = SSDBConfig.getYearId(selection);
             }
         }
         java.nio.file.Path selectedDataDir = (dataDir != null
@@ -278,7 +281,25 @@ public class BokfriCli implements Runnable {
     }
 
     BokfriRuntime openRuntime(java.nio.file.Path selectedDataDir) throws Exception {
-        return BokfriRuntime.open(selectedDataDir);
+        boolean portableDefault = isPortableData(selectedDataDir);
+        if (portableDefault && !hasPortableDatabase(selectedDataDir)) {
+            throw new CliException("PORTABLE_DATABASE_MISSING",
+                    "Ingen databas i " + selectedDataDir
+                    + ". Starta Bokfri Portable för att börja från början eller återställa en säkerhetskopia.");
+        }
+        return BokfriRuntime.open(selectedDataDir, portableDefault);
+    }
+
+    private static boolean isPortableData(java.nio.file.Path data) {
+        return PortableData.enabled() && data.equals(Path.get(Path.USER_DATA).toPath());
+    }
+
+    private static boolean hasPortableDatabase(java.nio.file.Path data) {
+        try {
+            return PortableData.hasDatabase(data);
+        } catch (java.io.IOException exception) {
+            throw new CliException("PORTABLE_DATA_UNAVAILABLE", exception.getMessage(), exception);
+        }
     }
 
     static ObjectMapper jsonMapper() {
@@ -346,6 +367,9 @@ public class BokfriCli implements Runnable {
             Map<String, Object> companyResult = null;
             Map<String, Object> yearResult = null;
             try {
+                if (isPortableData(context.dataDir())) {
+                    hasPortableDatabase(context.dataDir());
+                }
                 DataFormatManager.DataFormatStatus database = DataFormatManager.inspect(context.dataDir());
                 result.put("database", databaseStatus(database));
                 databaseText = database.exists()
@@ -450,6 +474,9 @@ public class BokfriCli implements Runnable {
             BokfriCli root = root();
             java.nio.file.Path data = root.resolveContext(false, false).dataDir();
             try {
+                if (isPortableData(data)) {
+                    hasPortableDatabase(data);
+                }
                 DataFormatManager.DataFormatStatus status = DataFormatManager.inspect(data);
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("exists", status.exists());

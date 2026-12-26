@@ -3,6 +3,7 @@ package org.fribok.bookkeeping;
 import com.jgoodies.looks.plastic.Plastic3DLookAndFeel;
 
 import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.app.PortableData;
 import org.fribok.bookkeeping.app.Version;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.DataMigrationRequiredException;
@@ -38,14 +39,11 @@ public class Bookkeeping {    private static final Logger LOG = LoggerFactory.ge
 
     private Bookkeeping() {}
 
-    /**
-     *
-     */
-    private static boolean startupDatabase() {
-        return startupDatabase(false);
+    static boolean startupDatabase(boolean createPortableDatabase) {
+        return startupDatabase(createPortableDatabase, false);
     }
 
-    private static boolean startupDatabase(boolean migrationApproved) {
+    private static boolean startupDatabase(boolean createPortableDatabase, boolean migrationApproved) {
         try {
             Class.forName("org.hsqldb.jdbcDriver");
         } catch (ClassNotFoundException e) {
@@ -56,12 +54,18 @@ public class Bookkeeping {    private static final Logger LOG = LoggerFactory.ge
 
         Connection connection = null;
         try {
-            MigrationRecoveryInspector.requireOpenable(Path.get(Path.USER_DATA).toPath());
+            java.nio.file.Path data = Path.get(Path.USER_DATA).toPath();
+            boolean existingPortableDatabase = PortableData.enabled() && !createPortableDatabase;
+            if (existingPortableDatabase && !PortableData.hasDatabase(data)) {
+                throw new java.io.IOException("Databasen saknas i " + data);
+            }
+            MigrationRecoveryInspector.requireOpenable(data);
             HsqlEngineMigrationService.migrateIfRequired(Path.get(Path.USER_DATA).toPath());
             File dbDir = new File(Path.get(Path.USER_DATA), "db");
             boolean databaseExisted = new File(dbDir, "JFSDB.properties").exists();
+            String flags = existingPortableDatabase ? ";ifexists=true" : "";
             connection = DriverManager.getConnection(
-                    "jdbc:hsqldb:file:" + dbDir.getAbsolutePath() + File.separator + "JFSDB", "sa", "");
+                    "jdbc:hsqldb:file:" + dbDir.getAbsolutePath() + File.separator + "JFSDB" + flags, "sa", "");
             connection.setAutoCommit(false);
             try {
                 DataFormatManager.checkAndInitialize(connection, databaseExisted);
@@ -78,7 +82,7 @@ public class Bookkeeping {    private static final Logger LOG = LoggerFactory.ge
                                 + DataFormatManager.CURRENT_DATA_FORMAT_VERSION
                                 + ".\nSäkerhetskopian finns i:\n" + backup,
                         "Uppgraderingen är klar", JOptionPane.INFORMATION_MESSAGE);
-                return startupDatabase(true);
+                return startupDatabase(false, true);
             }
             SSDB.getInstance().startupLocal(connection);
             return true;
@@ -92,7 +96,7 @@ public class Bookkeeping {    private static final Logger LOG = LoggerFactory.ge
             }
             LOG.error("Failed to start local database", e);
             SSUnexpectedErrorDialog.showDialog(null, "Databasen kunde inte öppnas",
-                    "Bokfri kunde inte öppna databasen. Ingen data har ändrats.", e);
+                    "Bokfri kunde inte öppna databasen i:\n" + Path.get(Path.USER_DATA), e);
             return false;
         }
     }
@@ -127,6 +131,10 @@ public class Bookkeeping {    private static final Logger LOG = LoggerFactory.ge
      * @param args The arguments to the program.
      */
     public static void main(String[] args) {
+        start(args, false);
+    }
+
+    static void start(String[] args, boolean createPortableDatabase) {
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             LOG.error("Uncaught exception on thread " + thread.getName(), error);
             SwingUtilities.invokeLater(() -> SSUnexpectedErrorDialog.showDialog(
@@ -202,7 +210,7 @@ public class Bookkeeping {    private static final Logger LOG = LoggerFactory.ge
         // immediate feedback after launching the application.
         iMainFrame.setVisible(true);
         iMainFrame.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        boolean databaseStarted = startupDatabase();
+        boolean databaseStarted = startupDatabase(createPortableDatabase);
         iMainFrame.setCursor(Cursor.getDefaultCursor());
         if (!databaseStarted) {
             iMainFrame.dispose();

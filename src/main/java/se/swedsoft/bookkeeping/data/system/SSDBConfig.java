@@ -2,6 +2,7 @@ package se.swedsoft.bookkeeping.data.system;
 
 
 import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.app.PortableData;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -182,7 +183,9 @@ public class SSDBConfig {    private static final Logger LOG = LoggerFactory.get
     }
 
     static {
-        load();
+        if (!PortableData.enabled() || CONFIG_FILE.isFile()) {
+            load();
+        }
     }
 
     /*

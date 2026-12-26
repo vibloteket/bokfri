@@ -84,6 +84,7 @@ som ej utförda och dokumentera det, i stället för att hävda att de passerat.
 - [ ] Kontrollera att samtliga filer finns:
   - `Bokfri-x86_64.AppImage`
   - `Bokfri.msi`
+  - `Bokfri-Portable.zip` (se [instruktioner och USB-begränsningar](docs/windows-portable.md))
   - `Bokfri.dmg`
   - `SHA256SUMS`
 - [ ] Ladda ned och verifiera kontrollsummorna för de paket som ska användas/distribueras.

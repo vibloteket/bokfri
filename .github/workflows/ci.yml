@@ -336,6 +336,13 @@ jobs:
           -Value "@echo off`r`n`"%~dp0..\$env:CLI_NAME.exe`" %*`r`n" `
           -Encoding Ascii -NoNewline
 
+    - name: Package Windows Portable ZIP
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        ./scripts/PackageWindowsPortable.ps1 `
+          -AppImage "dist/$env:APP_NAME" -OutputZip "dist/$env:APP_BASENAME-Portable.zip"
+
     - name: Package Windows MSI
       if: runner.os == 'Windows'
       shell: bash
@@ -376,7 +383,8 @@ jobs:
           -CliName $env:CLI_NAME `
           -CliCommand $env:CLI_COMMAND `
           -AppName $env:APP_NAME `
-          -AppSubdir $env:APP_SUBDIR
+          -AppSubdir $env:APP_SUBDIR `
+          -PortableZip "dist/$env:APP_BASENAME-Portable.zip"
 
     - name: Package macOS DMG
       if: runner.os == 'macOS'
@@ -483,7 +491,10 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: ${{ github.ref == 'refs/heads/main' && 'bokfri-windows-dev' || 'bokfri-windows' }}
-        path: dist/*.msi
+        path: |
+          dist/*.msi
+          dist/*-Portable.zip
+        if-no-files-found: error
 
     # --- macOS steps ---
     - name: Normalize macOS release filename
@@ -522,13 +533,14 @@ jobs:
         set -euo pipefail
         expected=(
           release/Bokfri.msi
+          release/Bokfri-Portable.zip
           release/Bokfri.dmg
           release/Bokfri-x86_64.AppImage
         )
         for package in "${expected[@]}"; do
           test -s "$package" || { echo "Missing release package: $package" >&2; exit 1; }
         done
-        (cd release && sha256sum Bokfri.msi Bokfri.dmg Bokfri-x86_64.AppImage > SHA256SUMS)
+        (cd release && sha256sum Bokfri.msi Bokfri-Portable.zip Bokfri.dmg Bokfri-x86_64.AppImage > SHA256SUMS)
 
     - name: Publish GitHub Release
       env:
@@ -537,6 +549,7 @@ jobs:
       run: |
         gh release create "$GITHUB_REF_NAME" \
           release/Bokfri.msi \
+          release/Bokfri-Portable.zip \
           release/Bokfri.dmg \
           release/Bokfri-x86_64.AppImage \
           release/SHA256SUMS \

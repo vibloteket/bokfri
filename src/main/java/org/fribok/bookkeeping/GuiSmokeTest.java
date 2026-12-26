@@ -21,7 +21,10 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.text.BadLocationException;
 
+import org.fribok.bookkeeping.app.Path;
+import org.fribok.bookkeeping.app.PortableData;
 import org.fribok.bookkeeping.app.Version;
+import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.about.panel.SSAboutPanel;
 import se.swedsoft.bookkeeping.gui.status.SSMainStatusBar;
 
@@ -33,7 +36,7 @@ public final class GuiSmokeTest {
     /**
      * Runs the UI smoke test and exits normally when Swing initialized successfully.
      *
-     * @param arguments ignored
+     * @param arguments optional company name to verify in the portable database
      * @throws Exception when Look & Feel or component initialization fails
      */
     public static void main(String[] arguments) throws Exception {
@@ -96,7 +99,23 @@ public final class GuiSmokeTest {
             }
             throw new RuntimeException(failure.get());
         }
-        System.out.println("Bokfri packaged GUI smoke test passed");
+        if (arguments.length == 1) {
+            var data = Path.get(Path.USER_DATA).toPath();
+            if (!PortableData.enabled() || !Bookkeeping.startupDatabase(false)) {
+                throw new IllegalStateException("Could not open the portable database at " + data);
+            }
+            try {
+                if (SSDB.getInstance().getCompanies().stream()
+                        .noneMatch(company -> arguments[0].equals(company.getName()))) {
+                    throw new IllegalStateException("Expected company not found in " + data);
+                }
+            } finally {
+                SSDB.getInstance().shutdown();
+            }
+            System.out.println("Bokfri packaged GUI smoke test passed: " + arguments[0]);
+        } else {
+            System.out.println("Bokfri packaged GUI smoke test passed");
+        }
     }
 
     private static void requireBuildLabel() throws BadLocationException {
