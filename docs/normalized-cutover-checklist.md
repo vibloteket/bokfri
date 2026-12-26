@@ -178,8 +178,12 @@ source/fixture evidence and an acceptance test.
   despite a focused button and correct pointer location. The test helper now checks the
   pointer and hit target directly, still requiring a single native press on the exact button.
   The affected native tests and workspace GUI tests passed on Linux/Xvfb at font scales
-  1, 1.5 and 2 (22 integration and 3 unit tests per scale). The full create-to-credit
-  reconciliation after database restart remains open.
+  1, 1.5 and 2 (22 integration and 3 unit tests per scale). A later Ubuntu CI run
+  reached the hit target but did not deliver the press; its screenshot showed the
+  modal chooser without its main window. The factory GUI test now shows the owner
+  before opening the chooser. The same 25 tests passed locally at each scale again;
+  CI still needs to confirm the change. Full create-to-credit reconciliation after
+  database restart remains open.
 - [x] Payment stores expose company-scoped SQL identities for booking. Both directions
   reject ambiguous business numbers, cross-company identities and already-booked rows;
   a late failure writing the difference snapshot rolls back the main snapshot and entered
