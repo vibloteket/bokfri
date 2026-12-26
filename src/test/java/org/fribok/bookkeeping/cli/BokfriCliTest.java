@@ -2055,6 +2055,8 @@ class BokfriCliTest {
         String[] context = {"--data-dir", data.toString(), "--company-id", Integer.toString(company),
                 "--year-id", year.path("id").asText(), "--format", "json"};
         int sales = 3011;
+        String[] receivableLedger = {"general-ledger", "--account", "1510", "--from", date, "--to", date};
+        JsonNode receivableBefore = checkedJson(context, receivableLedger);
         Path customer = temporaryDirectory.resolve("correction-customer.json");
         Files.writeString(customer, "{\"number\":\"CORRECTION\",\"name\":\"Correction customer\"}");
         assertThat(execute(concat(context, "customer", "create", "--file", customer.toString())).exitCode()).isZero();
@@ -2114,6 +2116,10 @@ class BokfriCliTest {
         assertThat(source.path("entered").asBoolean()).isTrue();
         assertThat(new java.math.BigDecimal(source.path("total").asText())).isEqualByComparingTo("100");
         assertThat(new java.math.BigDecimal(source.path("balance").asText())).isEqualByComparingTo("0");
+        assertLedgerReconciles(context, receivableLedger, receivableBefore, Map.of(
+                mapper.readTree(booked.stdout()).required("voucherNumber").asInt(), new BigDecimal("100.00"),
+                paymentJournal.required("voucherNumber").asInt(), new BigDecimal("-25.00"),
+                mapper.readTree(journal.stdout()).required("voucherNumber").asInt(), new BigDecimal("-75.00")));
     }
 
     private void assertPaymentJournalRejectsMissingAccounts(Path data, String[] context, String kind,
@@ -2193,6 +2199,28 @@ class BokfriCliTest {
         }
     }
 
+    private void assertLedgerReconciles(String[] context, String[] command, JsonNode before,
+            Map<Integer, BigDecimal> expectedMovements) throws Exception {
+        JsonNode after = checkedJson(context, command);
+        assertThat(after.required("selection")).isEqualTo(before.required("selection"));
+        assertThat(after.required("opening")).isEqualTo(before.required("opening"));
+        assertThat(after.required("closing")).isEqualTo(before.required("closing"));
+        var movements = new java.util.HashMap<Integer, BigDecimal>();
+        var unchanged = new ArrayList<JsonNode>();
+        for (JsonNode row : after.required("rows")) {
+            int voucher = row.required("voucherNumber").intValue();
+            if (expectedMovements.containsKey(voucher)) {
+                BigDecimal net = new BigDecimal(row.required("debit").asText())
+                        .subtract(new BigDecimal(row.required("credit").asText()));
+                assertThat(movements.put(voucher, net)).as("one control-account row per journal").isNull();
+            } else {
+                unchanged.add(row);
+            }
+        }
+        assertThat(movements).containsExactlyInAnyOrderEntriesOf(expectedMovements);
+        assertThat(unchanged).containsExactlyElementsOf(before.required("rows"));
+    }
+
     private JsonNode checkedJson(String[] context, String... command) throws Exception {
         Result result = execute(concat(context, command));
         assertThat(result.exitCode()).as(result.stderr()).isZero();
@@ -2270,7 +2298,8 @@ class BokfriCliTest {
         assertThat(new ObjectMapper().readTree(shown.stdout()).path("supplierNumber").asText())
                 .isEqualTo("L100");
 
-        checkedJson(context, "supplier-invoice", "journal", "--from", yearFrom, "--to", yearFrom, "--commit");
+        JsonNode invoiceJournal = checkedJson(context, "supplier-invoice", "journal",
+                "--from", yearFrom, "--to", yearFrom, "--commit");
         Path payment = Files.writeString(temporaryDirectory.resolve("supplier-payment.json"), """
                 {"date":"%s","text":"Partial payment","rows":[{"invoiceNumber":%d,"amount":25}]}
                 """.formatted(yearFrom, invoiceNumber));
@@ -2309,8 +2338,10 @@ class BokfriCliTest {
         assertThat(amounts).containsExactlyInAnyOrderEntriesOf(Map.of(
                 2440, new BigDecimal("225.00"), 2640, new BigDecimal("-45.00"),
                 expenseAccount, new BigDecimal("-180.00")));
-        assertThat(checkedJson(context, payableLedger).required("closing"))
-                .isEqualTo(payableBefore.required("closing"));
+        assertLedgerReconciles(context, payableLedger, payableBefore, Map.of(
+                invoiceJournal.required("voucherNumber").asInt(), new BigDecimal("-250.00"),
+                journal.required("voucherNumber").asInt(), new BigDecimal("25.00"),
+                creditJournal.required("voucherNumber").asInt(), new BigDecimal("225.00")));
         assertThat(checkedJson(context, "supplier-invoice", "show", Integer.toString(invoiceNumber))
                 .required("balance").asText()).isEqualTo("0.00");
 
