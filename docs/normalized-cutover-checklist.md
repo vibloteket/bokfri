@@ -153,7 +153,13 @@ source/fixture evidence and an acceptance test.
   Both normalized CLI journal commands now use this service and commit once. Four focused
   Linux tests passed: both migrated payment/credit workflows (including late ledger failure),
   the shared service test, and PDF parity with legacy output and refusal to commit on export
-  failure. GUI payment and reconciliation remain unverified.
+  failure.
+- [x] The guarded workspace can preview and post journals for existing normalized payments
+  in both directions. 20 Linux/Xvfb tests passed, including a real-display test that checks
+  preview invalidation on date edits, rollback after a ledger insert failure, successful retry,
+  and reopened 1510/2440/1930 movements, invoice allocation numbers and journal counters in two
+  companies. This does not yet verify desktop payment creation, credit and reconciliation as
+  one end-to-end workflow.
 - [ ] Establish corresponding posting services for remaining document families;
   connect the GUI workflows. Repository-local savepoints alone do not prove
   whole-workflow atomicity.

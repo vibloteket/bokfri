@@ -67,7 +67,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                                             .toString()
                                             .startsWith("71 : \"<html>"));
                             assertEquals(
-                                    7,
+                                    8,
                                     ((JTabbedPane) find(ui.workspace, "workspace-documents"))
                                             .getTabCount());
                             assertNotNull(find(ui.workspace, "workspace-manual-voucher"));
