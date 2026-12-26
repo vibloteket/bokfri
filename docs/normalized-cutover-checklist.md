@@ -452,6 +452,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 integration test reopens staging, verifies the source still reports the legacy
   format, then activates directly and reads the marker without any post-activation writes.
   Linux: all 27 focused migration, activation, recovery and CLI tests passed.
+- [x] Refuse ordinary desktop and CLI startup when normalized staging remains, or the active
+  database is missing and a retained source exists. Check before JDBC/engine upgrade so a CLI
+  open cannot create a fresh database over the interrupted state. A completed swap with a
+  retained source and no staging is still openable by the CLI. The desktop format guard stays
+  in force. Linux: 12 focused recovery, activation and normalized payment-flow tests passed.
+  After integrating #342 and sharing the recovery check with `database normalize`, 27 focused
+  tests passed under Xvfb. Swing test component lookup now runs on the event dispatch thread
+  to address a Windows test failure caused by traversing the live component tree off-thread.
 - [x] Exercise failed activation swaps with a filesystem fault after moving the source aside.
   Successful rollback restores the original catalog bytes; a failed rollback preserves both
   errors, the retained source, staging and the byte-identical physical rollback ZIP. Both
