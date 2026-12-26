@@ -2079,6 +2079,7 @@ class BokfriCliTest {
         assertThat(checkedJson(context, "invoice", "show", Integer.toString(number))
                 .required("balance").asText()).isEqualTo("75.00");
         assertPaymentJournalRejectsMissingAccounts(data, context, "inpayment", paymentNumber, date, "CustomerClaim");
+        assertPaymentJournalRollsBackOnLedgerFailure(data, context, "inpayment", paymentNumber, date);
         JsonNode paymentJournal = checkedJson(context, "inpayment", "journal", "--from", date, "--to", date, "--commit");
         assertThat(paymentJournal.required("inpaymentNumbers").get(0).asInt()).isEqualTo(paymentNumber);
         assertThat(checkedJson(context, "inpayment", "show", Integer.toString(paymentNumber))
@@ -2151,6 +2152,33 @@ class BokfriCliTest {
         }
         assertThat(checkedJson(context, kind, "journal", "--from", date, "--to", date)
                 .required("journalNumber").asInt()).isEqualTo(journalNumber);
+    }
+
+    private void assertPaymentJournalRollsBackOnLedgerFailure(Path data, String[] context,
+            String kind, int paymentNumber, String date) throws Exception {
+        String[] period = {kind, "journal", "--from", date, "--to", date};
+        JsonNode preview = checkedJson(context, period);
+        JsonNode vouchers = checkedJson(context, "voucher", "list").required("vouchers");
+        JsonNode payment = checkedJson(context, kind, "show", Integer.toString(paymentNumber));
+        assertThat(payment.required("entered").asBoolean()).isFalse();
+        String url = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        // Force failure at the final ledger INSERT, after the payment snapshots and counter writes.
+        try (var db = DriverManager.getConnection(url, "sa", ""); var ddl = db.createStatement()) {
+            ddl.execute("ALTER TABLE voucher ADD CONSTRAINT test_reject_payment_journal CHECK "
+                    + "(description <> 'Inbetalningsjournal nr " + preview.required("journalNumber").intValue() + "')");
+        }
+        try {
+            Result failure = execute(concat(concat(context, period), "--commit"));
+            assertThat(failure.exitCode()).as(failure.stdout()).isEqualTo(1);
+            assertThat(failure.stderr()).containsIgnoringCase("test_reject_payment_journal");
+            assertThat(checkedJson(context, "voucher", "list").required("vouchers")).isEqualTo(vouchers);
+            assertThat(checkedJson(context, kind, "show", Integer.toString(paymentNumber))).isEqualTo(payment);
+            assertThat(checkedJson(context, period)).isEqualTo(preview);
+        } finally {
+            try (var db = DriverManager.getConnection(url, "sa", ""); var ddl = db.createStatement()) {
+                ddl.execute("ALTER TABLE voucher DROP CONSTRAINT test_reject_payment_journal");
+            }
+        }
     }
 
     private static void setPaymentAccount(String url, String kind, String key, int company,
@@ -2249,6 +2277,7 @@ class BokfriCliTest {
         int paymentNumber = checkedJson(context, "outpayment", "create", "--file", payment.toString())
                 .required("number").asInt();
         assertPaymentJournalRejectsMissingAccounts(data, context, "outpayment", paymentNumber, yearFrom, "OutPayment");
+        assertPaymentJournalRollsBackOnLedgerFailure(data, context, "outpayment", paymentNumber, yearFrom);
         JsonNode journal = checkedJson(context, "outpayment", "journal", "--from", yearFrom, "--to", yearFrom, "--commit");
         assertThat(journal.required("outpaymentNumbers").get(0).asInt()).isEqualTo(paymentNumber);
         assertJournalPosting(context, journal, 2440, 1930, "25.00");
