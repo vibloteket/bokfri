@@ -191,6 +191,8 @@ source/fixture evidence and an acceptance test.
   and reopened 1510/2440/1930 movements, invoice allocation numbers and journal counters in two
   companies. This does not yet verify desktop payment creation, credit and reconciliation as
   one end-to-end workflow.
+  After merging `main` (`fb2c95af`), 23 focused Linux/Xvfb tests passed, including
+  the journal GUI, payment registration, opening balances and workspace tests.
 - [ ] Establish corresponding posting services for remaining document families;
   connect the GUI workflows. Repository-local savepoints alone do not prove
   whole-workflow atomicity.
