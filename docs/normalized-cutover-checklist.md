@@ -158,7 +158,7 @@ source/fixture evidence and an acceptance test.
   service test traps legacy JDBC, rejects a foreign year and unknown cost account,
   rolls back a failed row insert, then posts and verifies the supplier, reference and
   exact payable, cost and VAT entries after reopening. 20 focused Linux tests passed.
-  Desktop creation and the combined payment/credit flow are not covered by this test.
+  This service test does not cover the combined desktop payment/credit flow.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
@@ -169,8 +169,12 @@ source/fixture evidence and an acceptance test.
   service test creates and journals an invoice without legacy JDBC, rejects a foreign
   accounting year, retries after a forced row insert failure, and verifies the selected
   customer and exact receivable, sales and rounding entries after reopen. 32 focused
-  Linux tests passed across customer document, journal and credit services. The creation
-  service is not yet wired to desktop controls.
+  Linux tests passed across customer document, journal and credit services.
+- [x] The guarded workspace creates unbooked customer and supplier invoices with manual
+  rows. A real-display test saves both, reopens the workspace, checks amounts and party
+  identities, and verifies that the other company has neither invoice. On main
+  `c40a2e2b` plus the GUI change, 46 Linux/Xvfb tests passed (25 journal service,
+  21 GUI). The full create-to-credit reconciliation after database restart remains open.
 - [x] Payment stores expose company-scoped SQL identities for booking. Both directions
   reject ambiguous business numbers, cross-company identities and already-booked rows;
   a late failure writing the difference snapshot rolls back the main snapshot and entered
