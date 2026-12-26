@@ -391,6 +391,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   and commit reject a missing account for each payment direction without changing the
   ledger, entered flag or journal counter. Restoring the account permits normal posting.
   Five focused CLI and payment-store tests passed locally.
+- [x] Force the final ledger insert to fail after normalized CLI payment journal writes.
+  In both directions, reopening shows the same payment snapshot, voucher list and journal
+  preview/counter as before the attempt. Removing the test constraint permits posting and
+  the rest of the invoice/credit flow. Both Linux CLI regression tests passed; this does not
+  cover GUI transaction ownership or an uncertain commit result.
 - [ ] Verify accounting journals, taxes, balances, dimensions and stock against
   equivalent legacy fixtures, including failure and restart midway through writes.
 - [x] Normalized CLI backup uses the detected data format and JSON-only metadata. Restore
