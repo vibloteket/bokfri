@@ -14,6 +14,8 @@ import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSAccountPlan;
 import se.swedsoft.bookkeeping.data.SSCreditInvoice;
+import se.swedsoft.bookkeeping.data.SSCustomer;
+import se.swedsoft.bookkeeping.data.common.SSTaxCode;
 import se.swedsoft.bookkeeping.data.SSInvoice;
 import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
@@ -228,6 +230,61 @@ class NormalizedCustomerJournalServiceTest {
         }
     }
 
+    @Test void createAndJournalManualInvoiceSurvivesReopenWithoutLegacyJdbc() throws Exception {
+        String url = "jdbc:hsqldb:file:" + temporary.resolve("creation") + ";shutdown=true";
+        long id;
+        try (var guard = new LegacyGuard(); var c = DriverManager.getConnection(url, "SA", "")) {
+            initialize(c);
+            var register = new NormalizedRegisterStore(c);
+            for (int company : List.of(71, 72)) {
+                var customer = SSCustomer.forPersistence();
+                customer.setNumber("C1");
+                customer.setName("Customer " + company);
+                register.addCustomer(company, customer);
+            }
+            try (var sql = c.createStatement()) {
+                sql.executeUpdate("INSERT INTO company_default_account SELECT id,'CustomerClaim',1510 FROM company");
+                sql.executeUpdate("INSERT INTO company_default_account SELECT id,'Rounding',3740 FROM company");
+                sql.execute("ALTER TABLE customer_invoice_row ADD CONSTRAINT TEST_DRAFT_ROW CHECK (unit_price < 20)");
+            }
+            var row = new NormalizedCustomerInvoiceCreation.Row("Manual sale", BigDecimal.ONE,
+                    new BigDecimal("100.50"), 3010, SSTaxCode.TAXRATE_0);
+            var draft = new NormalizedCustomerInvoiceCreation.Draft("C1", FROM, TO, List.of(row));
+            var creation = new NormalizedCustomerInvoiceCreation(c, CLOCK);
+            assertThrows(IllegalArgumentException.class, () -> creation.create(71, 12, draft));
+            assertThrows(SQLException.class, () -> creation.create(71, 11, draft));
+            c.commit();
+            assertEquals(0, count(c, "customer_invoice"));
+            try (var sql = c.createStatement()) {
+                sql.execute("ALTER TABLE customer_invoice_row DROP CONSTRAINT TEST_DRAFT_ROW");
+            }
+            var created = creation.create(71, 11, draft);
+            id = created.id();
+            assertEquals(1, created.number());
+            var store = new NormalizedInvoiceStore(c);
+            assertNull(store.findInvoice(71, id).orElseThrow().document().getStoredVoucher());
+            var journal = new NormalizedCustomerJournalService(c, CLOCK);
+            journal.post(journal.planInvoices(71, 11, FROM, TO));
+            c.commit();
+        }
+        try (var guard = new LegacyGuard(); var c = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            var store = new NormalizedInvoiceStore(c);
+            var invoice = store.findInvoice(71, id).orElseThrow().document();
+            assertEquals("Customer 71", invoice.getCustomerName());
+            assertTrue(invoice.isEntered());
+            assertEquals(0, new BigDecimal("100.50").compareTo(invoice.getRows().getFirst().getUnitprice()));
+            assertTrue(store.getInvoices(72).isEmpty());
+            var ledger = accounting(c).getVouchers().getFirst();
+            assertEquals(3, ledger.getRows().size());
+            assertTrue(ledger.getRows().stream().anyMatch(r -> r.getAccountNr() == 1510
+                    && r.getValue().compareTo(new BigDecimal("101")) == 0));
+            assertTrue(ledger.getRows().stream().anyMatch(r -> r.getAccountNr() == 3010
+                    && r.getValue().compareTo(new BigDecimal("-100.50")) == 0));
+            assertTrue(ledger.getRows().stream().anyMatch(r -> r.getAccountNr() == 3740
+                    && r.getValue().compareTo(new BigDecimal("-0.50")) == 0));
+        }
+    }
+
     @Test void postingSurvivesTwoReopensWithoutLegacyTables() throws Exception {
         String url = "jdbc:hsqldb:file:" + temporary.resolve("posting");
         long invoice, credit;
@@ -317,7 +374,7 @@ class NormalizedCustomerJournalServiceTest {
             SSNewAccountingYear year = new SSNewAccountingYear(); year.setId(id == 71 ? 11 : 12);
             year.setLocalFrom(LocalDate.of(2026, 1, 1)); year.setLocalTo(LocalDate.of(2026, 12, 31));
             SSAccountPlan accounts = new SSAccountPlan();
-            accounts.setAccounts(new java.util.ArrayList<>(List.of(new SSAccount(1510), new SSAccount(3010))));
+            accounts.setAccounts(new java.util.ArrayList<>(List.of(new SSAccount(1510), new SSAccount(3010), new SSAccount(3740))));
             year.setAccountPlan(accounts); writer.addAccountingYear(c, id, year);
         }
         c.commit();
