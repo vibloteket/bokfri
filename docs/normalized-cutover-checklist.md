@@ -375,8 +375,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 integration test reopens staging, verifies the source still reports the legacy
   format, then activates directly and reads the marker without any post-activation writes.
   Linux: all 27 focused migration, activation, recovery and CLI tests passed.
+- [x] Exercise failed activation swaps with a filesystem fault after moving the source aside.
+  Successful rollback restores the original catalog bytes; a failed rollback preserves both
+  errors, the retained source, staging and the byte-identical physical rollback ZIP. Both
+  states block a migration retry until recovery. Linux: 9 activation/recovery tests passed,
+  including the existing real v1.0.1 conversion and reopen test.
 - [ ] Make supported legacy activation an explicit verified staging operation;
-  preserve original sources and rollback archives, including failure recovery.
+  preserve original sources and rollback archives, including failure recovery. The injected
+  move faults do not yet cover abrupt process death or post-swap verification failures.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
   historical reader only in the migration/restore compatibility boundary.
 - [ ] Audit packaged resources and normal runtime paths for domain object SQL and
