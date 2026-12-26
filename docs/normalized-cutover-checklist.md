@@ -141,6 +141,13 @@ source/fixture evidence and an acceptance test.
   identity, source/balance/number revalidation, available-balance reservation and
   atomic credit graph insertion without rewriting the booked original or ledger.
   Credit posting remains a separate explicit customer journal transaction.
+- [x] Supplier credit creation from a booked source uses stable SQL identity, reserves
+  the balance net of payments and credits, and revalidates the source before saving.
+  A file-backed test posts a 125.00 invoice, a 25.00 payment and a 100.00 credit;
+  on reopen the allocation and credit link are intact, VAT and cost movements match,
+  both invoice balance and account 2440 net to zero, and the other company is unchanged.
+  20 focused Linux tests passed, including stale preview rejection and rollback/retry
+  after a credit row insert failure. Desktop and CLI adapters are not included.
 - [x] Add bounded supplier invoice/credit stable-ID snapshot replacement and deletion, with
   atomic inserts, updates, deletes and booking primitives. Require caller-owned transactions;
   preserve header identities/legacy IDs, raw nullable accounts/totals, ordered rows, main/manual
