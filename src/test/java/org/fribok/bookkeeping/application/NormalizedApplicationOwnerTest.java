@@ -9,6 +9,7 @@ import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierDocument
 import org.junit.jupiter.api.Test;
 
 import se.swedsoft.bookkeeping.data.*;
+import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -370,7 +371,7 @@ class NormalizedApplicationOwnerTest {
     }
 
     static final class Fixture implements AutoCloseable {
-        final String url = "jdbc:hsqldb:mem:application_owner_" + System.nanoTime();
+        final String url;
         final Connection anchor;
         final AtomicInteger opens = new AtomicInteger(), closes = new AtomicInteger();
         final AtomicReference<String> failure = new AtomicReference<>("");
@@ -378,6 +379,11 @@ class NormalizedApplicationOwnerTest {
         final long customer, supplier;
 
         Fixture() throws Exception {
+            this("jdbc:hsqldb:mem:application_owner_" + System.nanoTime());
+        }
+
+        Fixture(String url) throws Exception {
+            this.url = url;
             anchor = DriverManager.getConnection(url, "SA", "");
             anchor.setAutoCommit(false);
             new SchemaMigrationRunner(CLOCK).migrate(anchor, NormalizedSchemaMigrations.load());
@@ -387,6 +393,9 @@ class NormalizedApplicationOwnerTest {
                 var company = new SSNewCompany();
                 company.setId(id);
                 company.setName("Company " + id);
+                company.getDefaultAccounts().put(SSDefaultAccount.SupplierDebt, 2440);
+                company.getDefaultAccounts().put(SSDefaultAccount.OutPayment, 1930);
+                company.getDefaultAccounts().put(SSDefaultAccount.IncommingTax, 2641);
                 writer.addCompany(anchor, company);
                 var year = new SSNewAccountingYear();
                 year.setId(id == 71 ? 11 : 12);
@@ -397,6 +406,8 @@ class NormalizedApplicationOwnerTest {
                         new ArrayList<>(
                                 List.of(
                                         new SSAccount(1510),
+                                        new SSAccount(1930),
+                                        new SSAccount(2641),
                                         new SSAccount(3010),
                                         new SSAccount(2440),
                                         new SSAccount(4010))));

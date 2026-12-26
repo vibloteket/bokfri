@@ -159,6 +159,16 @@ source/fixture evidence and an acceptance test.
   `main` and merging #370, both GUI flows and their resource strings were retained.
   The combined Linux/Xvfb suite passed at font scale 2 (31 unit and 29 integration
   tests), including invoice creation, supplier credit posting, rounding and native SRU input.
+- [x] In the opt-in workspace, create and journal a 125.00 supplier invoice, register
+  and journal a 25.00 outpayment, and issue and journal the remaining 100.00 credit.
+  Close the workspace, execute HSQLDB `SHUTDOWN`, verify the file lock is gone and
+  reopen the existing file with the legacy singleton JDBC trapped. The reopened GUI
+  shows the booked source and credit link and zero invoice balance. The selected
+  year's three vouchers have exact 2440/1930/4010/2641 movements; the payment allocation,
+  journal counters and empty second-company registers/ledger are verified. The focused
+  Linux/Xvfb suite passed (14 integration and 13 unit tests) against the combined
+  invoice and supplier-credit GUI branches. This uses a fresh format-3 fixture; it is
+  not packaged-build evidence or a customer-flow restart check.
 - [x] Add bounded supplier invoice/credit stable-ID snapshot replacement and deletion, with
   atomic inserts, updates, deletes and booking primitives. Require caller-owned transactions;
   preserve header identities/legacy IDs, raw nullable accounts/totals, ordered rows, main/manual
