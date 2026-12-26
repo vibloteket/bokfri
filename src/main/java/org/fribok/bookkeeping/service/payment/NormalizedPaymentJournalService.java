@@ -8,6 +8,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedOutpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import se.swedsoft.bookkeeping.calc.math.SSVoucherMath;
 import se.swedsoft.bookkeeping.data.SSAccountPlan;
+import se.swedsoft.bookkeeping.data.SSInpayment;
+import se.swedsoft.bookkeeping.data.SSOutpayment;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 import se.swedsoft.bookkeeping.data.SSVoucherRow;
 import se.swedsoft.bookkeeping.data.common.SSCurrency;
@@ -43,8 +45,21 @@ public final class NormalizedPaymentJournalService {
     public static final class Plan {
         private final Preview preview;
         private final String signature;
-        private Plan(Preview preview, String signature) { this.preview = preview; this.signature = signature; }
+        private final List<SSInpayment> incoming;
+        private final List<SSOutpayment> outgoing;
+        private Plan(Preview preview, String signature, List<SSInpayment> incoming, List<SSOutpayment> outgoing) {
+            this.preview = preview;
+            this.signature = signature;
+            this.incoming = List.copyOf(incoming);
+            this.outgoing = List.copyOf(outgoing);
+        }
+        public List<SSInpayment> inpaymentPrintSnapshots() { return incoming.stream().map(SSInpayment::new).toList(); }
+        public List<SSOutpayment> outpaymentPrintSnapshots() { return outgoing.stream().map(SSOutpayment::new).toList(); }
         public Preview preview() { return preview; }
+    }
+
+    public static final class EmptyJournalException extends IllegalArgumentException {
+        public EmptyJournalException() { super("No unbooked payments exist in the selected period"); }
     }
 
     private record Entry(Payment payment, SSVoucher main, SSVoucher difference) {}
@@ -115,6 +130,8 @@ public final class NormalizedPaymentJournalService {
         var signature = new CanonicalFingerprintWriter().writeString(direction.name()).writeInteger(company)
                 .writeInteger(year).writeDate(from).writeDate(to).writeInteger(journalNumber).writeInteger(voucherNumber);
         var entries = new ArrayList<Entry>();
+        var incoming = new ArrayList<SSInpayment>();
+        var outgoing = new ArrayList<SSOutpayment>();
         if (direction == Direction.IN) {
             for (var item : new NormalizedInpaymentStore(connection).listInpayments(company)) {
                 var p = item.payment();
@@ -128,6 +145,8 @@ public final class NormalizedPaymentJournalService {
                 entries.add(new Entry(new Payment(item.id(), p.getNumber(), p.getLocalDate(), p.getText()),
                         SSVoucherMath.compress(raw, accounts, projects, units), p.getStoredDifference()));
                 fingerprintEntry(signature, entries.getLast());
+                p.setVoucher(entries.getLast().main());
+                incoming.add(p);
             }
         } else {
             for (var item : new NormalizedOutpaymentStore(connection).listOutpayments(company)) {
@@ -142,9 +161,11 @@ public final class NormalizedPaymentJournalService {
                 entries.add(new Entry(new Payment(item.id(), p.getNumber(), p.getLocalDate(), p.getText()),
                         SSVoucherMath.compress(raw, accounts, projects, units), p.getStoredDifference()));
                 fingerprintEntry(signature, entries.getLast());
+                p.setVoucher(entries.getLast().main());
+                outgoing.add(p);
             }
         }
-        if (entries.isEmpty()) throw new IllegalArgumentException("No unbooked payments exist in the selected period");
+        if (entries.isEmpty()) throw new EmptyJournalException();
         var combined = new SSVoucher(voucherNumber, to);
         // Both existing CLI journals use this description.
         combined.setDescription("Inbetalningsjournal nr " + journalNumber);
@@ -157,7 +178,7 @@ public final class NormalizedPaymentJournalService {
         var preview = new Preview(direction, company, year, from, to, journalNumber, voucherNumber,
                 entries.stream().map(Entry::payment).toList(), voucher.getRows().stream().map(r ->
                         new Row(r.getAccountNr(), r.getProjectNr(), r.getResultUnitNr(), r.getDebet(), r.getCredit())).toList());
-        return new Built(new Plan(preview, signature.finish()), entries, voucher);
+        return new Built(new Plan(preview, signature.finish(), incoming, outgoing), entries, voucher);
     }
 
     private static boolean eligible(boolean entered, LocalDate date, LocalDate from, LocalDate to) {

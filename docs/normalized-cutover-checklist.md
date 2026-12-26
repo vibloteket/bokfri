@@ -150,7 +150,10 @@ source/fixture evidence and an acceptance test.
   snapshots, journal counter and ledger under one caller-owned savepoint. Reopened file
   tests verify both directions, company/year isolation, rollback after a ledger failure,
   retry and exclusion of crossed rows. Five focused service/store tests passed on Linux.
-  CLI and GUI adapters do not yet use this service.
+  Both normalized CLI journal commands now use this service and commit once. Four focused
+  Linux tests passed: both migrated payment/credit workflows (including late ledger failure),
+  the shared service test, and PDF parity with legacy output and refusal to commit on export
+  failure. GUI payment and reconciliation remain unverified.
 - [ ] Establish corresponding posting services for remaining document families;
   connect the GUI workflows. Repository-local savepoints alone do not prove
   whole-workflow atomicity.

@@ -27,6 +27,7 @@ import org.fribok.bookkeeping.service.customer.CustomerValidator;
 import org.fribok.bookkeeping.service.demo.DemoCompanyResult;
 import org.fribok.bookkeeping.service.demo.DemoCompanyService;
 import org.fribok.bookkeeping.service.inpayment.InpaymentJournalPlan;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.inpayment.InpaymentJournalResult;
 import org.fribok.bookkeeping.service.inpayment.InpaymentService;
 import org.fribok.bookkeeping.service.inpayment.InpaymentValidationIssue;
@@ -161,6 +162,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Comparator;
+import java.util.ArrayList;
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -3608,9 +3611,26 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                if (!runtime.isNormalized()) {
-                    runtime.database().init(false);
+                if (runtime.isNormalized()) {
+                    var token = runtime.planPaymentJournal(NormalizedPaymentJournalService.Direction.IN, from, to);
+                    var preview = token.preview();
+                    var result = normalizedPaymentJournalDetails(preview, "inpayment");
+                    result.put("committed", commit);
+                    result.put("selection", selectedContext(context, company, year));
+                    if (output != null) {
+                        addPdf(result, exportPdf(new SSInpaymentjournalPrinter(company, runtime.hydrateYear(year),
+                                token.inpaymentPrintSnapshots(), preview.journalNumber(), preview.to(),
+                                runtime.getProjects(), runtime.getResultUnits()), output, overwrite));
+                    }
+                    if (commit) result.put("voucherNumber", runtime.commitPaymentJournal(token));
+                    root.output(result, commit
+                            ? "Committed inpayment journal " + preview.journalNumber() + " with voucher "
+                                    + result.get("voucherNumber") + " for " + preview.payments().size() + " inpayments"
+                            : "Inpayment journal " + preview.journalNumber() + " preview\nInpayments: "
+                                    + preview.payments().size() + "\nNo changes written");
+                    return 0;
                 }
+                runtime.database().init(false);
                 InpaymentJournalPlan plan = planInpaymentJournal(runtime, from, to);
                 if (plan.inpayments().isEmpty()) {
                     throw new CliException("INPAYMENT_JOURNAL_EMPTY",
@@ -3620,12 +3640,7 @@ public class BokfriCli implements Runnable {
                 result.put("committed", commit);
                 result.put("selection", selectedContext(context, company, year));
                 if (output != null) {
-                    SSInpaymentjournalPrinter printer = runtime.isNormalized()
-                            ? new SSInpaymentjournalPrinter(company, runtime.hydrateYear(year),
-                                    plan.inpayments(), plan.journalNumber(), plan.to(),
-                                    runtime.getProjects(), runtime.getResultUnits())
-                            : new SSInpaymentjournalPrinter(new java.util.ArrayList<>(plan.inpayments()),
-                                    plan.journalNumber(), plan.to());
+                    var printer = new SSInpaymentjournalPrinter(new ArrayList<>(plan.inpayments()), plan.journalNumber(), plan.to());
                     addPdf(result, exportPdf(printer, output, overwrite));
                 }
                 if (commit) {
@@ -3637,7 +3652,7 @@ public class BokfriCli implements Runnable {
                     }
                     for (SSInpayment item : plan.inpayments()) {
                         item.setEntered();
-                        runtime.markInpaymentEntered(item);
+                        runtime.database().updateInpayment(item);
                     }
                     runtime.bumpCounter("inpaymentjournal");
                     runtime.addVoucher(plan.voucher());
@@ -3650,6 +3665,8 @@ public class BokfriCli implements Runnable {
                         : "Inpayment journal " + plan.journalNumber() + " preview\nInpayments: "
                                 + plan.inpayments().size() + "\nNo changes written");
                 return 0;
+            } catch (NormalizedPaymentJournalService.EmptyJournalException exception) {
+                throw new CliException("INPAYMENT_JOURNAL_EMPTY", "No unbooked inpayments exist in the selected period", exception);
             } catch (IllegalArgumentException exception) {
                 throw new CliException("INPAYMENT_JOURNAL_INVALID", exception.getMessage(), exception);
             } catch (Exception exception) { throw databaseFailure(exception); }
@@ -3812,9 +3829,26 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                if (!runtime.isNormalized()) {
-                    runtime.database().init(false);
+                if (runtime.isNormalized()) {
+                    var token = runtime.planPaymentJournal(NormalizedPaymentJournalService.Direction.OUT, from, to);
+                    var preview = token.preview();
+                    var result = normalizedPaymentJournalDetails(preview, "outpayment");
+                    result.put("committed", commit);
+                    result.put("selection", selectedContext(context, company, year));
+                    if (output != null) {
+                        addPdf(result, exportPdf(new SSOutpaymentjournalPrinter(company, runtime.hydrateYear(year),
+                                token.outpaymentPrintSnapshots(), preview.journalNumber(), preview.to(),
+                                runtime.getProjects(), runtime.getResultUnits()), output, overwrite));
+                    }
+                    if (commit) result.put("voucherNumber", runtime.commitPaymentJournal(token));
+                    root.output(result, commit
+                            ? "Committed outpayment journal " + preview.journalNumber() + " with voucher "
+                                    + result.get("voucherNumber") + " for " + preview.payments().size() + " outpayments"
+                            : "Outpayment journal " + preview.journalNumber() + " preview\nOutpayments: "
+                                    + preview.payments().size() + "\nNo changes written");
+                    return 0;
                 }
+                runtime.database().init(false);
                 OutpaymentJournalPlan plan = planOutpaymentJournal(runtime, from, to);
                 if (plan.outpayments().isEmpty()) {
                     throw new CliException("INPAYMENT_JOURNAL_EMPTY",
@@ -3824,12 +3858,7 @@ public class BokfriCli implements Runnable {
                 result.put("committed", commit);
                 result.put("selection", selectedContext(context, company, year));
                 if (output != null) {
-                    SSOutpaymentjournalPrinter printer = runtime.isNormalized()
-                            ? new SSOutpaymentjournalPrinter(company, runtime.hydrateYear(year),
-                                    plan.outpayments(), plan.journalNumber(), plan.to(),
-                                    runtime.getProjects(), runtime.getResultUnits())
-                            : new SSOutpaymentjournalPrinter(new java.util.ArrayList<>(plan.outpayments()),
-                                    plan.journalNumber(), plan.to());
+                    var printer = new SSOutpaymentjournalPrinter(new ArrayList<>(plan.outpayments()), plan.journalNumber(), plan.to());
                     addPdf(result, exportPdf(printer, output, overwrite));
                 }
                 if (commit) {
@@ -3841,7 +3870,7 @@ public class BokfriCli implements Runnable {
                     }
                     for (SSOutpayment item : plan.outpayments()) {
                         item.setEntered();
-                        runtime.markOutpaymentEntered(item);
+                        runtime.database().updateOutpayment(item);
                     }
                     runtime.bumpCounter("outpaymentjournal");
                     runtime.addVoucher(plan.voucher());
@@ -3854,6 +3883,8 @@ public class BokfriCli implements Runnable {
                         : "Outpayment journal " + plan.journalNumber() + " preview\nOutpayments: "
                                 + plan.outpayments().size() + "\nNo changes written");
                 return 0;
+            } catch (NormalizedPaymentJournalService.EmptyJournalException exception) {
+                throw new CliException("INPAYMENT_JOURNAL_EMPTY", "No unbooked outpayments exist in the selected period", exception);
             } catch (IllegalArgumentException exception) {
                 throw new CliException("INPAYMENT_JOURNAL_INVALID", exception.getMessage(), exception);
             } catch (Exception exception) { throw databaseFailure(exception); }
@@ -5033,6 +5064,21 @@ public class BokfriCli implements Runnable {
         return result;
     }
 
+    private static Map<String, Object> normalizedPaymentJournalDetails(NormalizedPaymentJournalService.Preview preview,
+            String kind) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("journalNumber", preview.journalNumber());
+        result.put("from", preview.from());
+        result.put("to", preview.to());
+        result.put(kind + "Numbers", preview.payments().stream().map(NormalizedPaymentJournalService.Payment::number).toList());
+        result.put(kind + "Count", preview.payments().size());
+        result.put("debitTotal", money(preview.rows().stream().map(NormalizedPaymentJournalService.Row::debit)
+                .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add)));
+        result.put("creditTotal", money(preview.rows().stream().map(NormalizedPaymentJournalService.Row::credit)
+                .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add)));
+        return result;
+    }
+
     private static Map<String, Object> inpaymentJournalDetails(InpaymentJournalPlan plan) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("journalNumber", plan.journalNumber());
@@ -5093,7 +5139,7 @@ public class BokfriCli implements Runnable {
         SSVoucher combined = new SSVoucher(0, to);
         combined.setDescription("Inbetalningsjournal nr " + journalNumber);
         for (SSInpayment item : inpayments) {
-            for (SSVoucherRow row : runtime.generateInpaymentVoucher(item).getRows()) {
+            for (SSVoucherRow row : item.generateVoucher().getRows()) {
                 combined.addVoucherRow(new SSVoucherRow(row));
             }
         }
@@ -5118,7 +5164,7 @@ public class BokfriCli implements Runnable {
         // Legacy description text kept for output parity.
         combined.setDescription("Inbetalningsjournal nr " + journalNumber);
         for (SSOutpayment item : outpayments) {
-            for (SSVoucherRow row : runtime.generateOutpaymentVoucher(item).getRows()) {
+            for (SSVoucherRow row : item.generateVoucher().getRows()) {
                 combined.addVoucherRow(new SSVoucherRow(row));
             }
         }
