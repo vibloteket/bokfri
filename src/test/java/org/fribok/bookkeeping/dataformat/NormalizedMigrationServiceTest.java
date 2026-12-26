@@ -5,6 +5,12 @@ import org.fribok.bookkeeping.service.backup.BackupService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import se.swedsoft.bookkeeping.data.SSCreditInvoice;
+import se.swedsoft.bookkeeping.data.SSInvoice;
+import se.swedsoft.bookkeeping.data.SSPeriodicInvoice;
+import se.swedsoft.bookkeeping.data.SSVoucher;
+
+import java.util.function.Consumer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -218,12 +224,36 @@ class NormalizedMigrationServiceTest {
 
     @Test
     void unsupportedPeriodicSubtypeRefusesActivationWithoutReplacingSource(@TempDir Path data) throws Exception {
+        assertUnsupportedPeriodicSource(data, SSCreditInvoice.forPersistence(), "invoice subtype",
+                invoice -> assertThat(invoice).isInstanceOf(SSCreditInvoice.class));
+    }
+
+    @Test
+    void nestedCorrectionGraphRefusesActivationWithoutReplacingSource(@TempDir Path data) throws Exception {
+        var invoice = SSInvoice.forPersistence();
+        var correction = new SSVoucher(41, java.time.LocalDate.of(2010, 3, 10));
+        var original = new SSVoucher(40, java.time.LocalDate.of(2010, 3, 9));
+        original.setDescription("Original linked voucher");
+        correction.setCorrects(original);
+        original.setCorrectedBy(correction);
+        invoice.setVoucher(correction);
+        assertUnsupportedPeriodicSource(data, invoice, "correction-linked voucher", stored -> {
+            var voucher = stored.getStoredVoucher();
+            assertThat(voucher.getNumber()).isEqualTo(41);
+            assertThat(voucher.getCorrects().getNumber()).isEqualTo(40);
+            assertThat(voucher.getCorrects().getDescription()).isEqualTo("Original linked voucher");
+            assertThat(voucher.getCorrects().getCorrectedBy()).isSameAs(voucher);
+        });
+    }
+
+    private static void assertUnsupportedPeriodicSource(Path data, SSInvoice template, String message,
+            Consumer<SSInvoice> verifyTemplate) throws Exception {
         extractFixture(data.resolve("db"));
         HsqlEngineMigrationService.migrateIfRequired(data);
         String url = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
-        var periodic = new se.swedsoft.bookkeeping.data.SSPeriodicInvoice();
+        var periodic = new SSPeriodicInvoice();
         periodic.setNumber(987654);
-        periodic.setTemplate(se.swedsoft.bookkeeping.data.SSCreditInvoice.forPersistence());
+        periodic.setTemplate(template);
         try (var db = DriverManager.getConnection(url, "sa", "");
                 var insert = db.prepareStatement("INSERT INTO tbl_periodicinvoice (number,periodicinvoice,companyid) "
                         + "SELECT ?,?,MIN(id) FROM tbl_company")) {
@@ -232,7 +262,7 @@ class NormalizedMigrationServiceTest {
             assertThat(insert.executeUpdate()).isEqualTo(1);
         }
         assertThatThrownBy(() -> new NormalizedMigrationService(Clock.systemUTC()).migrate(data))
-                .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_UNSUPPORTED");
+                .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_UNSUPPORTED").hasMessageContaining(message);
         assertThat(MigrationRecoveryInspector.inspect(data).kind())
                 .isEqualTo(MigrationRecoveryInspector.RecoveryKind.CLEAN);
         assertThat(data.resolve("db/JFSDB.lck")).doesNotExist();
@@ -242,8 +272,8 @@ class NormalizedMigrationServiceTest {
             statement.setInt(1, periodic.getNumber());
             try (var rows = statement.executeQuery()) {
                 assertThat(rows.next()).isTrue();
-                var stored = (se.swedsoft.bookkeeping.data.SSPeriodicInvoice) rows.getObject(1);
-                assertThat(stored.getStoredTemplate()).isInstanceOf(se.swedsoft.bookkeeping.data.SSCreditInvoice.class);
+                var stored = (SSPeriodicInvoice) rows.getObject(1);
+                verifyTemplate.accept(stored.getStoredTemplate());
                 assertThat(rows.next()).isFalse();
             }
         }
