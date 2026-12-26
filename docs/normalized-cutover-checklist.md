@@ -336,6 +336,16 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] `NormalizedApplicationMigratedAccountingGuiTest`: activate a normalized copy of the
+  v1.0.1 database fixture, select company/year and post a manual voucher via the guarded
+  workspace. Close the workspace, shut down the file database and reopen both. Compare
+  complete ledger, balance sheet and income statement results before and after the posting
+  against an independent copy using legacy storage. Reject legacy singleton JDBC access and
+  check that the active normalized catalogue contains neither legacy tables nor object columns.
+  Linux/Xvfb: 19 focused tests passed, including the fixture and workspace regressions.
+  The existing `NormalizedApplication*Test` display CI selection includes this test.
+  This covers one migrated manual-voucher workflow, not production startup or all of G3.
+
 - [ ] Run normalized GUI workflows for company/year selection, register editing,
   voucher posting/correction, invoices/credits/payments, periodic generation,
   purchasing, stock and custom reports. Cover copy/convert/import/export actions.
