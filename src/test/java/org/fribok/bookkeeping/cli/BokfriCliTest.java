@@ -376,6 +376,69 @@ class BokfriCliTest {
     }
 
     @Test
+    void restoresNormalizedBackupWithoutSerializedMetadataAndRejectsMislabeledCatalog() throws Exception {
+        var mapper = new ObjectMapper();
+        Path source = temporaryDirectory.resolve("normalized-source");
+        Path target = temporaryDirectory.resolve("normalized-restored");
+        Path backup = temporaryDirectory.resolve("normalized.zip");
+        extractLegacyDatabase(source.resolve("db"));
+        String[] ctx = {"--data-dir", source.toString(), "--format", "json"};
+        Result conversion = execute(concat(ctx, "database", "normalize"));
+        assertThat(conversion.exitCode()).as(conversion.stderr()).isZero();
+        String[] selection = {"--company-id", "40", "--year-id", "47"};
+        Path voucher = Files.writeString(temporaryDirectory.resolve("backup-voucher.json"), """
+                {"date":"2008-06-15","description":"Backup round trip","rows":[
+                  {"account":1930,"debit":125.50},{"account":3011,"credit":125.50}]}
+                """);
+        Result posted = execute(concat(concat(ctx, selection), "voucher", "create", "--file", voucher.toString()));
+        assertThat(posted.exitCode()).as(posted.stderr()).isZero();
+        String[] ledger = {"general-ledger", "--account", "1930"};
+        Result before = execute(concat(concat(ctx, selection), ledger));
+        assertThat(before.exitCode()).as(before.stderr()).isZero();
+        assertThat(before.stdout()).contains("Backup round trip");
+        Result created = execute(concat(ctx, "backup", "create", "--output", backup.toString()));
+        assertThat(created.exitCode()).as(created.stderr()).isZero();
+        Result verify = execute(concat(ctx, "backup", "verify", "--file", backup.toString()));
+        assertThat(verify.exitCode()).as(verify.stderr()).isZero();
+        JsonNode metadata = mapper.readTree(verify.stdout());
+        assertThat(metadata.required("dataFormatVersion").intValue()).isEqualTo(3);
+        assertThat(metadata.required("entries").toString()).doesNotContain("backup.info");
+
+        String[] restore = concat(ctx, "backup", "restore", "--file", backup.toString(),
+                "--target-data-dir", target.toString());
+        assertThat(execute(restore).exitCode()).isZero();
+        assertThat(target).doesNotExist();
+        Result restored = execute(concat(restore, "--commit"));
+        assertThat(restored.exitCode()).as(restored.stderr()).isZero();
+        String[] restoredContext = {"--data-dir", target.toString(), "--format", "json"};
+        assertThat(mapper.readTree(execute(concat(restoredContext, "database", "status")).stdout())
+                .required("format").intValue()).isEqualTo(3);
+        Result sourceCompanies = execute(concat(ctx, "company", "list"));
+        Result restoredCompanies = execute(concat(restoredContext, "company", "list"));
+        assertThat(restoredCompanies.exitCode()).as(restoredCompanies.stderr()).isZero();
+        assertThat(mapper.readTree(restoredCompanies.stdout()).required("companies"))
+                .isEqualTo(mapper.readTree(sourceCompanies.stdout()).required("companies"));
+
+        Result after = execute(concat(concat(restoredContext, selection), ledger));
+        assertThat(after.exitCode()).as(after.stderr()).isZero();
+        assertThat(mapper.readTree(after.stdout()).required("rows"))
+                .isEqualTo(mapper.readTree(before.stdout()).required("rows"));
+
+        Path legacy = temporaryDirectory.resolve("legacy-source");
+        Path mislabeled = temporaryDirectory.resolve("mislabeled.zip");
+        assertThat(execute("--data-dir", legacy.toString(), "company", "list").exitCode()).isZero();
+        new org.fribok.bookkeeping.service.backup.BackupService(legacy).create(mislabeled, false, 3);
+        Result rejected = execute(concat(ctx, "backup", "restore", "--file", mislabeled.toString(),
+                "--target-data-dir", target.toString(), "--overwrite", "--commit"));
+        assertThat(rejected.exitCode()).isEqualTo(1);
+        assertThat(rejected.stderr()).contains("Backup manifest does not match the database format");
+        Result afterRejection = execute(concat(restoredContext, "company", "list"));
+        assertThat(afterRejection.exitCode()).as(afterRejection.stderr()).isZero();
+        assertThat(mapper.readTree(afterRejection.stdout())).isEqualTo(mapper.readTree(restoredCompanies.stdout()));
+        assertThat(execute(concat(concat(restoredContext, selection), ledger)).stdout()).isEqualTo(after.stdout());
+    }
+
+    @Test
     void databaseNormalizeRejectsMissingDatabase() throws Exception {
         Path data = temporaryDirectory.resolve("normalize-empty");
 
