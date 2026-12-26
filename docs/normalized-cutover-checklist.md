@@ -389,6 +389,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 integration test reopens staging, verifies the source still reports the legacy
   format, then activates directly and reads the marker without any post-activation writes.
   Linux: all 27 focused migration, activation, recovery and CLI tests passed.
+- [x] Refuse ordinary desktop and CLI startup when normalized staging remains, or the active
+  database is missing and a retained source exists. Check before JDBC/engine upgrade so a CLI
+  open cannot create a fresh database over the interrupted state. A completed swap with a
+  retained source and no staging is still openable by the CLI. The desktop format guard stays
+  in force. Linux: 12 focused recovery, activation and normalized payment-flow tests passed.
 - [ ] Make supported legacy activation an explicit verified staging operation;
   preserve original sources and rollback archives, including failure recovery.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the

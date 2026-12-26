@@ -50,6 +50,31 @@ class MigrationRecoveryInspectorTest {
     }
 
     @Test
+    void ordinaryRuntimeDoesNotCreateAnEmptyDatabaseAfterInterruptedSwap(@TempDir Path data)
+            throws Exception {
+        Path retained = Files.createDirectories(data.resolve("backups/bokfri-normalized-source-1"));
+        Path source = Files.writeString(retained.resolve("JFSDB.script"), "retained source");
+        assertThatThrownBy(() -> org.fribok.bookkeeping.cli.BokfriRuntime.open(data))
+                .isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("ACTIVE_DATABASE_MISSING_SOURCE_RETAINED");
+        assertThat(data.resolve("db")).doesNotExist();
+        assertThat(Files.readString(source)).isEqualTo("retained source");
+    }
+
+    @Test
+    void ordinaryStartupAllowsRetainedSourceWithActiveCatalogButNoStaging(@TempDir Path data)
+            throws Exception {
+        Path active = Files.createDirectories(data.resolve("db"));
+        Files.writeString(active.resolve("JFSDB.properties"), "version=2.5.0");
+        Files.createDirectories(data.resolve("backups/bokfri-normalized-source-1"));
+        MigrationRecoveryInspector.requireOpenable(data);
+        Files.createDirectories(data.resolve(".bokfri-normalized-staging-1"));
+        assertThatThrownBy(() -> MigrationRecoveryInspector.requireOpenable(data))
+                .isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("ACTIVE_DATABASE_WITH_LEFTOVERS");
+    }
+
+    @Test
     void ignoresUnownedTemporaryDirectories(@TempDir Path data) throws Exception {
         Files.createDirectories(data.resolve(".hsqldb-2.5-staging-old"));
         Files.createDirectories(data.resolve(".bokfri-restore-old"));

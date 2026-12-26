@@ -8,6 +8,7 @@ import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.DataMigrationRequiredException;
 import org.fribok.bookkeeping.dataformat.DataMigrationService;
 import org.fribok.bookkeeping.dataformat.HsqlEngineMigrationService;
+import org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.data.util.SSConfig;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
@@ -55,6 +56,7 @@ public class Bookkeeping {    private static final Logger LOG = LoggerFactory.ge
 
         Connection connection = null;
         try {
+            MigrationRecoveryInspector.requireOpenable(Path.get(Path.USER_DATA).toPath());
             HsqlEngineMigrationService.migrateIfRequired(Path.get(Path.USER_DATA).toPath());
             File dbDir = new File(Path.get(Path.USER_DATA), "db");
             boolean databaseExisted = new File(dbDir, "JFSDB.properties").exists();
