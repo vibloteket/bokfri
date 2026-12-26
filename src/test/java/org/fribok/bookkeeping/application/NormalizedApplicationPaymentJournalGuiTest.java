@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.*;
+import se.swedsoft.bookkeeping.data.base.SSSaleRow;
 import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
 
 import javax.swing.*;
@@ -38,7 +39,7 @@ class NormalizedApplicationPaymentJournalGuiTest {
             throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         String url = "jdbc:hsqldb:file:" + temp.resolve("payments") + ";shutdown=true";
-        seed(url);
+        long[] invoiceIds = seed(url);
         var owner = new NormalizedApplicationOwner(() -> {
             assertFalse(SwingUtilities.isEventDispatchThread(), "JDBC on EDT");
             return DriverManager.getConnection(url + ";ifexists=true", "SA", "");
@@ -66,6 +67,25 @@ class NormalizedApplicationPaymentJournalGuiTest {
                     var tabs = (JTabbedPane) find(frame, "workspace-documents");
                     tabs.setSelectedComponent(find(frame, "workspace-payment-journals"));
                     combo(frame, "payment-journal-direction").setSelectedIndex(index);
+                    registration(frame, "invoice").setText(Long.toString(invoiceIds[index]));
+                    registration(frame, "amount").setText("25.00");
+                    registration(frame, "date").setText(DATE.toString());
+                    registration(frame, "text").setText("Partial payment");
+                    button(frame, "payment-registration-preview").doClick();
+                    return null;
+                });
+                await(() -> button(frame, "payment-registration-save").isEnabled());
+                assertThat(edt(() -> status(frame))).contains("71 / 11", "Remaining invoice balance 75");
+                edt(() -> {
+                    registration(frame, "text").setText("Confirmed partial payment");
+                    assertFalse(button(frame, "payment-registration-save").isEnabled());
+                    button(frame, "payment-registration-preview").doClick();
+                    return null;
+                });
+                await(() -> button(frame, "payment-registration-save").isEnabled());
+                edt(() -> { button(frame, "payment-registration-save").doClick(); return null; });
+                await(() -> status(frame).equals("Registered payment 1"));
+                edt(() -> {
                     field(frame, "from").setText(DATE.toString());
                     field(frame, "to").setText(DATE.toString());
                     button(frame, "payment-journal-preview").doClick();
@@ -141,7 +161,8 @@ class NormalizedApplicationPaymentJournalGuiTest {
         });
     }
 
-    private static void seed(String url) throws Exception {
+    private static long[] seed(String url) throws Exception {
+        long[] invoices = new long[2];
         try (var db = DriverManager.getConnection(url, "SA", "")) {
             new SchemaMigrationRunner(CLOCK).migrate(db, NormalizedSchemaMigrations.load());
             DataFormatManager.recordVersion(db, 3);
@@ -151,6 +172,10 @@ class NormalizedApplicationPaymentJournalGuiTest {
                 var company = new SSNewCompany();
                 company.setId(id);
                 company.setName("Company " + id);
+                company.getDefaultAccounts().put(SSDefaultAccount.InPayment, 1930);
+                company.getDefaultAccounts().put(SSDefaultAccount.OutPayment, 1930);
+                company.getDefaultAccounts().put(SSDefaultAccount.CustomerClaim, 1510);
+                company.getDefaultAccounts().put(SSDefaultAccount.SupplierDebt, 2440);
                 writer.addCompany(db, company);
                 var year = new SSNewAccountingYear();
                 year.setId(id - 60);
@@ -160,6 +185,30 @@ class NormalizedApplicationPaymentJournalGuiTest {
                 accounts.setAccounts(new ArrayList<>(List.of(new SSAccount(1510), new SSAccount(1930), new SSAccount(2440))));
                 year.setAccountPlan(accounts);
                 writer.addAccountingYear(db, id, year);
+                if (id == 71) {
+                    var customer = SSInvoice.forPersistence();
+                    customer.setNumber(7);
+                    customer.setLocalDate(DATE.minusDays(1));
+                    customer.setEntered(true);
+                    customer.setTaxFree(true);
+                    customer.setCurrencyRate(BigDecimal.ONE);
+                    var line = new SSSaleRow();
+                    line.setQuantity(BigDecimal.ONE);
+                    line.setUnitprice(new BigDecimal("100"));
+                    customer.getRows().add(line);
+                    invoices[0] = new NormalizedInvoiceStore(db).addInvoice(id, customer);
+                    var supplier = SSSupplierInvoice.forPersistence();
+                    supplier.setNumber(8);
+                    supplier.setLocalDate(DATE.minusDays(1));
+                    supplier.setEntered(true);
+                    supplier.setCurrencyRate(BigDecimal.ONE);
+                    var cost = new SSSupplierInvoiceRow();
+                    cost.setQuantity(1);
+                    cost.setUnitprice(new BigDecimal("100"));
+                    supplier.getRows().add(cost);
+                    invoices[1] = new NormalizedSupplierInvoiceStore(db).addSupplierInvoice(id, supplier);
+                    continue;
+                }
                 var in = SSInpayment.forPersistence();
                 in.setNumber(1);
                 in.setLocalDate(DATE);
@@ -183,11 +232,15 @@ class NormalizedApplicationPaymentJournalGuiTest {
             }
             db.commit();
         }
+        return invoices;
     }
 
     private static JButton button(Container root, String name) { return (JButton) find(root, name); }
     private static JComboBox<?> combo(Container root, String name) { return (JComboBox<?>) find(root, name); }
     private static JTextField field(Container root, String name) { return (JTextField) find(root, "payment-journal-" + name); }
+    private static JTextField registration(Container root, String name) {
+        return (JTextField) find(root, "payment-registration-" + name);
+    }
     private static String status(Container root) { return ((JTextArea) find(root, "payment-journal-status")).getText(); }
 
     private static Component find(Component root, String name) {
