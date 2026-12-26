@@ -340,27 +340,39 @@ jobs:
       if: runner.os == 'Windows'
       shell: bash
       run: |
-        jpackage --verbose \
-          --type msi \
-          --name "$APP_NAME" \
-          --app-version "$PACKAGE_VERSION" \
-          --app-image "dist/$APP_NAME" \
-          --dest dist \
-          --resource-dir packaging/windows \
-          --win-upgrade-uuid "$WINDOWS_UPGRADE_UUID" \
-          --win-menu \
-          --win-shortcut
+        MSI_RESOURCES=target/windows-msi-resources
+        mkdir -p "$MSI_RESOURCES"
+        cp packaging/windows/main.wxs "$MSI_RESOURCES/"
+        cp packaging/windows/preserve-install-files.wsf "$MSI_RESOURCES/$APP_NAME-post-image.wsf"
+        package_msi() {
+          jpackage --verbose \
+            --type msi \
+            --name "$APP_NAME" \
+            --app-version "$1" \
+            --app-image "dist/$APP_NAME" \
+            --dest "$2" \
+            --resource-dir "$MSI_RESOURCES" \
+            --win-upgrade-uuid "$WINDOWS_UPGRADE_UUID" \
+            --win-dir-chooser \
+            --win-menu \
+            --win-shortcut
+        }
+        package_msi "$PACKAGE_VERSION" dist
+        # Same product family, distinct older MSI identity; never published.
+        package_msi 0.0.1 target/msi-upgrade-fixture
 
     - name: Test Windows MSI installation
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
         $msi = Get-ChildItem -Path dist -Filter *.msi | Select-Object -First 1
-        if ($null -eq $msi) {
-          throw "No MSI package was created"
+        $olderMsi = Get-ChildItem -Path target/msi-upgrade-fixture -Filter *.msi | Select-Object -First 1
+        if ($null -eq $msi -or $null -eq $olderMsi) {
+          throw "Missing release or upgrade-fixture MSI"
         }
         ./scripts/TestWindowsMsi.ps1 `
           -Msi $msi.FullName `
+          -PreviousMsi $olderMsi.FullName `
           -CliName $env:CLI_NAME `
           -CliCommand $env:CLI_COMMAND `
           -AppName $env:APP_NAME `

@@ -3,6 +3,9 @@ param(
     [string]$Msi,
 
     [Parameter(Mandatory = $true)]
+    [string]$PreviousMsi,
+
+    [Parameter(Mandatory = $true)]
     [string]$CliName,
 
     [Parameter(Mandatory = $true)]
@@ -15,36 +18,30 @@ param(
     [string]$AppSubdir
 )
 
-$ErrorActionPreference = "Stop"
-
-$msiPath = (Resolve-Path $Msi).Path
-$testRoot = Join-Path $env:RUNNER_TEMP ("bokfri-msi-" + [Guid]::NewGuid().ToString("N"))
-$installRoot = Join-Path $env:ProgramFiles $AppName
-$installLog = Join-Path $testRoot "install.log"
-$uninstallLog = Join-Path $testRoot "uninstall.log"
+$ErrorActionPreference = 'Stop'
+$msiPath = (Resolve-Path -LiteralPath $Msi).Path
+$previousPath = (Resolve-Path -LiteralPath $PreviousMsi).Path
+$testRoot = Join-Path $env:RUNNER_TEMP ("bokfri-msi-" + [Guid]::NewGuid().ToString('N'))
+$defaultRoot = Join-Path $env:ProgramFiles $AppName
+$customRoot = Join-Path $testRoot 'Custom Program Folder'
 $userData = Join-Path $env:LOCALAPPDATA $AppSubdir
-$marker = Join-Path $userData "msi-uninstall-must-preserve-data.txt"
-$binDirectory = Join-Path $installRoot "bin"
-$installedCommand = Join-Path $binDirectory "$CliCommand.cmd"
-$pathBeforeInstall = [Environment]::GetEnvironmentVariable("Path", "Machine")
-$installed = $false
-$failure = $null
-
-New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
+$userMarker = Join-Path $userData ('msi-user-data-' + [Guid]::NewGuid().ToString('N') + '.txt')
+$customMarker = Join-Path $customRoot 'not-owned-by-msi.txt'
+$pathBeforeInstall = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+$processPath = $env:Path
+$desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+$programs = [Environment]::GetFolderPath('CommonPrograms')
+$shortcutShell = New-Object -ComObject WScript.Shell
 
 function Invoke-Msi {
-    param(
-        [string[]]$Arguments,
-        [string]$Operation
-    )
+    param([string]$Operation, [string[]]$Arguments)
 
-    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
-    $startInfo.FileName = "msiexec.exe"
+    $log = Join-Path $testRoot "$Operation.log"
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new('msiexec.exe')
     $startInfo.UseShellExecute = $false
-    foreach ($argument in $Arguments) {
+    foreach ($argument in ($Arguments + @('/qn', '/norestart', '/l*v', $log))) {
         $startInfo.ArgumentList.Add($argument)
     }
-
     $process = [System.Diagnostics.Process]::Start($startInfo)
     $process.WaitForExit()
     if ($process.ExitCode -notin @(0, 3010)) {
@@ -52,106 +49,158 @@ function Invoke-Msi {
     }
 }
 
-try {
-    Invoke-Msi -Operation "MSI installation" -Arguments @(
-        "/i", $msiPath,
-        "/qn", "/norestart",
-        "/l*v", $installLog
-    )
-    $installed = $true
+function Get-MsiValue {
+    param([string]$Package, [string]$Sql)
 
-    $cli = Join-Path $installRoot "$CliName.exe"
-    if (-not (Test-Path -LiteralPath $cli -PathType Leaf)) {
-        throw "Installed CLI launcher was not found at $cli"
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($Package, 0))
+    $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database, @($Sql))
+    try {
+        [void]$view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
+        $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+        if ($null -ne $record) {
+            return $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, @(1))
+        }
     }
-    if (-not (Test-Path -LiteralPath $installedCommand -PathType Leaf)) {
-        throw "Installed CLI command was not found at $installedCommand"
+    finally {
+        [void]$view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null)
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($database)
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
+    }
+}
+
+function Assert-DirectoryChooser {
+    $dialog = Get-MsiValue $msiPath 'SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''InstallDirDlg'''
+    $navigation = Get-MsiValue $msiPath 'SELECT `Argument` FROM `ControlEvent` WHERE `Dialog_` = ''WelcomeDlg'' AND `Event` = ''NewDialog'' AND `Argument` = ''InstallDirDlg'''
+    $property = Get-MsiValue $msiPath 'SELECT `Value` FROM `Property` WHERE `Property` = ''WIXUI_INSTALLDIR'''
+    if ($dialog -ne 'InstallDirDlg' -or $navigation -ne $dialog -or $property -ne 'INSTALLDIR') {
+        throw 'The interactive MSI must route from Welcome to a dialog for changing INSTALLDIR'
+    }
+}
+
+function Get-StartMenuShortcut {
+    Get-ChildItem -LiteralPath $programs -Filter "$AppName.lnk" -File -Recurse
+}
+
+function Assert-Installed {
+    param([string]$InstallRoot)
+
+    $gui = Join-Path $InstallRoot "$AppName.exe"
+    $cli = Join-Path $InstallRoot "$CliName.exe"
+    $bin = Join-Path $InstallRoot 'bin'
+    $command = Join-Path $bin "$CliCommand.cmd"
+    foreach ($file in @($gui, $cli, $command)) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            throw "Installed file was not found: $file"
+        }
     }
 
-    $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
-    $pathEntries = $machinePath -split ";" | ForEach-Object { $_.TrimEnd("\\") }
-    if ($pathEntries -notcontains $binDirectory.TrimEnd("\\")) {
-        throw "MSI did not add $binDirectory to the machine PATH"
+    $startMenu = @(Get-StartMenuShortcut)
+    if ($startMenu.Count -ne 1) {
+        throw "Expected one Start menu shortcut for $AppName, found $($startMenu.Count)"
+    }
+    foreach ($link in @($startMenu[0].FullName, (Join-Path $desktop "$AppName.lnk"))) {
+        if (-not (Test-Path -LiteralPath $link -PathType Leaf) -or
+            $shortcutShell.CreateShortcut($link).TargetPath -ne $gui) {
+            throw "Shortcut $link does not target $gui"
+        }
     }
 
-    # Emulate a newly opened terminal: the current CI process does not receive the
-    # installer environment broadcast automatically.
+    $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $pathEntries = @($machinePath -split ';' | Where-Object { $_.TrimEnd('\') -eq $bin })
+    if ($pathEntries.Count -ne 1) {
+        throw "Expected $bin exactly once in the machine PATH"
+    }
+    # The current CI process does not receive the installer environment broadcast.
     $env:Path = "$machinePath;$([Environment]::GetEnvironmentVariable('Path', 'User'))"
     $resolved = Get-Command $CliCommand -CommandType Application -ErrorAction Stop
-    if ($resolved.Source -ne $installedCommand) {
-        throw "$CliCommand resolved to $($resolved.Source), expected $installedCommand"
+    if ($resolved.Source -ne $command) {
+        throw "$CliCommand resolved to $($resolved.Source), expected $command"
     }
-
     $versionOutput = & $resolved.Source --format json version 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "Installed CLI version command failed with exit code $LASTEXITCODE`: $versionOutput"
+    if ($LASTEXITCODE -ne 0 -or ($versionOutput | Out-String | ConvertFrom-Json).title -ne 'Bokfri') {
+        throw "Installed CLI version command failed: $versionOutput"
     }
-    try {
-        $version = ($versionOutput | Out-String) | ConvertFrom-Json
-    }
-    catch {
-        throw "Installed CLI version command did not return JSON: $versionOutput"
-    }
-    if ($version.title -ne "Bokfri") {
-        throw "Installed CLI version command returned unexpected title: $($version.title)"
-    }
-
-    New-Item -ItemType Directory -Force -Path $userData | Out-Null
-    Set-Content -LiteralPath $marker -Value "Bokfri user data must survive MSI uninstall." -Encoding UTF8
 }
-catch {
-    $failure = $_
+
+function Assert-Uninstalled {
+    param([string]$InstallRoot)
+
+    foreach ($file in @("$AppName.exe", "$CliName.exe", "bin\$CliCommand.cmd")) {
+        if (Test-Path -LiteralPath (Join-Path $InstallRoot $file)) {
+            throw "MSI uninstall left $file under $InstallRoot"
+        }
+    }
+    if ((Get-StartMenuShortcut) -or (Test-Path -LiteralPath (Join-Path $desktop "$AppName.lnk"))) {
+        throw 'MSI uninstall left a shortcut behind'
+    }
+    if ([Environment]::GetEnvironmentVariable('Path', 'Machine') -ne $pathBeforeInstall) {
+        throw 'MSI uninstall did not restore the machine PATH exactly'
+    }
+    if (-not (Test-Path -LiteralPath $userMarker -PathType Leaf)) {
+        throw "MSI uninstall removed Bokfri user data: $userMarker"
+    }
+}
+
+New-Item -ItemType Directory -Force -Path $testRoot, $customRoot, $userData | Out-Null
+Set-Content -LiteralPath $userMarker -Value 'Bokfri user data must survive MSI uninstall.'
+Set-Content -LiteralPath $customMarker -Value 'Unrelated files must survive upgrade and uninstall.'
+$installedMsi = $null
+$passed = $false
+try {
+    Assert-DirectoryChooser
+
+    Invoke-Msi default-install @('/i', $msiPath)
+    $installedMsi = $msiPath
+    Assert-Installed $defaultRoot
+    Invoke-Msi default-uninstall @('/x', $msiPath)
+    $installedMsi = $null
+    Assert-Uninstalled $defaultRoot
+
+    Invoke-Msi custom-install @('/i', $previousPath, "INSTALLDIR=$customRoot")
+    $installedMsi = $previousPath
+    Assert-Installed $customRoot
+    # Do not supply INSTALLDIR again: the upgrade must find the installed location.
+    Invoke-Msi custom-upgrade @('/i', $msiPath)
+    $installedMsi = $msiPath
+    Assert-Installed $customRoot
+    if (Test-Path -LiteralPath (Join-Path $defaultRoot "$AppName.exe")) {
+        throw 'Upgrade also installed Bokfri in the default folder'
+    }
+    $oldCode = Get-MsiValue $previousPath 'SELECT `Value` FROM `Property` WHERE `Property` = ''ProductCode'''
+    $registered = Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$oldCode" -ErrorAction SilentlyContinue
+    if ($null -ne $registered) {
+        throw "Upgrade did not remove the previous product ($oldCode)"
+    }
+    Invoke-Msi custom-uninstall @('/x', $msiPath)
+    $installedMsi = $null
+    Assert-Uninstalled $customRoot
+    if (-not (Test-Path -LiteralPath $customMarker -PathType Leaf)) {
+        throw 'Upgrade or uninstall removed an unrelated file in the custom folder'
+    }
+    $passed = $true
 }
 finally {
-    if ($installed) {
+    if ($null -ne $installedMsi) {
         try {
-            Invoke-Msi -Operation "MSI uninstall" -Arguments @(
-                "/x", $msiPath,
-                "/qn", "/norestart",
-                "/l*v", $uninstallLog
-            )
+            Invoke-Msi cleanup-uninstall @('/x', $installedMsi)
         }
         catch {
-            if ($null -eq $failure) {
-                $failure = $_
-            } else {
-                Write-Error $_
-            }
+            Write-Warning $_
+        }
+    }
+    $env:Path = $processPath
+    Remove-Item -LiteralPath $userMarker -Force -ErrorAction SilentlyContinue
+    if ($passed) {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force
+    }
+    else {
+        Get-ChildItem -LiteralPath $testRoot -Filter '*.log' | ForEach-Object {
+            Write-Host "--- $($_.Name) (tail) ---"
+            Get-Content -LiteralPath $_.FullName -Tail 100
         }
     }
 }
 
-if ($null -ne $failure) {
-    if (Test-Path $installLog) {
-        Write-Host "--- MSI install log (tail) ---"
-        Get-Content $installLog -Tail 120
-    }
-    if (Test-Path $uninstallLog) {
-        Write-Host "--- MSI uninstall log (tail) ---"
-        Get-Content $uninstallLog -Tail 120
-    }
-    throw $failure
-}
-
-$cliAfterUninstall = Join-Path $installRoot "$CliName.exe"
-if (Test-Path -LiteralPath $cliAfterUninstall) {
-    throw "MSI uninstall left the CLI launcher behind: $cliAfterUninstall"
-}
-if (Test-Path -LiteralPath $installedCommand) {
-    throw "MSI uninstall left the CLI command behind: $installedCommand"
-}
-$pathAfterUninstall = [Environment]::GetEnvironmentVariable("Path", "Machine")
-if ($pathAfterUninstall -ne $pathBeforeInstall) {
-    throw "MSI uninstall did not restore the machine PATH exactly"
-}
-if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
-    throw "MSI uninstall removed Bokfri user data: $marker"
-}
-
-Remove-Item -LiteralPath $marker -Force
-if ((Test-Path $userData) -and -not (Get-ChildItem -LiteralPath $userData -Force)) {
-    Remove-Item -LiteralPath $userData -Force
-}
-Remove-Item -LiteralPath $testRoot -Recurse -Force
-
-Write-Host "Bokfri MSI install/use/uninstall test passed: $([IO.Path]::GetFileName($msiPath))"
+Write-Host "Bokfri MSI dialog, default install and custom install/upgrade/uninstall tests passed."

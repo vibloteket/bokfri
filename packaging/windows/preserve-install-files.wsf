@@ -1,0 +1,27 @@
+<job>
+  <script language="JScript"><![CDATA[
+    // JDK 21 jpackage runs this hook after generating bundle.wxf and before WiX.
+    // Its recursive uninstaller must not delete unrelated files in a chosen folder.
+    var fso = new ActiveXObject("Scripting.FileSystemObject");
+    var config = fso.GetParentFolderName(WScript.ScriptFullName);
+    var bundle = fso.BuildPath(config, "bundle.wxf");
+    var xml = new ActiveXObject("Msxml2.DOMDocument.6.0");
+    xml.async = false;
+    xml.setProperty("SelectionNamespaces", "xmlns:w='http://schemas.microsoft.com/wix/2006/wi' xmlns:u='http://schemas.microsoft.com/wix/UtilExtension'");
+    if (!xml.load(bundle)) {
+        throw new Error(xml.parseError.reason);
+    }
+    var cleanup = xml.selectNodes("//w:DirectoryRef[@Id='INSTALLDIR']/w:Component/u:RemoveFolderEx");
+    if (cleanup.length !== 1) {
+        throw new Error("Expected exactly one jpackage recursive uninstall action for INSTALLDIR");
+    }
+    var component = cleanup.item(0).parentNode;
+    var refs = xml.selectNodes("//w:ComponentGroup[@Id='Files']/w:ComponentRef[@Id='" + component.getAttribute("Id") + "']");
+    if (refs.length !== 1) {
+        throw new Error("Expected exactly one reference to the recursive uninstall component");
+    }
+    refs.item(0).parentNode.removeChild(refs.item(0));
+    component.parentNode.removeChild(component);
+    xml.save(bundle);
+  ]]></script>
+</job>
