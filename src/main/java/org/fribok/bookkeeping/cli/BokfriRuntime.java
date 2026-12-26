@@ -1,6 +1,7 @@
 package org.fribok.bookkeeping.cli;
 
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.HsqlEngineMigrationService;
@@ -15,7 +16,6 @@ import org.fribok.bookkeeping.dataformat.NormalizedSaleValuesStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.service.SaleValuesData;
 import org.fribok.bookkeeping.dataformat.NormalizedSupplierInvoiceStore;
-import se.swedsoft.bookkeeping.calc.math.SSVoucherMath;
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSAccountPlan;
 import se.swedsoft.bookkeeping.data.SSCustomer;
@@ -39,7 +39,6 @@ import se.swedsoft.bookkeeping.data.common.SSUnit;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -96,15 +95,22 @@ public final class BokfriRuntime implements AutoCloseable {
 
     public static BokfriRuntime open(Path dataDir)
             throws IOException, SQLException, ClassNotFoundException {
+        return open(dataDir, false);
+    }
+
+    static BokfriRuntime open(Path dataDir, boolean requireExisting)
+            throws IOException, SQLException, ClassNotFoundException {
         MigrationRecoveryInspector.requireOpenable(dataDir);
         HsqlEngineMigrationService.migrateIfRequired(dataDir);
         Path databaseDirectory = dataDir.toAbsolutePath().normalize().resolve("db");
-        Files.createDirectories(databaseDirectory);
+        if (!requireExisting) {
+            Files.createDirectories(databaseDirectory);
+        }
         boolean databaseExisted = Files.exists(databaseDirectory.resolve("JFSDB.properties"));
         Class.forName("org.hsqldb.jdbcDriver");
         String databasePath = databaseDirectory.resolve("JFSDB").toString();
         Connection connection = DriverManager.getConnection(
-                "jdbc:hsqldb:file:" + databasePath, "sa", "");
+                "jdbc:hsqldb:file:" + databasePath + (requireExisting ? ";ifexists=true" : ""), "sa", "");
         try {
             connection.setAutoCommit(false);
             int format = DataFormatManager.detect(connection);
@@ -651,49 +657,23 @@ public final class BokfriRuntime implements AutoCloseable {
         return invoice.generateVoucher();
     }
 
-    /** Generates the booking voucher for an inpayment in the active storage. */
-    public SSVoucher generateInpaymentVoucher(SSInpayment inpayment) throws SQLException {
-        if (!isNormalized()) return inpayment.generateVoucher();
-        var accounts = currentAccountPlan();
-        var projects = getProjects();
-        var units = getResultUnits();
-        var voucher = inpayment.generateUncompressedVoucher(accounts);
-        validatePaymentPosting(accounts, voucher, "Inpayment " + inpayment.getNumber());
-        voucher = SSVoucherMath.compress(voucher, accounts.getAccounts(), projects, units);
-        inpayment.setVoucher(voucher);
-        return voucher;
+    NormalizedPaymentJournalService.Plan planPaymentJournal(NormalizedPaymentJournalService.Direction direction,
+            java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
+        var year = normalizedStore().getCurrentYear();
+        if (year == null) throw new SQLException("No selected accounting year");
+        return new NormalizedPaymentJournalService(connection, Clock.systemUTC())
+                .plan(direction, requireCurrentCompany().getId(), year.getId(), from, to);
     }
 
-    /** Generates the booking voucher for an outpayment in the active storage. */
-    public SSVoucher generateOutpaymentVoucher(SSOutpayment outpayment) throws SQLException {
-        if (!isNormalized()) return outpayment.generateVoucher();
-        var accounts = currentAccountPlan();
-        var projects = getProjects();
-        var units = getResultUnits();
-        var voucher = outpayment.generateUncompressedVoucher(accounts);
-        validatePaymentPosting(accounts, voucher, "Outpayment " + outpayment.getNumber());
-        voucher = SSVoucherMath.compress(voucher, accounts.getAccounts(), projects, units);
-        outpayment.setVoucher(voucher);
-        return voucher;
-    }
-
-    private static void validatePaymentPosting(SSAccountPlan accounts, SSVoucher voucher, String payment) {
-        BigDecimal debit = BigDecimal.ZERO;
-        BigDecimal credit = BigDecimal.ZERO;
-        for (var row : voucher.getRows()) {
-            if (row.isCrossed()) continue;
-            var d = row.getDebet() == null ? BigDecimal.ZERO : row.getDebet();
-            var c = row.getCredit() == null ? BigDecimal.ZERO : row.getCredit();
-            if (d.signum() == 0 && c.signum() == 0) continue;
-            if (accounts.getAccount(row.getAccountNr()) == null) {
-                throw new IllegalArgumentException(payment + " has a posting without an account in the selected year");
-            }
-            debit = debit.add(d);
-            credit = credit.add(c);
+    int commitPaymentJournal(NormalizedPaymentJournalService.Plan plan) throws SQLException {
+        var year = normalizedStore().getCurrentYear();
+        if (year == null || year.getId() != plan.preview().year()
+                || requireCurrentCompany().getId() != plan.preview().company()) {
+            throw new SQLException("Payment journal plan does not match current selection");
         }
-        if (debit.compareTo(credit) != 0) {
-            throw new IllegalArgumentException(payment + " does not balance");
-        }
+        var posted = new NormalizedPaymentJournalService(connection, Clock.systemUTC()).post(plan);
+        connection.commit();
+        return posted.voucherNumber();
     }
 
     /** Marks a credit invoice as booked and stores its voucher snapshot. */
@@ -725,26 +705,6 @@ public final class BokfriRuntime implements AutoCloseable {
             return;
         }
         database().updateSupplierCreditInvoice(invoice);
-    }
-
-    /** Marks an inpayment as booked and stores its voucher snapshots. */
-    public void markInpaymentEntered(SSInpayment inpayment) throws SQLException {
-        if (isNormalized()) {
-            inpaymentStore.markEntered(requireCurrentCompany().getId(), inpayment.getNumber(),
-                    inpayment.getVoucher(), inpayment.getStoredDifference());
-            return;
-        }
-        database().updateInpayment(inpayment);
-    }
-
-    /** Marks an outpayment as booked and stores its voucher snapshots. */
-    public void markOutpaymentEntered(SSOutpayment outpayment) throws SQLException {
-        if (isNormalized()) {
-            outpaymentStore.markEntered(requireCurrentCompany().getId(), outpayment.getNumber(),
-                    outpayment.getVoucher(), outpayment.getStoredDifference());
-            return;
-        }
-        database().updateOutpayment(outpayment);
     }
 
     /** Lists the credit invoices of the selected company from the active storage. */

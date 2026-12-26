@@ -7,10 +7,11 @@ import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
-import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
-import org.fribok.bookkeeping.service.year.AccountingYearService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
+import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -158,6 +159,57 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Previews the exact journal in this lease without persisting any changes. */
+        public PaymentJournalPreview previewPaymentJournal(NormalizedPaymentJournalService.Direction direction,
+                LocalDate from, LocalDate to) throws SQLException {
+            synchronized (gate) {
+                try (var connection = openLease(this)) {
+                    connection.setAutoCommit(false);
+                    try {
+                        var plan = new NormalizedPaymentJournalService(connection, clock)
+                                .plan(direction, company.id(), year.id(), from, to);
+                        connection.rollback();
+                        requireLease(this);
+                        return new PaymentJournalPreview(this, plan);
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                }
+            }
+        }
+
+        /** Confirms a single-use token under the shared writer gate and commit uncertainty guard. */
+        public NormalizedPaymentJournalService.Preview postPaymentJournal(PaymentJournalPreview token)
+                throws SQLException {
+            Objects.requireNonNull(token);
+            synchronized (gate) {
+                requireLease(this);
+                if (token.selection != this || token.used) {
+                    throw new IllegalArgumentException("Payment journal confirmation is no longer valid");
+                }
+                token.used = true;
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setAutoCommit(false);
+                    try {
+                        var posted = new NormalizedPaymentJournalService(connection, clock).post(token.plan);
+                        connection.commit();
+                        committed = true;
+                        return posted;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) {
+                        throw new SQLException("Payment journal committed but connection close failed; do not retry", failure);
+                    }
+                    throw failure;
+                }
+            }
+        }
+
         public NormalizedCustomerInvoiceCreation.Created createCustomerInvoice(NormalizedCustomerInvoiceCreation.Draft draft)
                 throws SQLException {
             return createInvoice(connection -> new NormalizedCustomerInvoiceCreation(connection, clock)
@@ -221,6 +273,19 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         public NormalizedPaymentRegistrationService.Preview payment() { return plan.preview(); }
+    }
+
+    public static final class PaymentJournalPreview {
+        private final Selection selection;
+        private final NormalizedPaymentJournalService.Plan plan;
+        private boolean used;
+
+        private PaymentJournalPreview(Selection selection, NormalizedPaymentJournalService.Plan plan) {
+            this.selection = selection;
+            this.plan = plan;
+        }
+
+        public NormalizedPaymentJournalService.Preview journal() { return plan.preview(); }
     }
 
     @FunctionalInterface

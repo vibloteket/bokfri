@@ -373,7 +373,10 @@ class BokfriCliRevenueReportTest {
                         "--output", pdf.toString()));
                 Result preview = execute(args.toArray(String[]::new));
                 assertThat(preview.code()).as(preview.error()).isZero();
-                assertThat(new ObjectMapper().readTree(preview.output()).path("committed").asBoolean()).isFalse();
+                var previewJson = new ObjectMapper().readTree(preview.output());
+                assertThat(previewJson.required("committed").asBoolean()).isFalse();
+                assertThat(previewJson.required("debitTotal").asText()).isEqualTo("25.00");
+                assertThat(previewJson.required("creditTotal").asText()).isEqualTo("25.00");
                 String text = text(pdf);
                 assertThat(text).contains("Selected journal company", "Selected payment").doesNotContain("Other");
                 if (normalized) {

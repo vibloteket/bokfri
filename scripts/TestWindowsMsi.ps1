@@ -15,7 +15,9 @@ param(
     [string]$AppName,
 
     [Parameter(Mandatory = $true)]
-    [string]$AppSubdir
+    [string]$AppSubdir,
+
+    [string]$PortableZip
 )
 
 $ErrorActionPreference = 'Stop'
@@ -154,6 +156,10 @@ try {
     Invoke-Msi default-install @('/i', $msiPath)
     $installedMsi = $msiPath
     Assert-Installed $defaultRoot
+    if ($PortableZip) {
+        & "$PSScriptRoot/TestWindowsPortable.ps1" -Zip $PortableZip -InstalledRoot $defaultRoot `
+            -AppName $AppName -CliName $CliName -AppSubdir $AppSubdir
+    }
     Invoke-Msi default-uninstall @('/x', $msiPath)
     $installedMsi = $null
     Assert-Uninstalled $defaultRoot
