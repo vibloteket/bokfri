@@ -74,9 +74,23 @@ be checked against actual GUI commands, model setters, copy methods and triggers
 - [ ] Specify the handling of already-V20 incomplete/manual catalogues. Recovery
   currently refuses them. Do not build speculative repair tooling unless a real
   supported fixture needs it; keep refusal and manual assessment documented.
-- [ ] Establish the supported historical fixture matrix, including correction
-  graphs, nullable/duplicate historical values, decimal precision and old class
-  variants listed in the design's open points. State exclusions explicitly.
+- [ ] Extend the historical source matrix below with correction graphs, nullable/duplicate
+  historical values, decimal precision and old class variants listed in the design's open points.
+
+| Source | Evidence and scope |
+|---|---|
+| Released v1.0.1 database, HSQLDB 1.8, unmarked format 1 | `NormalizedMigrationServiceTest` exercises staged engine upgrade, normalization and file reopen on the frozen public fixture. |
+| Explicit format 2, HSQLDB 2.5 | A separate copy of the same fixture is upgraded and marked with the legacy migrator before normalization. The durable accounting-core and account-plan fingerprints match direct normalization of the format-1 copy. This is not a native format-2 release fixture. |
+| v1.0.1 full backup with serialized `backup.info` | #342 verified isolated restore and normalization against the direct fixture on Linux, Windows and macOS. This does not claim support for backups from other releases. |
+| Released v1.3.0 native format-2 database and separate full backup | `NativeV130NormalizationTest` (#353) verifies both routes against the complete release-captured ledger, balance sheet and income statement. The fixture contains one posted voucher; this does not establish parity for other document types. |
+| Periodic invoice with a credit subtype as its template | Full migration of an augmented fixture refuses activation with `PERIODIC_SNAPSHOT_UNSUPPORTED`; the reopened legacy record retains its subtype. Linked nested correction graphs have separate converter-level rejection tests, not full migration coverage. |
+| Older normalized V18/V19 | The dedicated catalog/snapshot recovery commands above are narrower than a fresh migration. Existing or partial V20 catalogues are not silently repaired. |
+
+Linux: 20 focused tests passed with the interrupted-startup guard (#349) integrated:
+7 migration tests, 2 native v1.3.0 tests, 6 recovery-inspector tests and 5 activation
+service tests. This includes format-2 parity, full-path subtype refusal and release
+of the source file lock on refusal. A portable #74 archive is not required for these
+physical backup and recovery paths.
 
 These are compatibility gates. They are not permission to overwrite accounting
 entered after normalization, invent missing snapshots or migrate automatically
