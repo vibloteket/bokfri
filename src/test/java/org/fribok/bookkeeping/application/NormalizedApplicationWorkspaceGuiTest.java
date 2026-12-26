@@ -82,6 +82,81 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void createsCustomerAndSupplierInvoicesInSelectedWorkspaceAndReloadsBothRegisters() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var register = new org.fribok.bookkeeping.dataformat.NormalizedRegisterStore(f.anchor);
+            var customer = se.swedsoft.bookkeeping.data.SSCustomer.forPersistence();
+            customer.setNumber("C1");
+            customer.setName("New customer");
+            register.addCustomer(71, customer);
+            var supplier = se.swedsoft.bookkeeping.data.SSSupplier.forPersistence();
+            supplier.setNumber("S1");
+            supplier.setName("New supplier");
+            register.addSupplier(71, supplier);
+            f.anchor.commit();
+            try (var ui = new Host(f)) {
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                for (int index = 0; index < 2; index++) {
+                    boolean outgoing = index == 1;
+                    int tab = index;
+                    edt(() -> {
+                        ((JTabbedPane) find(ui.workspace, "workspace-documents")).setSelectedIndex(tab);
+                        assertTrue(button(ui, "invoice-create").isEnabled());
+                        SwingUtilities.invokeLater(() -> button(ui, "invoice-create").doClick());
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> invoiceDialog(ui) != null));
+                    edt(() -> {
+                        var dialog = invoiceDialog(ui);
+                        for (var field : java.util.Map.of("party", outgoing ? "S1" : "C1",
+                                "date", "2026-03-01", "due", "2026-03-31", "description", "Manual row",
+                                "quantity", "1", "price", "100", "account", outgoing ? "4010" : "3010").entrySet()) {
+                            ((JTextField) find(dialog, "invoice-create-" + field.getKey())).setText(field.getValue());
+                        }
+                        if (!outgoing) {
+                            ((JComboBox<?>) find(dialog, "invoice-create-tax")).setSelectedItem(
+                                    se.swedsoft.bookkeeping.data.common.SSTaxCode.TAXRATE_0);
+                        }
+                        ((JButton) find(dialog, "invoice-create-save")).doClick();
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> invoiceDialog(ui) == null));
+                }
+                loaded(ui, 71, 2);
+            }
+            try (var reopened = new Host(f)) {
+                ready(reopened);
+                apply(reopened, 71, 11);
+                loaded(reopened, 71, 2);
+                edt(() -> {
+                    for (String name : List.of("normalized-invoices", "normalized-supplier-invoices")) {
+                        var model = table(reopened, name).getModel();
+                        int row = java.util.stream.IntStream.range(0, model.getRowCount())
+                                .filter(i -> Integer.valueOf(2).equals(model.getValueAt(i, 1))).findFirst().orElseThrow();
+                        assertEquals(name.contains("supplier") ? "New supplier" : "New customer", model.getValueAt(row, 3));
+                        assertEquals(0, new java.math.BigDecimal("100").compareTo((java.math.BigDecimal) model.getValueAt(row, 5)));
+                        assertEquals(false, model.getValueAt(row, 7));
+                    }
+                    return null;
+                });
+                apply(reopened, 72, 12);
+                loaded(reopened, 72, 0);
+            }
+        }
+    }
+
+    private static JDialog invoiceDialog(Host ui) {
+        for (var window : ui.frame.getOwnedWindows()) {
+            if (window instanceof JDialog dialog && dialog.isShowing()
+                    && "normalized-invoice-creation".equals(dialog.getName())) return dialog;
+        }
+        return null;
+    }
+
+    @Test
     void switchingCompanyReplacesBothViewsAndRetiresOldLeasesWithoutGlobalSelectionWrites()
             throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture();

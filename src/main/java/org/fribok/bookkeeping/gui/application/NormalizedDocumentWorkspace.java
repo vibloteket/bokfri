@@ -58,6 +58,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JComboBox<YearChoice> years = new JComboBox<>();
     private final JButton reload = new JButton(text("reload"));
     private final JButton apply = new JButton(text("apply"));
+    private final JButton createInvoice = new JButton(NormalizedInvoiceCreationDialog.text("open"));
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
@@ -106,6 +107,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         years.setEditable(false);
         reload.setName("workspace-reload");
         apply.setName("workspace-apply");
+        createInvoice.setName("workspace-invoice-create");
+        createInvoice.addActionListener(event -> createInvoice());
         context.setName("workspace-context");
         status.setName("workspace-status");
         tabs.setName("workspace-documents");
@@ -119,7 +122,10 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         choices.add(apply);
         JPanel header = new JPanel(new BorderLayout());
         header.add(choices, BorderLayout.NORTH);
-        header.add(context);
+        var selectedContext = new JPanel(new BorderLayout());
+        selectedContext.add(context);
+        selectedContext.add(createInvoice, BorderLayout.EAST);
+        header.add(selectedContext);
         header.add(status, BorderLayout.SOUTH);
         add(header, BorderLayout.NORTH);
         add(tabs);
@@ -149,6 +155,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     }
                     controls();
                 });
+        tabs.addChangeListener(event -> controls());
         years.addActionListener(event -> controls());
         reload.addActionListener(event -> reload());
         apply.addActionListener(event -> select());
@@ -284,6 +291,20 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         }.execute();
     }
 
+    private void createInvoice() {
+        var lease = selected;
+        if (!available() || lease == null || !lease.isActive()) return;
+        var tab = tabs.getSelectedComponent();
+        if (tab != customers && tab != suppliers) return;
+        var dialog = new NormalizedInvoiceCreationDialog(frame, lease, tab == suppliers, () -> {
+            if (selected == lease && lease.isActive() && !closed) {
+                if (tab == customers) customers.refresh();
+                else suppliers.refresh();
+            }
+        });
+        dialog.setVisible(true);
+    }
+
     private void install(Selection lease) {
         selected = lease;
         yearCreation.replaceSelection(lease);
@@ -389,6 +410,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         companies.setEnabled(active);
         years.setEnabled(active);
         reload.setEnabled(active);
+        createInvoice.setEnabled(active && selected != null && selected.isActive()
+                && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
         var company = (CompanyChoice) companies.getSelectedItem();
         var year = (YearChoice) years.getSelectedItem();
         apply.setEnabled(

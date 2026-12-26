@@ -8,6 +8,8 @@ import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
+import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
+import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -104,6 +106,39 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return openingBalances;
         }
 
+        public NormalizedCustomerInvoiceCreation.Created createCustomerInvoice(NormalizedCustomerInvoiceCreation.Draft draft)
+                throws SQLException {
+            return createInvoice(connection -> new NormalizedCustomerInvoiceCreation(connection, clock)
+                    .create(company.id(), year.id(), draft));
+        }
+
+        public NormalizedSupplierInvoiceCreation.Created createSupplierInvoice(NormalizedSupplierInvoiceCreation.Draft draft)
+                throws SQLException {
+            return createInvoice(connection -> new NormalizedSupplierInvoiceCreation(connection, clock)
+                    .create(company.id(), year.id(), draft));
+        }
+
+        private <T> T createInvoice(InvoiceInsert<T> insert) throws SQLException {
+            synchronized (gate) {
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setAutoCommit(false);
+                    try {
+                        T result = insert.run(connection);
+                        connection.commit();
+                        committed = true;
+                        return result;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) throw new SQLException("Invoice saved but connection close failed; do not retry", failure);
+                    throw failure;
+                }
+            }
+        }
+
         public boolean isActive() {
             return !closed && current == this && customers.isActive() && suppliers.isActive();
         }
@@ -120,6 +155,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             reports.close();
             openingBalances.close();
         }
+    }
+
+    @FunctionalInterface
+    private interface InvoiceInsert<T> {
+        T run(Connection connection) throws SQLException;
     }
 
     /** Immutable explicit template choice; duplicate names are distinguished by identity. */
