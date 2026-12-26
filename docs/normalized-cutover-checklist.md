@@ -336,6 +336,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] On the migrated v1.0.1 fixture, CLI regression tests reopen the selected company/year for
+  each command and check stored ledger postings after customer invoice, partial inpayment,
+  and credit journals. The customer receivable is cleared by the payment and credit together.
+  The supplier invoice/partial outpayment test checks the persisted payment link, payable and
+  bank postings, and remaining invoice balance. Both payment creation paths use the selected
+  company's account defaults without legacy singleton defaults. All 51 CLI tests passed locally.
+  This is not GUI payment parity or recovery of previously booked journal entries.
+
 - [ ] Run normalized GUI workflows for company/year selection, register editing,
   voucher posting/correction, invoices/credits/payments, periodic generation,
   purchasing, stock and custom reports. Cover copy/convert/import/export actions.
