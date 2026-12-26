@@ -413,7 +413,15 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   Application-owner registration commands bind confirmation to a single selection lease.
   16 focused Linux tests passed, including both directions with retired and reused tokens,
   a lost commit acknowledgement, write fencing and verification of the committed reservations
-  after reopening. Desktop controls and the combined document workflow remain open.
+  after reopening. The guarded workspace can now preview and register a single-invoice
+  partial payment, then post it from the journal tab. 14 focused Linux/Xvfb tests passed,
+  including both directions from seeded booked invoices, confirmation invalidation, retry
+  after a ledger failure, and exact reopened ledger movements. Invoice creation, credit and
+  reconciliation are not yet covered together in one desktop test. After integrating
+  the updated #360 base, all 14 focused tests passed again. The native GUI test helper
+  now retries pointer motion without repeating the click when Swing misses a hover
+  event. `CompanyRoundingGuiTest`, `Ink2ReviewGuiTest` and `NativeGuiTestSupportTest`
+  passed on Linux/Xvfb at font scales 1, 1.5 and 2 (14 tests per scale).
 
 - [x] Normalize a native format-2 database created from an empty directory by the
   released v1.3.0 code, and separately restore and normalize its full backup.
