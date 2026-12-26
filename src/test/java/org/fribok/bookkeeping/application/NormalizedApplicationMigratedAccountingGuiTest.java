@@ -1,0 +1,272 @@
+package org.fribok.bookkeeping.application;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.fribok.bookkeeping.cli.BokfriCli;
+import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
+import org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import se.swedsoft.bookkeeping.gui.util.SSBundle;
+
+import javax.swing.*;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipInputStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+
+@Tag("integration")
+class NormalizedApplicationMigratedAccountingGuiTest {
+    private static final String FIXTURE = "/compat/v1.0.1/database-v1.0.1.zip";
+    private static final String DESCRIPTION = "Migration parity voucher";
+    private static final LocalDate DATE = LocalDate.of(2008, 6, 15);
+    private static final int BANK = 1930;
+    private static final int INCOME = 3011;
+    private static final List<List<String>> REPORTS = List.of(
+            List.of("general-ledger", "--account", Integer.toString(BANK)),
+            List.of("balance-sheet"), List.of("income-statement"));
+
+    @Test
+    void postsInMigratedWorkspaceAndMatchesLegacyReportsAfterDatabaseRestart(@TempDir Path temp)
+            throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Path legacy = temp.resolve("legacy");
+        Path normalized = temp.resolve("normalized");
+        extract(legacy);
+        extract(normalized);
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(normalized);
+        cli(legacy, List.of(), List.of("database", "migrate"));
+        int company = cli(legacy, List.of(), List.of("company", "list"))
+                .required("companies").get(0).required("id").intValue();
+        List<String> companyContext = List.of("--company-id", Integer.toString(company));
+        var year = cli(legacy, companyContext, List.of("year", "list")).required("years").get(0);
+        int yearId = year.required("id").intValue();
+        LocalDate from = LocalDate.parse(year.required("from").asText());
+        LocalDate to = LocalDate.parse(year.required("to").asText());
+        var context = List.of("--company-id", Integer.toString(company), "--year-id", Integer.toString(yearId));
+        var before = reports(legacy, context);
+        Path input = Files.writeString(temp.resolve("voucher.json"), """
+                {"date":"%s","description":"%s","rows":[
+                  {"account":%d,"debit":125.50},{"account":%d,"credit":125.50}]}
+                """.formatted(DATE, DESCRIPTION, BANK, INCOME));
+        cli(legacy, context, List.of("voucher", "create", "--file", input.toString()));
+        var expected = reports(legacy, context);
+        for (int i = 0; i < REPORTS.size(); i++) assertNotEquals(before.get(i), expected.get(i), REPORTS.get(i).toString());
+
+        String url = "jdbc:hsqldb:file:" + normalized.resolve("db/JFSDB");
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            assertEquals(before, reports(normalized, context));
+            try (var host = new Host(url)) {
+                var scope = host.select(company, yearId);
+                assertFalse(scope.reports().accountLedger(BANK, from, to).report().rows().stream()
+                        .anyMatch(row -> DESCRIPTION.equals(row.description())));
+                host.post();
+            }
+            shutdown(url);
+            try (var reopened = new Host(url)) {
+                var scope = reopened.select(company, yearId);
+                var ledger = scope.reports().accountLedger(BANK, from, to).report();
+                var rows = ledger.rows().stream().filter(row -> DESCRIPTION.equals(row.description())).toList();
+                assertEquals(1, rows.size());
+                assertEquals(DATE, rows.getFirst().date());
+                assertEquals(0, new BigDecimal("125.50").compareTo(rows.getFirst().debit()));
+                assertEquals(0, new BigDecimal(expected.get(0).required("closing").asText()).compareTo(ledger.closing()));
+                assertEquals(0, new BigDecimal(expected.get(1).required("currentResult").asText())
+                        .compareTo(scope.reports().balanceSheet(to).report().currentResult()));
+                assertEquals(0, new BigDecimal(expected.get(2).required("result").asText())
+                        .compareTo(scope.reports().incomeStatement(from, to).report().result()));
+            } finally {
+                shutdown(url);
+            }
+            assertEquals(expected, reports(normalized, context));
+            try (var db = DriverManager.getConnection(url, "sa", "");
+                    var columns = db.getMetaData().getColumns(null, "PUBLIC", "%", "%")) {
+                assertTrue(columns.next(), "Expected columns in active catalog");
+                do {
+                    String table = columns.getString("TABLE_NAME");
+                    assertFalse(table.startsWith("TBL_"), table);
+                    assertNotEquals(java.sql.Types.JAVA_OBJECT, columns.getInt("DATA_TYPE"), table);
+                } while (columns.next());
+            } finally {
+                shutdown(url);
+            }
+        }
+    }
+
+    private static final class Host implements AutoCloseable {
+        private final NormalizedApplicationOwner owner;
+        private final NormalizedDocumentWorkspace workspace;
+        private final JFrame frame;
+
+        Host(String url) throws Exception {
+            owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), Clock.systemUTC());
+            frame = edt(JFrame::new);
+            workspace = edt(() -> {
+                var result = new NormalizedDocumentWorkspace(frame, owner);
+                frame.setContentPane(result);
+                frame.setSize(1000, 750);
+                frame.setVisible(true);
+                return result;
+            });
+        }
+
+        NormalizedApplicationOwner.Selection select(int company, int year) throws Exception {
+            await(() -> !workspace.isBusy() && combo("workspace-company").getItemCount() > 1, "company list");
+            edt(() -> {
+                choose(combo("workspace-company"), company);
+                choose(combo("workspace-year"), year);
+                button("workspace-apply").doClick();
+                return null;
+            });
+            await(() -> !workspace.isBusy() && workspace.selection().isPresent(), "workspace selection");
+            var selection = edt(() -> workspace.selection().orElseThrow());
+            assertEquals(company, selection.company().id());
+            assertEquals(year, selection.year().id());
+            return selection;
+        }
+
+        void post() throws Exception {
+            edt(() -> {
+                var tabs = (JTabbedPane) find(workspace, "workspace-documents");
+                tabs.setSelectedComponent(find(workspace, "workspace-manual-voucher"));
+                assertTrue(button("voucher-create-load").isEnabled());
+                button("voucher-create-load").doClick();
+                return null;
+            });
+            await(() -> button("voucher-create-load").isEnabled()
+                    && voucherStatus().equals(SSBundle.getBundle()
+                            .getString("normalized.vouchercreate.dimensioninstructions")), "voucher catalogue");
+            edt(() -> {
+                ((JTextField) find(workspace, "voucher-create-date")).setText(DATE.toString());
+                ((JTextField) find(workspace, "voucher-create-description")).setText(DESCRIPTION);
+                var rows = (JTable) find(workspace, "voucher-create-rows");
+                for (int row = 0; row < 2; row++) {
+                    assertTrue(rows.editCellAt(row, 0));
+                    choose((JComboBox<?>) rows.getEditorComponent(), row == 0 ? BANK : INCOME);
+                    if (rows.isEditing()) assertTrue(rows.getCellEditor().stopCellEditing());
+                }
+                rows.setValueAt("125.50", 0, 1);
+                rows.setValueAt("125.50", 1, 2);
+                assertTrue(button("voucher-create-preview").isEnabled());
+                button("voucher-create-preview").doClick();
+                return null;
+            });
+            await(() -> button("voucher-create-post").isEnabled(), "voucher preview");
+            edt(() -> { button("voucher-create-post").doClick(); return null; });
+            await(() -> voucherStatus()
+                    .startsWith(SSBundle.getBundle()
+                            .getString("normalized.vouchercreate.posted") + " "), "voucher posted");
+        }
+
+        private String voucherStatus() {
+            return ((JTextArea) find(workspace, "voucher-create-status")).getText();
+        }
+
+        private JComboBox<?> combo(String name) { return (JComboBox<?>) find(workspace, name); }
+        private JButton button(String name) { return (JButton) find(workspace, name); }
+
+        @Override public void close() throws Exception {
+            try {
+                edt(() -> { workspace.close(); frame.dispose(); return null; });
+            } finally {
+                owner.close();
+            }
+        }
+    }
+
+    private static void choose(JComboBox<?> choices, int id) {
+        for (int i = 1; i < choices.getItemCount(); i++) {
+            if (choices.getItemAt(i).toString().startsWith(id + " :")) {
+                choices.setSelectedIndex(i);
+                return;
+            }
+        }
+        fail("Missing choice " + id + " in " + choices.getName());
+    }
+
+    private static Component find(Container parent, String name) {
+        for (var child : parent.getComponents()) {
+            if (name.equals(child.getName())) return child;
+            if (child instanceof Container container) {
+                var found = find(container, name);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void await(Callable<Boolean> condition, String action) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        do {
+            if (edt(condition)) return;
+            Thread.sleep(25);
+        } while (System.nanoTime() < until);
+        fail("Timeout: " + action);
+    }
+
+    private static <T> T edt(Callable<T> action) throws Exception {
+        var task = new FutureTask<>(action);
+        SwingUtilities.invokeAndWait(task);
+        return task.get();
+    }
+
+    private static JsonNode cli(Path data, List<String> context, List<String> command) throws Exception {
+        var args = new ArrayList<>(List.of("--data-dir", data.toString(), "--format", "json"));
+        args.addAll(context);
+        args.addAll(command);
+        var out = new StringWriter();
+        var err = new StringWriter();
+        assertEquals(0, BokfriCli.execute(args.toArray(String[]::new), new PrintWriter(out), new PrintWriter(err)),
+                () -> command + "\n" + out + "\n" + err);
+        return new ObjectMapper().readTree(out.toString());
+    }
+
+    private static List<JsonNode> reports(Path data, List<String> context) throws Exception {
+        var results = new ArrayList<JsonNode>();
+        for (var report : REPORTS) {
+            // Storage directories differ; all accounting values and rows must match.
+            var result = (com.fasterxml.jackson.databind.node.ObjectNode) cli(data, context, report);
+            ((com.fasterxml.jackson.databind.node.ObjectNode) result.required("selection")).remove("dataDir");
+            results.add(result);
+        }
+        return results;
+    }
+
+    private static void shutdown(String url) throws Exception {
+        try (var db = DriverManager.getConnection(url, "sa", ""); var sql = db.createStatement()) {
+            sql.execute("SHUTDOWN");
+        }
+    }
+
+    private static void extract(Path data) throws Exception {
+        Path destination = Files.createDirectories(data.resolve("db"));
+        try (var input = NormalizedApplicationMigratedAccountingGuiTest.class.getResourceAsStream(FIXTURE)) {
+            assertNotNull(input, FIXTURE);
+            try (var zip = new ZipInputStream(input)) {
+                for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                    if (entry.isDirectory() || entry.getName().startsWith("META-INF/")) continue;
+                    Path output = destination.resolve(entry.getName()).normalize();
+                    assertEquals(destination, output.getParent());
+                    Files.copy(zip, output);
+                }
+            }
+        }
+    }
+}
