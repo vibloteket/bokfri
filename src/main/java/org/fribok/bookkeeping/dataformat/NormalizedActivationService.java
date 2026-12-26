@@ -33,10 +33,22 @@ public final class NormalizedActivationService {
      * Activates {@code stagingDirectory} as the active database directory for {@code dataDirectory}.
      *
      * <p>Steps: verify both catalogs, create and read-verify a physical rollback ZIP, retain the
-     * unpacked source under backups, move active db aside, move staging db into place. Any failure
-     * restores the original catalog. The retained source and rollback archive are never deleted.
+     * unpacked source under backups, move active db aside, move staging db into place. If moving
+     * staging into place fails, attempt to restore the original catalog. The rollback archive
+     * is preserved.
      */
     public ActivationResult activate(Path dataDirectory, Path stagingDirectory)
+            throws IOException {
+        return activate(dataDirectory, stagingDirectory, () -> {});
+    }
+
+    @FunctionalInterface
+    interface ActiveCatalogVerification {
+        void verify() throws IOException;
+    }
+
+    /** Keep staging as a recovery signal until the caller verifies the reopened active catalog. */
+    ActivationResult activate(Path dataDirectory, Path stagingDirectory, ActiveCatalogVerification verification)
             throws IOException {
         Path data = dataDirectory.toAbsolutePath().normalize();
         Path staging = Objects.requireNonNull(stagingDirectory, "stagingDirectory")
@@ -71,6 +83,13 @@ public final class NormalizedActivationService {
                 move(retainedSource, activeDb);
                 moved = false;
                 throw activationFailure;
+            }
+            try {
+                verification.verify();
+            } catch (IOException | RuntimeException failure) {
+                throw new IOException("Activated catalog verification failed; preserve active database "
+                        + activeDb + ", staging " + staging + ", retained source " + retainedSource
+                        + " and rollback archive " + rollbackArchive + " for recovery", failure);
             }
             deleteTree(staging);
             return new ActivationResult(rollbackArchive, retainedSource, clock.instant());

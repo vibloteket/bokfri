@@ -50,8 +50,13 @@ public final class NormalizedMigrationService {
         }
 
         NormalizedActivationService.ActivationResult activated =
-                new NormalizedActivationService(clock).activate(data, staged.stagingDirectory());
+                new NormalizedActivationService(clock).activate(data, staged.stagingDirectory(),
+                        () -> verifyActivatedCatalog(database, staged));
+        return new MigrationResult(staged, activated, clock.instant());
+    }
 
+    private static void verifyActivatedCatalog(Path database,
+            AccountingCoreStagingCatalogService.StagingCatalogResult staged) throws IOException {
         try (Connection normalized = DriverManager.getConnection(
                 "jdbc:hsqldb:file:" + database + ";ifexists=true;shutdown=true", "sa", "")) {
             normalized.setReadOnly(true);
@@ -72,8 +77,9 @@ public final class NormalizedMigrationService {
                 throw new IOException("Activated account-plan catalogue fingerprint mismatch: "
                         + String.join("; ", catalogDifferences));
             }
+        } catch (SQLException failure) {
+            throw new IOException("Could not read the activated catalog", failure);
         }
-        return new MigrationResult(staged, activated, clock.instant());
     }
 
     public record MigrationResult(AccountingCoreStagingCatalogService.StagingCatalogResult staging,
