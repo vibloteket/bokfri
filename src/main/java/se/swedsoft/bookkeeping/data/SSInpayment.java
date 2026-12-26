@@ -425,6 +425,13 @@ public class SSInpayment implements SSTableSearchable, Serializable {
     /** Generates a payment voucher using explicit accounts AND dimension resolution. */
     public SSVoucher generateVoucher(SSAccountPlan iAccountPlan, List<SSNewProject> projects,
             List<SSNewResultUnit> resultUnits) {
+        iVoucher = SSVoucherMath.compress(generateUncompressedVoucher(iAccountPlan),
+                iAccountPlan.getAccounts(), projects, resultUnits);
+        return iVoucher;
+    }
+
+    /** Builds journal rows before account grouping can hide unresolved accounts. */
+    public SSVoucher generateUncompressedVoucher(SSAccountPlan iAccountPlan) {
         String iDescription = SSBundle.getBundle().getString(
                 "inpaymentframe.voucherdescription");
 
@@ -476,7 +483,6 @@ public class SSInpayment implements SSTableSearchable, Serializable {
 
             iVoucher.addVoucherRow(iVoucherRow);
         }
-        iVoucher = SSVoucherMath.compress(iVoucher, iAccountPlan.getAccounts(), projects, resultUnits);
 
         return iVoucher;
     }
