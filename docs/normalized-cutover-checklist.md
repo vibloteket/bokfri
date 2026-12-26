@@ -357,6 +357,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 - [ ] Run normalized GUI workflows for company/year selection, register editing,
   voucher posting/correction, invoices/credits/payments, periodic generation,
   purchasing, stock and custom reports. Cover copy/convert/import/export actions.
+- [x] Normalized CLI payment journals reject unresolved accounts on nonzero postings
+  before compression can net those rows together. On the migrated fixture, both preview
+  and commit reject a missing account for each payment direction without changing the
+  ledger, entered flag or journal counter. Restoring the account permits normal posting.
+  Five focused CLI and payment-store tests passed locally.
 - [ ] Verify accounting journals, taxes, balances, dimensions and stock against
   equivalent legacy fixtures, including failure and restart midway through writes.
 - [ ] Exercise the GUI backup/restore paths, not only CLI physical ZIP helpers.
