@@ -4,6 +4,7 @@ import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.HsqlEngineMigrationService;
+import org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedInpaymentStore;
@@ -95,6 +96,7 @@ public final class BokfriRuntime implements AutoCloseable {
 
     public static BokfriRuntime open(Path dataDir)
             throws IOException, SQLException, ClassNotFoundException {
+        MigrationRecoveryInspector.requireOpenable(dataDir);
         HsqlEngineMigrationService.migrateIfRequired(dataDir);
         Path databaseDirectory = dataDir.toAbsolutePath().normalize().resolve("db");
         Files.createDirectories(databaseDirectory);

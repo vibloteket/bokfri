@@ -512,13 +512,7 @@ public class BokfriCli implements Runnable {
             BokfriCli root = root();
             java.nio.file.Path data = root.resolveContext(false, false).dataDir();
             try {
-                // Do not open or upgrade a catalog while a staging attempt is unresolved.
-                // A successful activation retains its legacy source on purpose.
-                var recovery = MigrationRecoveryInspector.inspect(data);
-                if (!recovery.stagingDirectories().isEmpty()
-                        || (!recovery.activeDatabaseExists() && !recovery.retainedSourceDirectories().isEmpty())) {
-                    MigrationRecoveryInspector.requireClean(data);
-                }
+                MigrationRecoveryInspector.requireOpenable(data);
                 DataFormatManager.DataFormatStatus before = DataFormatManager.inspect(data);
                 if (!before.exists()) {
                     throw new CliException("DATABASE_NOT_FOUND",
