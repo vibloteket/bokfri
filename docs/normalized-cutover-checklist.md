@@ -351,6 +351,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] Normalize a native format-2 database created from an empty directory by the
+  released v1.3.0 code, and separately restore and normalize its full backup.
+  `NativeV130NormalizationTest` compares complete ledger, balance sheet and income
+  statement JSON with the original release outputs before and after the migration,
+  verifies company/year selection and confirms the input backup is unchanged.
+  Both integration tests passed on Linux; this fixture covers one manually posted
+  voucher, not all format-2 document types or GUI restore.
+
 - [x] On the migrated v1.0.1 fixture, CLI regression tests reopen the selected company/year for
   each command and check stored ledger postings after customer invoice, partial inpayment,
   and credit journals. The customer receivable is cleared by the payment and credit together.
@@ -388,6 +396,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   commit were tested in both directions. Reopened payment snapshots, vouchers and the next
   valid preview were unchanged; valid in-year posting and credit still completed. Two
   focused CLI tests passed on Linux. Legacy journal behavior is unchanged.
+- [x] Force the final ledger insert to fail after normalized CLI payment journal writes.
+  In both directions, reopening shows the same payment snapshot, voucher list and journal
+  preview/counter as before the attempt. Removing the test constraint permits posting and
+  the rest of the invoice/credit flow. Both Linux CLI regression tests passed; this does not
+  cover GUI transaction ownership or an uncertain commit result.
 - [ ] Verify accounting journals, taxes, balances, dimensions and stock against
   equivalent legacy fixtures, including failure and restart midway through writes.
 - [x] Normalized CLI backup uses the detected data format and JSON-only metadata. Restore
@@ -395,6 +408,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 migration fixture test posts a voucher, backs up, restores into a new directory,
   reopens and compares ledger rows. A mislabeled overwrite is rejected without changing the
   restored ledger. Linux: 20 focused CLI, backup and legacy-compatibility tests passed.
+- [x] Reopen the physical activation rollback ZIP from the v1.0.1 fixture in an isolated
+  data directory. Extracted catalog files match the retained source; the reopened legacy
+  accounting-core fingerprint matches the migration source. The active catalog, retained
+  source and ZIP remain unchanged. Linux: all 4 migration-service tests passed. This is
+  offline validation of a rollback copy, not an in-place replacement or GUI restore.
 - [ ] Exercise the GUI backup/restore paths, not only CLI physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.
@@ -426,6 +444,10 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   verification failure and operator recovery still require coverage.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
   historical reader only in the migration/restore compatibility boundary.
+- [x] Keep the staging recovery signal until the reopened active catalog passes verification.
+  An injected post-swap verification failure preserves the active files, retained source and
+  rollback ZIP, reports their paths and blocks migration retry. The successful v1.0.1 path
+  still removes staging. Linux: 7 focused activation and migration tests passed.
 - [ ] Audit packaged resources and normal runtime paths for domain object SQL and
   serialized domain payloads; keep `bookkeeping.config` GUI preferences out of
   scope as specified by the design, not as an accidental blocker.

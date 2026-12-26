@@ -1,0 +1,12 @@
+{
+  "from": "2026-01-01",
+  "to": "2026-12-31",
+  "rows": [
+    {
+      "description": "Försäljning inom Sverige, 25 % moms",
+      "account": 3001,
+      "amount": "125.50"
+    }
+  ],
+  "result": "125.50"
+}
