@@ -341,6 +341,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   purchasing, stock and custom reports. Cover copy/convert/import/export actions.
 - [ ] Verify accounting journals, taxes, balances, dimensions and stock against
   equivalent legacy fixtures, including failure and restart midway through writes.
+- [x] Normalized CLI backup uses the detected data format and JSON-only metadata. Restore
+  checks the staged database's format and installed schema before replacing the target.
+  The v1.0.1 migration fixture test posts a voucher, backs up, restores into a new directory,
+  reopens and compares ledger rows. A mislabeled overwrite is rejected without changing the
+  restored ledger. Linux: 20 focused CLI, backup and legacy-compatibility tests passed.
 - [ ] Exercise the GUI backup/restore paths, not only CLI physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.

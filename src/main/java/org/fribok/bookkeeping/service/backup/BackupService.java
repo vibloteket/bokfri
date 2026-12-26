@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.fribok.bookkeeping.app.Version;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
+import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
+import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import se.swedsoft.bookkeeping.data.backup.SSBackup;
@@ -19,6 +21,9 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -81,7 +86,6 @@ public final class BackupService {
         }
 
         Set<String> entries = new HashSet<>();
-        SSBackup metadata = null;
         try (ZipFile zip = new ZipFile(archive.toFile())) {
             var enumeration = zip.entries();
             while (enumeration.hasMoreElements()) {
@@ -93,21 +97,6 @@ public final class BackupService {
                     stream.transferTo(OutputStream.nullOutputStream());
                 }
             }
-            ZipEntry info = zip.getEntry(INFO_ENTRY);
-            if (info == null) {
-                throw new IOException("Backup metadata is missing");
-            }
-            try (ObjectInputStream stream = new ObjectInputStream(
-                    new BufferedInputStream(zip.getInputStream(info)))) {
-                Object value = stream.readObject();
-                if (!(value instanceof SSBackup backup) || backup.getType() != SSBackupType.FULL) {
-                    throw new IOException("Backup metadata is invalid");
-                }
-                metadata = backup;
-            } catch (ClassNotFoundException exception) {
-                throw new IOException("Backup metadata cannot be read", exception);
-            }
-
             BackupManifest manifest = null;
             ZipEntry manifestEntry = zip.getEntry(MANIFEST_ENTRY);
             if (manifestEntry != null) {
@@ -124,16 +113,47 @@ public final class BackupService {
                 }
             }
 
+            LocalDateTime createdAt;
+            if (manifest != null && isNormalized(manifest.dataFormatVersion())) {
+                if (entries.contains(INFO_ENTRY) || manifest.createdAt() == null) {
+                    throw new IOException("Invalid normalized backup metadata");
+                }
+                createdAt = manifest.createdAt();
+            } else {
+                createdAt = readLegacyMetadata(zip);
+            }
+
             if (!entries.contains("JFSDB.properties") || !entries.contains("JFSDB.script")) {
                 throw new IOException("Backup database files are incomplete");
             }
-            return new BackupVerification(archive, metadata.getLocalDateTime(), Files.size(archive),
+            return new BackupVerification(archive, createdAt, Files.size(archive),
                     entries.stream().sorted().toList(),
                     manifest == null ? null : manifest.backupFormatVersion(),
                     manifest == null ? DataFormatManager.LEGACY_DATA_FORMAT_VERSION
                             : manifest.dataFormatVersion(),
                     manifest == null ? null : manifest.applicationVersion());
         }
+    }
+
+    private static LocalDateTime readLegacyMetadata(ZipFile zip) throws IOException {
+        ZipEntry info = zip.getEntry(INFO_ENTRY);
+        if (info == null) {
+            throw new IOException("Backup metadata is missing");
+        }
+        try (ObjectInputStream stream = new ObjectInputStream(
+                new BufferedInputStream(zip.getInputStream(info)))) {
+            Object value = stream.readObject();
+            if (!(value instanceof SSBackup backup) || backup.getType() != SSBackupType.FULL) {
+                throw new IOException("Backup metadata is invalid");
+            }
+            return backup.getLocalDateTime();
+        } catch (ClassNotFoundException exception) {
+            throw new IOException("Backup metadata cannot be read", exception);
+        }
+    }
+
+    private static boolean isNormalized(int format) {
+        return format == DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION;
     }
 
     public BackupRestorePlan restore(Path input, Path targetDataDirectory,
@@ -148,10 +168,10 @@ public final class BackupService {
     public BackupRestorePlan restore(Path input, Path targetDataDirectory,
             boolean overwrite, boolean commit, RestoreCheck check) throws IOException {
         BackupVerification verification = verify(input);
-        if (verification.dataFormatVersion() > DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {
+        if (verification.dataFormatVersion() > DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
             throw new IOException("Backup data format " + verification.dataFormatVersion()
                     + " is newer than supported format "
-                    + DataFormatManager.CURRENT_DATA_FORMAT_VERSION
+                    + DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION
                     + ". Install a newer version of Bokfri.");
         }
         Path target = targetDataDirectory.toAbsolutePath().normalize();
@@ -180,6 +200,9 @@ public final class BackupService {
         try {
             Files.createDirectories(stagedDatabase);
             extractDatabaseFiles(verification.path(), stagedDatabase, databaseFiles);
+            if (isNormalized(verification.dataFormatVersion())) {
+                validateNormalized(stagedDatabase);
+            }
             if (Files.exists(databaseDirectory)) {
                 Files.move(databaseDirectory, previousDatabase);
                 previousMoved = true;
@@ -258,27 +281,49 @@ public final class BackupService {
             throw new IOException("Bokfri database files are incomplete in " + database.getParent());
         }
 
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temporary))) {
+            for (Path file : files) {
+                add(zip, file, file.getFileName().toString());
+            }
+            if (!isNormalized(dataFormatVersion)) {
+                writeLegacyMetadata(zip, target, createdAt);
+            }
+            zip.putNextEntry(new ZipEntry(MANIFEST_ENTRY));
+            zip.write(JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(
+                    new BackupManifest(BackupManifest.FORMAT,
+                            BackupManifest.CURRENT_BACKUP_FORMAT_VERSION,
+                            dataFormatVersion, Version.APP_VERSION, createdAt)));
+            zip.closeEntry();
+        }
+    }
+
+    private static void writeLegacyMetadata(ZipOutputStream zip, Path target,
+            LocalDateTime createdAt) throws IOException {
         SSBackup metadata = new SSBackup(SSBackupType.FULL);
         metadata.setLocalDateTime(createdAt);
         metadata.setFilename(target.toString());
         Path info = Files.createTempFile("bokfri-backup-info-", ".bin");
-        Path manifest = Files.createTempFile("bokfri-backup-manifest-", ".json");
         try {
             SSBackup.storeBackup(info.toFile(), metadata);
-            JSON.writerWithDefaultPrettyPrinter().writeValue(manifest.toFile(),
-                    new BackupManifest(BackupManifest.FORMAT,
-                            BackupManifest.CURRENT_BACKUP_FORMAT_VERSION,
-                            dataFormatVersion, Version.APP_VERSION, createdAt));
-            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temporary))) {
-                for (Path file : files) {
-                    add(zip, file, file.getFileName().toString());
-                }
-                add(zip, info, INFO_ENTRY);
-                add(zip, manifest, MANIFEST_ENTRY);
-            }
+            add(zip, info, INFO_ENTRY);
         } finally {
             Files.deleteIfExists(info);
-            Files.deleteIfExists(manifest);
+        }
+    }
+
+    private static void validateNormalized(Path databaseDirectory) throws IOException {
+        String url = "jdbc:hsqldb:file:" + databaseDirectory.resolve("JFSDB") + ";ifexists=true;shutdown=true";
+        try (var connection = DriverManager.getConnection(url, "sa", "")) {
+            if (!isNormalized(DataFormatManager.detect(connection))) {
+                throw new IOException("Backup manifest does not match the database format");
+            }
+            var migrations = NormalizedSchemaMigrations.load();
+            if (new SchemaMigrationRunner(Clock.systemUTC()).validateInstalled(connection, migrations)
+                    .size() != migrations.size()) {
+                throw new IOException("Backup requires the complete current normalized schema");
+            }
+        } catch (SQLException failure) {
+            throw new IOException("Could not validate normalized backup database", failure);
         }
     }
 
