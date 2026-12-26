@@ -380,6 +380,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   bank postings, and remaining invoice balance. Both payment creation paths use the selected
   company's account defaults without legacy singleton defaults. All 51 CLI tests passed locally.
   This is not GUI payment parity or recovery of previously booked journal entries.
+- [x] Reconcile customer and supplier control accounts after reopening the migrated catalog:
+  the selected company/year, opening and closing balances, and all pre-existing ledger rows
+  remain unchanged after each complete invoice–partial payment–credit sequence. Exactly one
+  row per new journal matches the expected net movement on 1510 or 2440. Both CLI regression
+  tests passed on Linux. GUI posting and reconciliation remain unverified.
 
 - [x] `NormalizedApplicationMigratedAccountingGuiTest`: activate a normalized copy of the
   v1.0.1 database fixture, select company/year and post a manual voucher via the guarded
