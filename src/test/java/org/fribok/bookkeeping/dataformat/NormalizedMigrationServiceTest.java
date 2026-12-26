@@ -17,6 +17,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The full opt-in pipeline on the real v1.0.1 fixture: migrate → format 3 → readable normalized DB. */
 @Tag("integration")
@@ -121,6 +122,56 @@ class NormalizedMigrationServiceTest {
                 assertThat(history.getInt(1)).isEqualTo(18);
             }
             try (var statement = connection.createStatement()) { statement.execute("SHUTDOWN"); }
+        }
+    }
+
+    @Test
+    void explicitFormatTwoAndUnmarkedSourceProduceSameAccounting(@TempDir Path temp) throws Exception {
+        Path legacy = temp.resolve("unmarked");
+        Path marked = temp.resolve("format-two");
+        extractFixture(legacy.resolve("db"));
+        extractFixture(marked.resolve("db"));
+        HsqlEngineMigrationService.migrateIfRequired(marked);
+        DataMigrationService.migrate(marked);
+        assertThat(DataFormatManager.inspect(marked).format()).isEqualTo(2);
+
+        var service = new NormalizedMigrationService(Clock.systemUTC());
+        var expected = service.migrate(legacy).staging();
+        var actual = service.migrate(marked).staging();
+        assertThat(actual.durableFingerprint()).isEqualTo(expected.durableFingerprint());
+        assertThat(actual.durableAccountPlanCatalogFingerprint())
+                .isEqualTo(expected.durableAccountPlanCatalogFingerprint());
+    }
+
+    @Test
+    void unsupportedPeriodicSubtypeRefusesActivationWithoutReplacingSource(@TempDir Path data) throws Exception {
+        extractFixture(data.resolve("db"));
+        HsqlEngineMigrationService.migrateIfRequired(data);
+        String url = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        var periodic = new se.swedsoft.bookkeeping.data.SSPeriodicInvoice();
+        periodic.setNumber(987654);
+        periodic.setTemplate(se.swedsoft.bookkeeping.data.SSCreditInvoice.forPersistence());
+        try (var db = DriverManager.getConnection(url, "sa", "");
+                var insert = db.prepareStatement("INSERT INTO tbl_periodicinvoice (number,periodicinvoice,companyid) "
+                        + "SELECT ?,?,MIN(id) FROM tbl_company")) {
+            insert.setInt(1, periodic.getNumber());
+            insert.setObject(2, periodic);
+            assertThat(insert.executeUpdate()).isEqualTo(1);
+        }
+        assertThatThrownBy(() -> new NormalizedMigrationService(Clock.systemUTC()).migrate(data))
+                .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_UNSUPPORTED");
+        assertThat(MigrationRecoveryInspector.inspect(data).kind())
+                .isEqualTo(MigrationRecoveryInspector.RecoveryKind.CLEAN);
+        try (var db = DriverManager.getConnection(url, "sa", "");
+                var statement = db.prepareStatement("SELECT periodicinvoice FROM tbl_periodicinvoice WHERE number=?")) {
+            assertThat(DataFormatManager.detect(db)).isEqualTo(DataFormatManager.LEGACY_DATA_FORMAT_VERSION);
+            statement.setInt(1, periodic.getNumber());
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                var stored = (se.swedsoft.bookkeeping.data.SSPeriodicInvoice) rows.getObject(1);
+                assertThat(stored.getStoredTemplate()).isInstanceOf(se.swedsoft.bookkeeping.data.SSCreditInvoice.class);
+                assertThat(rows.next()).isFalse();
+            }
         }
     }
 
