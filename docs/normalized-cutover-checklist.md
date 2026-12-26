@@ -145,6 +145,12 @@ source/fixture evidence and an acceptance test.
   a late failure writing the difference snapshot rolls back the main snapshot and entered
   flag. Six focused Linux tests passed, including both existing CLI payment/credit flows.
   This is a repository primitive, not a complete GUI or payment-journal transaction.
+- [x] Shared normalized payment journal service for incoming and outgoing payments: plans
+  by company, year and stable payment ID, rejects stale allocations, and writes payment
+  snapshots, journal counter and ledger under one caller-owned savepoint. Reopened file
+  tests verify both directions, company/year isolation, rollback after a ledger failure,
+  retry and exclusion of crossed rows. Five focused service/store tests passed on Linux.
+  CLI and GUI adapters do not yet use this service.
 - [ ] Establish corresponding posting services for remaining document families;
   connect the GUI workflows. Repository-local savepoints alone do not prove
   whole-workflow atomicity.
