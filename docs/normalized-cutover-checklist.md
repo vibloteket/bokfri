@@ -74,9 +74,29 @@ be checked against actual GUI commands, model setters, copy methods and triggers
 - [ ] Specify the handling of already-V20 incomplete/manual catalogues. Recovery
   currently refuses them. Do not build speculative repair tooling unless a real
   supported fixture needs it; keep refusal and manual assessment documented.
-- [ ] Establish the supported historical fixture matrix, including correction
-  graphs, nullable/duplicate historical values, decimal precision and old class
-  variants listed in the design's open points. State exclusions explicitly.
+- [ ] Extend the historical source matrix below with correction graphs, nullable/duplicate
+  historical values, decimal precision and old class variants listed in the design's open points.
+
+| Source | Evidence and scope |
+|---|---|
+| Released v1.0.1 database, HSQLDB 1.8, unmarked format 1 | `NormalizedMigrationServiceTest` exercises staged engine upgrade, normalization and file reopen on the frozen public fixture. |
+| Explicit format 2, HSQLDB 2.5 | A separate copy of the same fixture is upgraded and marked with the legacy migrator before normalization. The durable accounting-core and account-plan fingerprints match direct normalization of the format-1 copy. This is not a native format-2 release fixture. |
+| v1.0.1 full backup with serialized `backup.info` | #342 verified isolated restore and normalization against the direct fixture on Linux, Windows and macOS. This does not claim support for backups from other releases. |
+| Released v1.3.0 native format-2 database and separate full backup | `NativeV130NormalizationTest` (#353) verifies both routes against the complete release-captured ledger, balance sheet and income statement. The fixture contains one posted voucher; this does not establish parity for other document types. |
+| Periodic invoice with a credit subtype as its template | Full migration of an augmented fixture refuses activation with `PERIODIC_SNAPSHOT_UNSUPPORTED`; the reopened legacy record retains its subtype. A second full-path test refuses a nested correction-linked voucher and verifies both links and the original voucher description after reopening the source. |
+| Older normalized V18/V19 | The dedicated catalog/snapshot recovery commands above are narrower than a fresh migration. Existing or partial V20 catalogues are not silently repaired. |
+
+Linux: 20 focused tests passed with the interrupted-startup guard (#349) integrated:
+7 migration tests, 2 native v1.3.0 tests, 6 recovery-inspector tests and 5 activation
+service tests. This includes format-2 parity, full-path subtype refusal and release
+of the source file lock on refusal. A portable #74 archive is not required for these
+physical backup and recovery paths. After merging current main (`a9dd2777`) into #364,
+19 Linux tests passed (9 periodic snapshot, 8 full migration, 2 native v1.3.0).
+After Ubuntu CI failed in the opening-balances GUI test, the test now injects the
+lost acknowledgement on commit rather than on connection open. It explicitly
+checks that a read-only session leaves the fault armed and the balance is saved
+before the owner blocks further writes. 31 focused tests passed on Linux/Xvfb
+(8 year creation, 8 full migration, 9 opening-balances GUI, 6 year-creation GUI).
 
 These are compatibility gates. They are not permission to overwrite accounting
 entered after normalization, invent missing snapshots or migrate automatically
@@ -134,12 +154,23 @@ source/fixture evidence and an acceptance test.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
+- [x] Typed creation of unbooked supplier invoices with manual rows. A file-backed
+  service test traps legacy JDBC, rejects a foreign year and unknown cost account,
+  rolls back a failed row insert, then posts and verifies the supplier, reference and
+  exact payable, cost and VAT entries after reopening. 20 focused Linux tests passed.
+  Desktop creation and the combined payment/credit flow are not covered by this test.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
   regenerate from stable identities, reject stale financial previews, and change
   snapshots, entered flags, ledger rows and the journal counter under one savepoint.
   Both CLI customer journals now use this service and commit once on success.
+- [x] Typed creation of ordinary customer invoices with manual rows. A file-backed
+  service test creates and journals an invoice without legacy JDBC, rejects a foreign
+  accounting year, retries after a forced row insert failure, and verifies the selected
+  customer and exact receivable, sales and rounding entries after reopen. 32 focused
+  Linux tests passed across customer document, journal and credit services. The creation
+  service is not yet wired to desktop controls.
 - [x] Payment stores expose company-scoped SQL identities for booking. Both directions
   reject ambiguous business numbers, cross-company identities and already-booked rows;
   a late failure writing the difference snapshot rolls back the main snapshot and entered
@@ -370,6 +401,17 @@ selection calls and legacy-only overloads; they are **not** 203 proven defects o
 under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lines.
 
 ### G3 — End-to-end parity and backup/restore
+
+- [x] `NormalizedPaymentRegistrationServiceTest` registers incoming and outgoing partial
+  payments by company-scoped SQL invoice identity. The persisted allocation retains the
+  existing invoice-number representation, so ambiguous historical numbers are rejected.
+  The file-backed tests verify selected year/date, stale previews after credit reservations,
+  allocation-insert rollback and retry, and remaining balances and links after reopen.
+  26 focused Linux tests passed (2 registration, 11 customer credit, 13 supplier journal).
+  Application-owner registration commands bind confirmation to a single selection lease.
+  16 focused Linux tests passed, including both directions with retired and reused tokens,
+  a lost commit acknowledgement, write fencing and verification of the committed reservations
+  after reopening. Desktop controls and the combined document workflow remain open.
 
 - [x] Normalize a native format-2 database created from an empty directory by the
   released v1.3.0 code, and separately restore and normalize its full backup.

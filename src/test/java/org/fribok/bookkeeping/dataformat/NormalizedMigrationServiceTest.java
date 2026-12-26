@@ -5,6 +5,12 @@ import org.fribok.bookkeeping.service.backup.BackupService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import se.swedsoft.bookkeeping.data.SSCreditInvoice;
+import se.swedsoft.bookkeeping.data.SSInvoice;
+import se.swedsoft.bookkeeping.data.SSPeriodicInvoice;
+import se.swedsoft.bookkeeping.data.SSVoucher;
+
+import java.util.function.Consumer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -195,6 +201,81 @@ class NormalizedMigrationServiceTest {
                 assertThat(history.getInt(1)).isEqualTo(18);
             }
             try (var statement = connection.createStatement()) { statement.execute("SHUTDOWN"); }
+        }
+    }
+
+    @Test
+    void explicitFormatTwoAndUnmarkedSourceProduceSameAccounting(@TempDir Path temp) throws Exception {
+        Path legacy = temp.resolve("unmarked");
+        Path marked = temp.resolve("format-two");
+        extractFixture(legacy.resolve("db"));
+        extractFixture(marked.resolve("db"));
+        HsqlEngineMigrationService.migrateIfRequired(marked);
+        DataMigrationService.migrate(marked);
+        assertThat(DataFormatManager.inspect(marked).format()).isEqualTo(2);
+
+        var service = new NormalizedMigrationService(Clock.systemUTC());
+        var expected = service.migrate(legacy).staging();
+        var actual = service.migrate(marked).staging();
+        assertThat(actual.durableFingerprint()).isEqualTo(expected.durableFingerprint());
+        assertThat(actual.durableAccountPlanCatalogFingerprint())
+                .isEqualTo(expected.durableAccountPlanCatalogFingerprint());
+    }
+
+    @Test
+    void unsupportedPeriodicSubtypeRefusesActivationWithoutReplacingSource(@TempDir Path data) throws Exception {
+        assertUnsupportedPeriodicSource(data, SSCreditInvoice.forPersistence(), "invoice subtype",
+                invoice -> assertThat(invoice).isInstanceOf(SSCreditInvoice.class));
+    }
+
+    @Test
+    void nestedCorrectionGraphRefusesActivationWithoutReplacingSource(@TempDir Path data) throws Exception {
+        var invoice = SSInvoice.forPersistence();
+        var correction = new SSVoucher(41, java.time.LocalDate.of(2010, 3, 10));
+        var original = new SSVoucher(40, java.time.LocalDate.of(2010, 3, 9));
+        original.setDescription("Original linked voucher");
+        correction.setCorrects(original);
+        original.setCorrectedBy(correction);
+        invoice.setVoucher(correction);
+        assertUnsupportedPeriodicSource(data, invoice, "correction-linked voucher", stored -> {
+            var voucher = stored.getStoredVoucher();
+            assertThat(voucher.getNumber()).isEqualTo(41);
+            assertThat(voucher.getCorrects().getNumber()).isEqualTo(40);
+            assertThat(voucher.getCorrects().getDescription()).isEqualTo("Original linked voucher");
+            assertThat(voucher.getCorrects().getCorrectedBy()).isSameAs(voucher);
+        });
+    }
+
+    private static void assertUnsupportedPeriodicSource(Path data, SSInvoice template, String message,
+            Consumer<SSInvoice> verifyTemplate) throws Exception {
+        extractFixture(data.resolve("db"));
+        HsqlEngineMigrationService.migrateIfRequired(data);
+        String url = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        var periodic = new SSPeriodicInvoice();
+        periodic.setNumber(987654);
+        periodic.setTemplate(template);
+        try (var db = DriverManager.getConnection(url, "sa", "");
+                var insert = db.prepareStatement("INSERT INTO tbl_periodicinvoice (number,periodicinvoice,companyid) "
+                        + "SELECT ?,?,MIN(id) FROM tbl_company")) {
+            insert.setInt(1, periodic.getNumber());
+            insert.setObject(2, periodic);
+            assertThat(insert.executeUpdate()).isEqualTo(1);
+        }
+        assertThatThrownBy(() -> new NormalizedMigrationService(Clock.systemUTC()).migrate(data))
+                .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_UNSUPPORTED").hasMessageContaining(message);
+        assertThat(MigrationRecoveryInspector.inspect(data).kind())
+                .isEqualTo(MigrationRecoveryInspector.RecoveryKind.CLEAN);
+        assertThat(data.resolve("db/JFSDB.lck")).doesNotExist();
+        try (var db = DriverManager.getConnection(url, "sa", "");
+                var statement = db.prepareStatement("SELECT periodicinvoice FROM tbl_periodicinvoice WHERE number=?")) {
+            assertThat(DataFormatManager.detect(db)).isEqualTo(DataFormatManager.LEGACY_DATA_FORMAT_VERSION);
+            statement.setInt(1, periodic.getNumber());
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                var stored = (SSPeriodicInvoice) rows.getObject(1);
+                verifyTemplate.accept(stored.getStoredTemplate());
+                assertThat(rows.next()).isFalse();
+            }
         }
     }
 

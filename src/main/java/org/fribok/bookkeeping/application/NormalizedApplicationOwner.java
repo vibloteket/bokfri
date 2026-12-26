@@ -8,6 +8,7 @@ import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.lang.reflect.InvocationTargetException;
@@ -105,6 +106,57 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return openingBalances;
         }
 
+        /** Previews a payment in the selected company/year without reserving any balance. */
+        public PaymentRegistrationPreview previewPayment(NormalizedPaymentRegistrationService.Draft draft)
+                throws SQLException {
+            synchronized (gate) {
+                try (var connection = openLease(this)) {
+                    connection.setAutoCommit(false);
+                    try {
+                        var plan = new NormalizedPaymentRegistrationService(connection, clock)
+                                .plan(company.id(), year.id(), draft);
+                        connection.rollback();
+                        requireLease(this);
+                        return new PaymentRegistrationPreview(this, plan);
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                }
+            }
+        }
+
+        /** Saves one unbooked payment. The owner fences all writes on an uncertain commit. */
+        public NormalizedPaymentRegistrationService.Preview registerPayment(PaymentRegistrationPreview token)
+                throws SQLException {
+            Objects.requireNonNull(token);
+            synchronized (gate) {
+                requireLease(this);
+                if (token.selection != this || token.used) {
+                    throw new IllegalArgumentException("Payment confirmation is no longer valid");
+                }
+                token.used = true;
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setAutoCommit(false);
+                    try {
+                        var registered = new NormalizedPaymentRegistrationService(connection, clock).register(token.plan);
+                        connection.commit();
+                        committed = true;
+                        return registered;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) {
+                        throw new SQLException("Payment registered but connection close failed; do not retry", failure);
+                    }
+                    throw failure;
+                }
+            }
+        }
+
         /** Previews the exact journal in this lease without persisting any changes. */
         public PaymentJournalPreview previewPaymentJournal(NormalizedPaymentJournalService.Direction direction,
                 LocalDate from, LocalDate to) throws SQLException {
@@ -172,6 +224,20 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             reports.close();
             openingBalances.close();
         }
+    }
+
+    /** Single-use confirmation bound to the exact selection that issued it. */
+    public static final class PaymentRegistrationPreview {
+        private final Selection selection;
+        private final NormalizedPaymentRegistrationService.Plan plan;
+        private boolean used;
+
+        private PaymentRegistrationPreview(Selection selection, NormalizedPaymentRegistrationService.Plan plan) {
+            this.selection = selection;
+            this.plan = plan;
+        }
+
+        public NormalizedPaymentRegistrationService.Preview payment() { return plan.preview(); }
     }
 
     public static final class PaymentJournalPreview {

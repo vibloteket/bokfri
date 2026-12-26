@@ -282,8 +282,14 @@ class NormalizedApplicationOpeningBalancesGuiTest {
                                                 .getTabCount()));
                 var lease = edt(() -> workspace.selection().orElseThrow());
                 var token = lease.openingBalances().preview(draft());
-                f.failure = "after";
-                assertThrows(SQLException.class, () -> lease.openingBalances().create(token));
+                f.loseNextCommitAcknowledgement.set(true);
+                // Workspace reloads may open a session and roll back before the write starts.
+                // Prove a read-only session cannot consume the simulated commit failure.
+                assertEquals(2, owner.companies().size());
+                var failure = assertThrows(SQLException.class, () -> lease.openingBalances().create(token));
+                assertEquals("after", failure.getMessage());
+                assertTrue(owner.isBlocked());
+                assertEquals(2, count(f, 11));
                 await(
                         () ->
                                 ((JTextArea) find(frame, "opening-status"))
