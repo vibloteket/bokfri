@@ -336,6 +336,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] On the migrated v1.0.1 fixture, CLI regression tests reopen the selected company/year for
+  each command and check stored ledger postings after customer invoice, partial inpayment,
+  and credit journals. The customer receivable is cleared by the payment and credit together.
+  The supplier invoice/partial outpayment test checks the persisted payment link, payable and
+  bank postings, and remaining invoice balance. Both payment creation paths use the selected
+  company's account defaults without legacy singleton defaults. All 51 CLI tests passed locally.
+  This is not GUI payment parity or recovery of previously booked journal entries.
+
 - [x] `NormalizedApplicationMigratedAccountingGuiTest`: activate a normalized copy of the
   v1.0.1 database fixture, select company/year and post a manual voucher via the guarded
   workspace. Close the workspace, shut down the file database and reopen both. Compare
@@ -345,6 +353,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   Linux/Xvfb: 19 focused tests passed, including the fixture and workspace regressions.
   The existing `NormalizedApplication*Test` display CI selection includes this test.
   This covers one migrated manual-voucher workflow, not production startup or all of G3.
+
+- [x] On the same migrated fixture, the supplier CLI workflow also posts the credit for
+  the outstanding balance after partial payment. After reopening it checks the saved source
+  invoice link, the payable, expense and VAT entries, zero outstanding balance and a return
+  to the original payable ledger balance. Both customer and supplier workflows passed locally.
+  This does not establish normalized GUI payment parity.
 
 - [ ] Run normalized GUI workflows for company/year selection, register editing,
   voucher posting/correction, invoices/credits/payments, periodic generation,
