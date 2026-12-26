@@ -2078,6 +2078,7 @@ class BokfriCliTest {
         assertThat(pending.at("/rows/0/amount").asText()).isEqualTo("25.00");
         assertThat(checkedJson(context, "invoice", "show", Integer.toString(number))
                 .required("balance").asText()).isEqualTo("75.00");
+        assertPaymentJournalRejectsCrossYearPeriod(context, "inpayment", paymentNumber, date);
         assertPaymentJournalRejectsMissingAccounts(data, context, "inpayment", paymentNumber, date, "CustomerClaim");
         JsonNode paymentJournal = checkedJson(context, "inpayment", "journal", "--from", date, "--to", date, "--commit");
         assertThat(paymentJournal.required("inpaymentNumbers").get(0).asInt()).isEqualTo(paymentNumber);
@@ -2113,6 +2114,24 @@ class BokfriCliTest {
         assertThat(source.path("entered").asBoolean()).isTrue();
         assertThat(new java.math.BigDecimal(source.path("total").asText())).isEqualByComparingTo("100");
         assertThat(new java.math.BigDecimal(source.path("balance").asText())).isEqualByComparingTo("0");
+    }
+
+    private void assertPaymentJournalRejectsCrossYearPeriod(String[] context, String kind,
+            int paymentNumber, String firstDay) throws Exception {
+        JsonNode vouchers = checkedJson(context, "voucher", "list").required("vouchers");
+        JsonNode payment = checkedJson(context, kind, "show", Integer.toString(paymentNumber));
+        String[] period = {kind, "journal", "--from", firstDay, "--to", firstDay};
+        JsonNode preview = checkedJson(context, period);
+        String[] crossYear = concat(context, kind, "journal", "--from",
+                LocalDate.parse(firstDay).minusDays(1).toString(), "--to", firstDay);
+        for (String[] args : List.of(crossYear, concat(crossYear, "--commit"))) {
+            Result rejected = execute(args);
+            assertThat(rejected.exitCode()).as(rejected.stdout()).isEqualTo(1);
+            assertThat(rejected.stderr()).contains("Payment journal period must be within the selected accounting year");
+        }
+        assertThat(checkedJson(context, "voucher", "list").required("vouchers")).isEqualTo(vouchers);
+        assertThat(checkedJson(context, kind, "show", Integer.toString(paymentNumber))).isEqualTo(payment);
+        assertThat(checkedJson(context, period)).isEqualTo(preview);
     }
 
     private void assertPaymentJournalRejectsMissingAccounts(Path data, String[] context, String kind,
@@ -2248,6 +2267,7 @@ class BokfriCliTest {
                 """.formatted(yearFrom, invoiceNumber));
         int paymentNumber = checkedJson(context, "outpayment", "create", "--file", payment.toString())
                 .required("number").asInt();
+        assertPaymentJournalRejectsCrossYearPeriod(context, "outpayment", paymentNumber, yearFrom);
         assertPaymentJournalRejectsMissingAccounts(data, context, "outpayment", paymentNumber, yearFrom, "OutPayment");
         JsonNode journal = checkedJson(context, "outpayment", "journal", "--from", yearFrom, "--to", yearFrom, "--commit");
         assertThat(journal.required("outpaymentNumbers").get(0).asInt()).isEqualTo(paymentNumber);
