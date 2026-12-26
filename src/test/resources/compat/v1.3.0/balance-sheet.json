@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-31",
+  "rows": [
+    {
+      "balance": "125.50",
+      "description": "Företagskonto",
+      "account": 1930
+    }
+  ],
+  "assets": "125.50",
+  "liabilitiesAndEquity": "0.00",
+  "currentResult": "125.50",
+  "difference": "0.00"
+}

@@ -1,0 +1,18 @@
+{
+  "account": 1930,
+  "description": "Företagskonto",
+  "from": "2026-01-01",
+  "to": "2026-12-31",
+  "opening": "0.00",
+  "rows": [
+    {
+      "voucherNumber": 1,
+      "date": "2026-02-14",
+      "description": "Synthetic native format 2 sale",
+      "debit": "125.50",
+      "credit": "0.00",
+      "balance": "125.50"
+    }
+  ],
+  "closing": "125.50"
+}
