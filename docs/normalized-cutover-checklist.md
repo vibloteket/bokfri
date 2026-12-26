@@ -140,6 +140,11 @@ source/fixture evidence and an acceptance test.
   regenerate from stable identities, reject stale financial previews, and change
   snapshots, entered flags, ledger rows and the journal counter under one savepoint.
   Both CLI customer journals now use this service and commit once on success.
+- [x] Payment stores expose company-scoped SQL identities for booking. Both directions
+  reject ambiguous business numbers, cross-company identities and already-booked rows;
+  a late failure writing the difference snapshot rolls back the main snapshot and entered
+  flag. Six focused Linux tests passed, including both existing CLI payment/credit flows.
+  This is a repository primitive, not a complete GUI or payment-journal transaction.
 - [ ] Establish corresponding posting services for remaining document families;
   connect the GUI workflows. Repository-local savepoints alone do not prove
   whole-workflow atomicity.

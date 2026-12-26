@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NormalizedOutpaymentStoreTest {
 
@@ -63,6 +64,54 @@ class NormalizedOutpaymentStoreTest {
             assertThat(store.outpaymentSum(41, 501)).isEqualByComparingTo("260");
             assertThat(store.outpaymentSum(41, 9999)).isEqualByComparingTo("0");
             assertThat(store.nextOutpaymentNumber(41)).isEqualTo(72);
+        }
+    }
+
+    @Test
+    void booksOnlySelectedIdentityAndRollsBackFailedSnapshot() throws Exception {
+        try (var db = connection()) {
+            migrate(db);
+            var writer = new NormalizedAccountingWriter(Clock.systemUTC());
+            for (int id : List.of(21, 22)) {
+                var company = new SSNewCompany();
+                company.setId(id);
+                writer.addCompany(db, company);
+            }
+            var store = new NormalizedOutpaymentStore(db);
+            for (int company : List.of(21, 21, 22)) {
+                var payment = SSOutpayment.forPersistence();
+                payment.setNumber(31);
+                store.addOutpayment(company, payment);
+            }
+            try (var ddl = db.createStatement()) {
+                ddl.execute("ALTER TABLE outpayment_voucher ADD CONSTRAINT test_reject_snapshot CHECK (number <> 99)");
+            }
+            db.commit();
+            var payments = store.listOutpayments(21);
+            assertThat(payments).hasSize(2);
+            long target = payments.getLast().id();
+            var voucher = new se.swedsoft.bookkeeping.data.SSVoucher(41);
+            var rejected = new se.swedsoft.bookkeeping.data.SSVoucher(99);
+            assertThatThrownBy(() -> store.markEntered(21, 31, voucher, null))
+                    .hasMessageContaining("Ambiguous");
+            assertThatThrownBy(() -> store.markEnteredById(22, target, voucher, null))
+                    .hasMessageContaining("No unbooked");
+            assertThatThrownBy(() -> store.markEnteredById(21, target, voucher, rejected))
+                    .hasMessageContaining("TEST_REJECT_SNAPSHOT");
+            assertThat(store.getOutpayments(21)).allSatisfy(payment -> {
+                assertThat(payment.isEntered()).isFalse();
+                assertThat(payment.getVoucher()).isNull();
+            });
+            store.markEnteredById(21, target, voucher, null);
+            db.commit();
+            assertThatThrownBy(() -> store.markEnteredById(21, target, rejected, null))
+                    .hasMessageContaining("No unbooked");
+            var booked = store.listOutpayments(21);
+            assertThat(booked.getFirst().payment().isEntered()).isFalse();
+            assertThat(booked.getLast().id()).isEqualTo(target);
+            assertThat(booked.getLast().payment().isEntered()).isTrue();
+            assertThat(booked.getLast().payment().getVoucher().getNumber()).isEqualTo(41);
+            assertThat(store.getOutpayments(22).getFirst().isEntered()).isFalse();
         }
     }
 

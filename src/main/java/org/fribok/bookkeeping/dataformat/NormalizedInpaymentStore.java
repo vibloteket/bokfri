@@ -63,7 +63,13 @@ public final class NormalizedInpaymentStore {
         return Math.max(highest, counter) + 1;
     }
 
+    public record Stored(long id, SSInpayment payment) {}
+
     public List<SSInpayment> getInpayments(int companyLegacyId) throws SQLException {
+        return new ArrayList<>(listInpayments(companyLegacyId).stream().map(Stored::payment).toList());
+    }
+
+    public List<Stored> listInpayments(int companyLegacyId) throws SQLException {
         Map<String, SSCurrency> currencies = new HashMap<>();
         for (SSCurrency currency : registers.getCurrencies()) {
             currencies.put(currency.getName(), currency);
@@ -72,7 +78,7 @@ public final class NormalizedInpaymentStore {
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT id,number,payment_date,text,entered FROM inpayment "
                         + "WHERE company_id=(SELECT id FROM company WHERE legacy_id=?) "
-                        + "ORDER BY number")) {
+                        + "ORDER BY number,id")) {
             statement.setInt(1, companyLegacyId);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
@@ -95,7 +101,7 @@ public final class NormalizedInpaymentStore {
         readRows(idFilter, byId, currencies);
         readDefaultAccounts(idFilter, byId);
         readVouchers(idFilter, byId);
-        return new ArrayList<>(byId.values());
+        return byId.entrySet().stream().map(e -> new Stored(e.getKey(), e.getValue())).toList();
     }
 
     public void addInpayment(int companyLegacyId, SSInpayment inpayment) throws SQLException {
@@ -169,33 +175,49 @@ public final class NormalizedInpaymentStore {
     }
 
 
-    /**
-     * Marks a inpayment as booked and replaces its main and difference voucher snapshots,
-     * mirroring the legacy update after setEntered().
-     */
+    /** Resolves the legacy business number only when it uniquely identifies a payment. */
     public void markEntered(int companyLegacyId, int number, SSVoucher voucher,
             SSVoucher difference) throws SQLException {
         long id;
-        try (PreparedStatement statement = connection.prepareStatement(
-                "UPDATE inpayment SET entered=true WHERE number=? "
-                        + "AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
-            statement.setInt(1, number);
-            statement.setInt(2, companyLegacyId);
-            if (statement.executeUpdate() != 1) {
-                throw new SQLException("No inpayment " + number + " for company "
-                        + companyLegacyId);
-            }
-        }
-        try (PreparedStatement statement = connection.prepareStatement(
+        try (var statement = connection.prepareStatement(
                 "SELECT id FROM inpayment WHERE number=? "
                         + "AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
             statement.setInt(1, number);
             statement.setInt(2, companyLegacyId);
-            try (ResultSet result = statement.executeQuery()) {
-                result.next();
-                id = result.getLong(1);
+            try (var rows = statement.executeQuery()) {
+                if (!rows.next()) throw new SQLException("No inpayment " + number + " for company " + companyLegacyId);
+                id = rows.getLong(1);
+                if (rows.next()) throw new SQLException("Ambiguous inpayment number " + number);
             }
         }
+        markEnteredById(companyLegacyId, id, voucher, difference);
+    }
+
+    /** Books one unentered payment by SQL identity within the caller's transaction. */
+    public void markEnteredById(int companyLegacyId, long id, SSVoucher voucher,
+            SSVoucher difference) throws SQLException {
+        if (connection.getAutoCommit()) throw new SQLException("Payment booking requires a caller-owned transaction");
+        var savepoint = connection.setSavepoint();
+        try {
+            try (var statement = connection.prepareStatement(
+                    "UPDATE inpayment SET entered=true WHERE id=? AND entered=false "
+                            + "AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
+                statement.setLong(1, id);
+                statement.setInt(2, companyLegacyId);
+                if (statement.executeUpdate() != 1) {
+                    throw new SQLException("No unbooked inpayment " + id + " for company " + companyLegacyId);
+                }
+            }
+            replaceVouchers(id, voucher, difference);
+            connection.releaseSavepoint(savepoint);
+        } catch (SQLException | RuntimeException | Error failure) {
+            try { connection.rollback(savepoint); }
+            catch (SQLException rollback) { failure.addSuppressed(rollback); }
+            throw failure;
+        }
+    }
+
+    private void replaceVouchers(long id, SSVoucher voucher, SSVoucher difference) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "DELETE FROM inpayment_voucher_row WHERE inpayment_id=?")) {
             statement.setLong(1, id);
