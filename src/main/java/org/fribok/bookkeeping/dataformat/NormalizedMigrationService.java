@@ -36,7 +36,7 @@ public final class NormalizedMigrationService {
         Path database = data.resolve("db/JFSDB");
         AccountingCoreStagingCatalogService.StagingCatalogResult staged;
         try (Connection legacy = DriverManager.getConnection(
-                "jdbc:hsqldb:file:" + database, "sa", "")) {
+                "jdbc:hsqldb:file:" + database + ";ifexists=true;shutdown=true", "sa", "")) {
             legacy.setAutoCommit(false);
             int format = DataFormatManager.detect(legacy);
             if (format > DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {

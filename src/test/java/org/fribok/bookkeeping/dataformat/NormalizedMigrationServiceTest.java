@@ -208,6 +208,7 @@ class NormalizedMigrationServiceTest {
                 .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_UNSUPPORTED");
         assertThat(MigrationRecoveryInspector.inspect(data).kind())
                 .isEqualTo(MigrationRecoveryInspector.RecoveryKind.CLEAN);
+        assertThat(data.resolve("db/JFSDB.lck")).doesNotExist();
         try (var db = DriverManager.getConnection(url, "sa", "");
                 var statement = db.prepareStatement("SELECT periodicinvoice FROM tbl_periodicinvoice WHERE number=?")) {
             assertThat(DataFormatManager.detect(db)).isEqualTo(DataFormatManager.LEGACY_DATA_FORMAT_VERSION);

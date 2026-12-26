@@ -82,13 +82,13 @@ be checked against actual GUI commands, model setters, copy methods and triggers
 |---|---|
 | Released v1.0.1 database, HSQLDB 1.8, unmarked format 1 | `NormalizedMigrationServiceTest` exercises staged engine upgrade, normalization and file reopen on the frozen public fixture. |
 | Explicit format 2, HSQLDB 2.5 | A separate copy of the same fixture is upgraded and marked with the legacy migrator before normalization. The durable accounting-core and account-plan fingerprints match direct normalization of the format-1 copy. This is not a native format-2 release fixture. |
-| v1.0.1 full backup with serialized `backup.info` | The frozen archive exists; the isolated restore-to-normalization test is tracked in #342. This does not claim support for backups from other releases. |
+| v1.0.1 full backup with serialized `backup.info` | #342 verified isolated restore and normalization against the direct fixture on Linux, Windows and macOS. This does not claim support for backups from other releases. |
 | Periodic invoice with a credit subtype as its template | Full migration of an augmented fixture refuses activation with `PERIODIC_SNAPSHOT_UNSUPPORTED`; the reopened legacy record retains its subtype. Linked nested correction graphs have separate converter-level rejection tests, not full migration coverage. |
 | Older normalized V18/V19 | The dedicated catalog/snapshot recovery commands above are narrower than a fresh migration. Existing or partial V20 catalogues are not silently repaired. |
 
-Linux: 5 focused migration-service tests passed, including format-2 parity and the
-full-path subtype refusal. A portable #74 archive is not required for these physical
-backup and recovery paths.
+Linux: 9 migration and activation tests passed, including format-2 parity, the
+full-path subtype refusal and release of the source file lock on refusal. A portable
+#74 archive is not required for these physical backup and recovery paths.
 
 These are compatibility gates. They are not permission to overwrite accounting
 entered after normalization, invent missing snapshots or migrate automatically
