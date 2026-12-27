@@ -220,6 +220,12 @@ source/fixture evidence and an acceptance test.
   project precedence and closing-date semantics, and legacy budget month boundaries.
   Null or duplicate included monthly budgets fail without modifying the report.
   Eight focused Linux tests passed. No renderer, owner integration or editing is wired.
+- [x] Create, replace and delete typed own-report definitions in a caller-owned
+  serializable transaction. Replacement and deletion compare the full scoped snapshot
+  and retain existing report identities on edits. File reopen verifies company isolation,
+  ordered snapshots, nullable fields and exact budgets. Late child insert and parent
+  delete failures roll back only the attempted operation; retry is verified. Eight
+  focused Linux tests passed. GUI/CLI editing and application ownership remain open.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
