@@ -193,7 +193,12 @@ source/fixture evidence and an acceptance test.
   are not treated as authorization to generate invoices. A converted file fixture
   retains its fingerprint after reopening and listing both companies; incomplete
   snapshots still require recovery. All 22 focused Linux periodic tests passed.
-  This is a read projection, not generation, editing or GUI parity.
+  This due-date projection does not authorize generation.
+- [x] List series by stable SQL ID and update only the description using an exact,
+  company-scoped compare-and-set. A migrated file test verifies duplicate numbers,
+  null and trailing-space semantics, rollback, and unchanged snapshots after reopening;
+  incomplete catalogs still require recovery. 24 focused Linux tests passed.
+  Schedule/template editing, generation and GUI integration are separate.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
