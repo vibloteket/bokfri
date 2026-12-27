@@ -54,7 +54,7 @@ private conversion helpers and demo-only inserts do not establish editing suppor
 | Orders and quotations | `NormalizedSaleDocumentStore`: list/find/add/update/delete with stable SQL identities and savepoints | GUI adapters, numbering/copy/conversion-to-invoice behavior and transaction tests |
 | Purchase orders | `NormalizedPurchaseOrderStore`: list/find/add/update/delete with savepoints | GUI adapters, numbering, copy and conversion workflows |
 | Inventory and in/out deliveries | `NormalizedStockDocumentStore`: list/find/add/update/delete; `NormalizedStockStore`: totals projection | GUI adapters, numbering and stock effects across complete workflows |
-| Own reports | V18 schema/converter/fingerprint; scoped definition reads and standalone budget, actual and deviation calculation by stable SQL identity | Typed create/edit/delete, rendering and GUI/CLI integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
+| Own reports | V18 schema/converter/fingerprint; scoped definitions and CLI list/show with budget, actual and deviation by stable SQL identity | Typed create/edit/delete, PDF rendering and GUI integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
 
 The store inventory is in `src/main/java/org/fribok/bookkeeping/dataformat/`.
 `NormalizedSaleValuesStore` and `NormalizedStockStore` are projections, not editable
@@ -214,7 +214,12 @@ source/fixture evidence and an acceptance test.
   account eligibility, same-company cross-year vouchers, inclusive voucher dates,
   project precedence and closing-date semantics, and legacy budget month boundaries.
   Null or duplicate included monthly budgets fail without modifying the report.
-  Eight focused Linux tests passed. No renderer, owner integration or editing is wired.
+  Eight focused Linux tests passed for this calculation layer.
+- [x] List and show own reports through the read-only CLI on an existing normalized
+  catalog with valid schema history (V18+). A file-backed test checks 64-bit report IDs,
+  company/year isolation, exact amounts in JSON and text, and unchanged selection/files
+  with legacy JDBC trapped. Older schema, legacy and future formats are refused without
+  automatic upgrade. PDF rendering, editing and GUI ownership remain open.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
