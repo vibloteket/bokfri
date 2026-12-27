@@ -4,15 +4,24 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import org.fribok.bookkeeping.application.NormalizedApplicationYearCreationTest.Fixture;
+import org.fribok.bookkeeping.dataformat.FreshNormalizedCatalogService;
 import org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
@@ -83,6 +92,91 @@ class NormalizedApplicationCompanyCreationGuiTest {
                 assertEquals(0, edt(() -> host.workspace.selection().orElseThrow().year().id()));
             }
         }
+    }
+
+    @Test
+    void freshFileSupportsFirstCompanyAndYearThenPostingAndReopen(@TempDir Path temp) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var staging = temp.resolve("fresh");
+        var clock = Clock.systemUTC();
+        var firstDay = LocalDate.of(2026, 1, 1);
+        var lastDay = LocalDate.of(2026, 12, 31);
+        var amount = new BigDecimal("125.50");
+        String url = "jdbc:hsqldb:file:" + staging.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            new FreshNormalizedCatalogService(clock).prepare(staging);
+            NormalizedApplicationOwner.Connections connections = () -> {
+                assertFalse(SwingUtilities.isEventDispatchThread(), "JDBC must run off EDT");
+                return DriverManager.getConnection(url, "SA", "");
+            };
+            try (var host = new Host(new NormalizedApplicationOwner(connections, clock))) {
+                assertEquals(1, edt(() -> combo(host.frame, "workspace-company").getItemCount()));
+                assertTrue(edt(() -> host.workspace.selection().isEmpty()));
+                host.preview("First company", 4);
+                assertTrue(host.owner.companies().isEmpty());
+                click(host.frame, "company-create-confirm");
+                await(() -> button(host.frame, "year-create-load").isEnabled());
+                assertEquals(1, edt(() -> combo(host.frame, "workspace-year").getItemCount()));
+                click(host.frame, "year-create-load");
+                await(() -> combo(host.frame, "year-create-plan").getItemCount() == 7
+                        && button(host.frame, "year-create-load").isEnabled());
+                edt(() -> {
+                    var plans = combo(host.frame, "year-create-plan");
+                    assertEquals(0, plans.getSelectedIndex());
+                    selectChoice(plans, "0 : BAS 2026 - Aktiebolag");
+                    field(host.frame, "year-create-from").setText(firstDay.toString());
+                    field(host.frame, "year-create-to").setText(lastDay.toString());
+                    return null;
+                });
+                click(host.frame, "year-create-preview");
+                await(() -> button(host.frame, "year-create-confirm").isEnabled());
+                assertTrue(host.owner.companies().getFirst().years().isEmpty());
+                click(host.frame, "year-create-confirm");
+                await(() -> combo(host.frame, "workspace-year").getItemCount() == 2 && !host.workspace.isBusy());
+                assertTrue(edt(() -> host.workspace.selection().isEmpty()));
+                host.apply();
+                var lease = edt(() -> host.workspace.selection().orElseThrow());
+                assertEquals(0, lease.company().id());
+                assertEquals(0, lease.year().id());
+                var draft = new NormalizedManualVoucherCommands.Draft(firstDay, "First posting", List.of(
+                        new NormalizedManualVoucherCommands.Row(1930, amount, null),
+                        new NormalizedManualVoucherCommands.Row(3001, null, amount)));
+                var preview = lease.vouchers().preview(draft);
+                assertTrue(lease.voucherRegister().page(null).headers().isEmpty());
+                assertEquals(1, lease.vouchers().post(preview));
+            }
+            assertFalse(Files.exists(staging.resolve("db/JFSDB.lck")));
+            try (var reopened = new NormalizedApplicationOwner(connections, clock)) {
+                assertEquals(List.of("First company"), reopened.companies().stream()
+                        .map(NormalizedApplicationOwner.Company::name).toList());
+                var lease = reopened.select(0, 0);
+                assertEquals(firstDay, lease.year().from());
+                assertEquals(lastDay, lease.year().to());
+                var headers = lease.voucherRegister().page(null).headers();
+                assertEquals(1, headers.size());
+                var header = headers.getFirst();
+                assertEquals(1, header.number());
+                assertEquals("First posting", header.description());
+                var rows = lease.voucherRegister().detail(header.id()).rows();
+                assertEquals(List.of(1930, 3001), rows.stream()
+                        .map(NormalizedVoucherRegister.Row::accountNumber).toList());
+                assertEquals(0, amount.compareTo(rows.get(0).debit()));
+                assertEquals(0, amount.compareTo(rows.get(1).credit()));
+                var ledger = lease.reports().accountLedger(1930, firstDay, lastDay).report();
+                assertEquals(0, amount.compareTo(ledger.closing()));
+                assertEquals(1, ledger.rows().size());
+            }
+        }
+    }
+
+    private static void selectChoice(JComboBox<?> choices, String prefix) {
+        for (int i = 1; i < choices.getItemCount(); i++) {
+            if (choices.getItemAt(i).toString().startsWith(prefix)) {
+                choices.setSelectedIndex(i);
+                return;
+            }
+        }
+        fail("Missing choice: " + prefix);
     }
 
     @Test
@@ -287,7 +381,11 @@ class NormalizedApplicationCompanyCreationGuiTest {
         final NormalizedDocumentWorkspace workspace;
 
         Host(Fixture f) throws Exception {
-            owner = f.owner();
+            this(f.owner());
+        }
+
+        Host(NormalizedApplicationOwner owner) throws Exception {
+            this.owner = owner;
             frame = edt(() -> new JFrame());
             workspace =
                     edt(
@@ -337,16 +435,20 @@ class NormalizedApplicationCompanyCreationGuiTest {
         }
 
         void preview(String value) throws Exception {
+            preview(value, 2);
+        }
+
+        void preview(String value, int currencyChoices) throws Exception {
             click(frame, "company-create-load");
             await(
                     () ->
-                            combo(frame, "company-create-currency").getItemCount() == 2
+                            combo(frame, "company-create-currency").getItemCount() == currencyChoices
                                     && button(frame, "company-create-load").isEnabled());
             edt(
                     () -> {
                         field(frame, "company-create-name").setText(value);
                         field(frame, "company-create-corporate").setText("123");
-                        combo(frame, "company-create-currency").setSelectedIndex(1);
+                        selectChoice(combo(frame, "company-create-currency"), "[SEK]");
                         combo(frame, "company-create-period").setSelectedIndex(2);
                         combo(frame, "company-create-rounding").setSelectedIndex(1);
                         return null;
