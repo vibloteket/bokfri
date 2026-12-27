@@ -3,6 +3,7 @@ package org.fribok.bookkeeping.application;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
@@ -110,6 +111,36 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Initial-only opening balances bound to this immutable company/year lease. */
         public NormalizedOpeningBalanceCommands openingBalances() {
             return openingBalances;
+        }
+
+        /** Lists stored periodic series in this lease's company. Run off EDT. */
+        public List<NormalizedPeriodicInvoiceStore.Series> periodicSeries() throws SQLException {
+            return readPeriodic(store -> store.list(company.id()));
+        }
+
+        /** Lists due candidates in this lease's company; this is not generation authorization. */
+        public List<NormalizedPeriodicInvoiceStore.Pending> pendingPeriodicInvoices(LocalDate through)
+                throws SQLException {
+            Objects.requireNonNull(through, "Due through date");
+            return readPeriodic(store -> store.pending(company.id(), through));
+        }
+
+        private <T> T readPeriodic(PeriodicRead<T> read) throws SQLException {
+            synchronized (gate) {
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        var result = read.run(new NormalizedPeriodicInvoiceStore(connection));
+                        connection.rollback();
+                        requireLease(this);
+                        return result;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                }
+            }
         }
 
         /** Previews a payment in the selected company/year without reserving any balance. */
@@ -263,6 +294,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             reports.close();
             openingBalances.close();
         }
+    }
+
+    @FunctionalInterface
+    private interface PeriodicRead<T> {
+        T run(NormalizedPeriodicInvoiceStore store) throws SQLException;
     }
 
     /** Single-use confirmation bound to the exact selection that issued it. */

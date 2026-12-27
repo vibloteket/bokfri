@@ -213,6 +213,10 @@ source/fixture evidence and an acceptance test.
   file fixture exercises stale-source refusal, a late failure after invoice insertion,
   rollback/retry, exact reopened data and company isolation. Existing invoice validation
   applies (including refusal of text-only rows). No series editor, owner or GUI wiring.
+- [x] Bind series and due-installment reads to the active application selection.
+  The shared transaction gate and a rollback-only serializable read preserve company
+  scope. Tests verify stable IDs above 32 bits, refusal of retired leases and incomplete
+  snapshots, unchanged data and no legacy JDBC. This does not authorize generation.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
@@ -238,7 +242,13 @@ source/fixture evidence and an acceptance test.
   catalog with valid schema history (V18+). A file-backed test checks 64-bit report IDs,
   company/year isolation, exact amounts in JSON and text, and unchanged selection/files
   with legacy JDBC trapped. Older schema, legacy and future formats are refused without
-  automatic upgrade. PDF rendering, editing and GUI ownership remain open.
+  automatic upgrade. This CLI does not edit report definitions or export to PDF.
+- [x] Create, replace and delete typed own-report definitions in a caller-owned
+  serializable transaction. Replacement and deletion compare the full scoped snapshot
+  and retain existing report identities on edits. File reopen verifies company isolation,
+  ordered snapshots, nullable fields and exact budgets. Late child insert and parent
+  delete failures roll back only the attempted operation; retry is verified.
+  GUI/CLI editing and write ownership remain open.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
@@ -348,6 +358,13 @@ ambient row getters. Normalized CLI financial reports use that boundary too, wit
 JSON/PDF parity checks. SQL is rolled back, pending reads interlock the host, and no report defaults,
 balancing entries or export UI are added. These bounded views do not complete legacy report parity,
 production integration, accounting gates or G2/G3.
+
+- [x] Bind own-report listing and capture to the existing company/year report lease.
+  The same rollback-only read boundary checks current year bounds and scopes stable
+  report IDs to the selected company. The date interval can still span that company's
+  years. Tests verify exact figures, selection replacement, refusal after an uncertain
+  commit, and rendering the detached snapshot after close with legacy JDBC trapped.
+  This is owner API coverage, not an installed GUI action or report editing.
 
 The opt-in workspace also supports [explicit empty-year creation](normalized-year-creation.md)
 for an existing selected company/year, with preview/confirmation and shared uncertainty

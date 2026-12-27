@@ -109,6 +109,77 @@ class NormalizedApplicationFinancialReportsTest {
     }
 
     @Test
+    void ownReportsUseStableCompanyScopeAndDetachBeforeRendering() throws Exception {
+        final long id = 2147483648L;
+        final long foreignId = id + 1;
+        try (var f = new Fixture();
+                var setup = f.owner();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            accounts(f);
+            var vouchers = setup.select(71, 11).vouchers();
+            vouchers.post(vouchers.preview(draft(FROM.plusDays(2), "125.50")));
+            try (var c = f.open(); var s = c.createStatement()) {
+                s.executeUpdate("""
+                        INSERT INTO own_report(id,legacy_id,company_id,number,name)
+                        SELECT 2147483648,40,id,7,'Selected sales' FROM company WHERE legacy_id=71
+                        UNION ALL
+                        SELECT 2147483649,41,id,7,'Other sales' FROM company WHERE legacy_id=72
+                        """);
+                s.executeUpdate("INSERT INTO own_report_heading VALUES"
+                        + " (2147483648,0,'HEADING1','Revenue'),(2147483648,1,'HEADING2','Sales')");
+                s.executeUpdate("INSERT INTO own_report_account_row"
+                        + " (own_report_id,heading_row_number,row_number,account_number)"
+                        + " VALUES (2147483648,1,0,3010)");
+                s.executeUpdate("INSERT INTO own_report_account_budget VALUES"
+                        + " (2147483648,1,0,DATE '2026-06-01',DATE '2026-06-30',4.000000000000000000000000000001)");
+            }
+            var before = f.snapshot();
+            try (var observed = new Observed(f)) {
+                var reports = observed.owner.select(71, 11).reports();
+                observed.reset();
+                var summaries = reports.ownReports();
+                assertEquals(1, summaries.size());
+                assertEquals(id, summaries.getFirst().id());
+                assertThrows(UnsupportedOperationException.class, summaries::clear);
+                assertTrue(reports.ownReport(foreignId, FROM, TO).isEmpty());
+                var snapshot = reports.ownReport(id, FROM.minusMonths(12), TO).orElseThrow();
+                assertEquals("Company 0", snapshot.company());
+                assertEquals(1, snapshot.lastVoucher());
+                money("125.50", snapshot.figures().actual().get(3010));
+                money("4.000000000000000000000000000001", snapshot.figures().budget().get(3010));
+                money("121.499999999999999999999999999999", snapshot.figures().deviation().get(3010));
+                assertEquals(0, observed.commits.get());
+                assertEquals(3, observed.closes.get());
+                assertEquals(6, observed.rollbacks.get());
+                var next = observed.owner.select(72, 12).reports();
+                assertEquals(foreignId, next.ownReports().getFirst().id());
+                assertTrue(next.ownReport(id, FROM, TO).isEmpty());
+                int opens = observed.opens.get();
+                assertThrows(SQLException.class, reports::ownReports);
+                assertThrows(SQLException.class, () -> reports.ownReport(id, FROM, TO));
+                observed.owner.close();
+                assertTrue(snapshot.render().pageCount() > 0);
+                assertEquals(opens, observed.opens.get());
+            }
+            assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
+    void changedSelectedYearMakesOwnReportReadsFailWithoutRetargeting() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner()) {
+            var reports = owner.select(71, 11).reports();
+            try (var c = f.open(); var s = c.createStatement()) {
+                s.executeUpdate("UPDATE accounting_year SET ends_on=DATE '2026-11-30' WHERE legacy_id=11");
+            }
+            assertThrows(SQLException.class, reports::ownReports);
+            assertThrows(SQLException.class, () -> reports.ownReport(0, FROM, TO));
+            assertFalse(owner.isBlocked());
+            assertTrue(owner.select(71, 11).reports().ownReports().isEmpty());
+        }
+    }
+
+    @Test
     void rawDecimalsAddedRowsInactiveAccountsAndNullReferencesFollowExistingReportSemantics()
             throws Exception {
         try (var f = new Fixture();
@@ -269,6 +340,8 @@ class NormalizedApplicationFinancialReportsTest {
             assertThrows(SQLException.class, reports::accounts);
             assertThrows(SQLException.class, () -> reports.trialBalance(FROM, TO));
             assertThrows(SQLException.class, () -> reports.accountLedger(1910, FROM, TO));
+            assertThrows(SQLException.class, reports::ownReports);
+            assertThrows(SQLException.class, () -> reports.ownReport(0, FROM, TO));
             assertEquals(opens, f.opens.get());
         }
     }

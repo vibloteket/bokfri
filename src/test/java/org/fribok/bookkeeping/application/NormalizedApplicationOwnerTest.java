@@ -96,6 +96,63 @@ class NormalizedApplicationOwnerTest {
     }
 
     @Test
+    void periodicReadsUseTheActiveCompanyAndRefuseIncompleteSnapshots() throws Exception {
+        var through = LocalDate.of(2026, 6, 1);
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            try (var s = f.anchor.createStatement()) {
+                s.executeUpdate("""
+                        INSERT INTO periodic_invoice(id,legacy_id,company_id,number,description,
+                            append_period,append_information,template_tax_free,template_eu_sale_commodity,
+                            template_eu_sale_third_party_commodity,template_printed,template_entered,
+                            template_reminder_count,template_interest_invoiced,template_stock_influencing)
+                        SELECT 2147483648+CAST(legacy_id AS BIGINT),legacy_id,id,7,name,
+                            FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,0,FALSE,FALSE FROM company
+                        """);
+                s.executeUpdate("INSERT INTO periodic_invoice_snapshot SELECT id,-1,FALSE FROM periodic_invoice");
+                s.executeUpdate("""
+                        INSERT INTO periodic_invoice_instance(periodic_invoice_id,row_number,invoice_number,
+                            invoice_date,tax_free,eu_sale_commodity,eu_sale_third_party_commodity,
+                            printed,entered,reminder_count,interest_invoiced,stock_influencing,added)
+                        SELECT id,0,1,DATE '2026-06-01',FALSE,FALSE,FALSE,FALSE,FALSE,0,FALSE,FALSE,FALSE
+                        FROM periodic_invoice
+                        """);
+                s.executeUpdate("INSERT INTO periodic_invoice_snapshot SELECT id,0,TRUE FROM periodic_invoice");
+                s.executeUpdate("INSERT INTO periodic_invoice_added_state SELECT id,0,1,FALSE FROM periodic_invoice");
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            var first = owner.select(71, 11);
+            var series = first.periodicSeries();
+            long firstId = 2147483648L + 71;
+            assertEquals(List.of(firstId), series.stream().map(NormalizedPeriodicInvoiceStore.Series::id).toList());
+            assertThrows(UnsupportedOperationException.class, series::clear);
+            assertTrue(first.pendingPeriodicInvoices(through.minusDays(1)).isEmpty());
+            assertEquals(firstId, first.pendingPeriodicInvoices(through).getFirst().periodicId());
+            var other = owner.select(72, 12);
+            assertEquals(firstId + 1, other.periodicSeries().getFirst().id());
+            assertEquals(firstId + 1, other.pendingPeriodicInvoices(through).getFirst().periodicId());
+            int opens = f.opens.get();
+            assertThrows(SQLException.class, first::periodicSeries);
+            assertThrows(SQLException.class, () -> first.pendingPeriodicInvoices(through));
+            assertEquals(opens, f.opens.get());
+            assertEquals(opens, f.closes.get());
+            assertEquals(before, f.snapshot());
+            try (var s = f.anchor.createStatement()) {
+                s.executeUpdate("DELETE FROM periodic_invoice_snapshot WHERE invoice_index=-1"
+                        + " AND periodic_invoice_id=" + (firstId + 1));
+            }
+            f.anchor.commit();
+            var incomplete = f.snapshot();
+            assertTrue(assertThrows(SQLException.class, other::periodicSeries).getMessage()
+                    .contains("PERIODIC_SNAPSHOT_RECOVERY_REQUIRED"));
+            assertThrows(SQLException.class, () -> other.pendingPeriodicInvoices(through));
+            assertEquals(incomplete, f.snapshot());
+            assertFalse(owner.isBlocked());
+        }
+    }
+
+    @Test
     void uncertainCommitsFromEitherFamilyBlockBothFamiliesAndSelectionOnBothDurabilitySides()
             throws Exception {
         for (boolean supplier : List.of(false, true))
@@ -130,6 +187,9 @@ class NormalizedApplicationOwnerTest {
                     assertThrows(SQLException.class, selected.suppliers()::documents);
                     assertThrows(SQLException.class, customers::load);
                     assertThrows(SQLException.class, supplierAdapter::load);
+                    assertThrows(SQLException.class, selected::periodicSeries);
+                    assertThrows(SQLException.class,
+                            () -> selected.pendingPeriodicInvoices(LocalDate.of(2026, 6, 1)));
                     assertThrows(SQLException.class, owner::companies);
                     assertThrows(SQLException.class, () -> owner.select(72, 12));
                     assertEquals(count, f.opens.get());
