@@ -116,6 +116,14 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         Path source = temp.resolve("source");
         Path copy = temp.resolve("copy");
         Path archive = temp.resolve("backup.zip");
+        Path historicalArchive = temp.resolve("historical.zip");
+        Path refusedCopy = temp.resolve("historical-copy");
+        String historicalFixture = "/compat/v1.0.1/backup-v1.0.1.zip";
+        try (var input = getClass().getResourceAsStream(historicalFixture)) {
+            assertNotNull(input, historicalFixture);
+            Files.copy(input, historicalArchive);
+        }
+        byte[] originalHistoricalArchive = Files.readAllBytes(historicalArchive);
         extract(source);
         new NormalizedMigrationService(Clock.systemUTC()).migrate(source);
         String url = "jdbc:hsqldb:file:" + source.resolve("db/JFSDB");
@@ -134,6 +142,12 @@ class NormalizedApplicationMigratedAccountingGuiTest {
                 host.backupCommand("workspace-restore-copy", archive, copy, "done");
                 assertSame(selected, edt(() -> host.workspace.selection().orElseThrow()));
                 host.backupCommand("workspace-restore-copy", archive, copy, "failed");
+                String refusal = host.backupCommand("workspace-restore-copy", historicalArchive, refusedCopy,
+                        "failed");
+                assertTrue(refusal.contains("restore historical backups through migration"), refusal);
+                assertFalse(Files.exists(refusedCopy));
+                assertSame(selected, edt(() -> host.workspace.selection().orElseThrow()));
+                assertArrayEquals(originalHistoricalArchive, Files.readAllBytes(historicalArchive));
                 assertArrayEquals(originalArchive, Files.readAllBytes(archive));
                 assertEquals(afterPosting, reports(source, context));
             } finally {
@@ -183,7 +197,7 @@ class NormalizedApplicationMigratedAccountingGuiTest {
             return selection;
         }
 
-        void backupCommand(String action, Path archive, Path target, String outcome) throws Exception {
+        String backupCommand(String action, Path archive, Path target, String outcome) throws Exception {
             edt(() -> {
                 assertTrue(button(action).isEnabled(), action);
                 SwingUtilities.invokeLater(() -> button(action).doClick());
@@ -201,6 +215,7 @@ class NormalizedApplicationMigratedAccountingGuiTest {
             String expected = SSBundle.getBundle().getString("normalized.backup." + outcome);
             try {
                 await(() -> status.getText().startsWith(expected), action + " " + outcome);
+                return edt(status::getText);
             } catch (AssertionError failure) {
                 failure.addSuppressed(new AssertionError(edt(status::getText)));
                 throw failure;

@@ -537,9 +537,10 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   A real-display test on a migrated v1.0.1 fixture reopens the copy in a separate
   workspace and compares its complete ledger, balance sheet and income statement with
   the pre-backup state. It verifies the active source retains a later posting and the
-  archive is byte-identical after refusal to overwrite. Legacy singleton JDBC is trapped.
-  Linux/Xvfb: 34 unit and 14 integration tests passed. This does not wire production
-  startup or historical restoration; `SSBackup`/`SSBackupDatabase` still use object streams.
+  archive is byte-identical after refusal to overwrite. The same dialog refuses the real
+  v1.0.1 backup, points to migration, and leaves the archive, target and active selection
+  unchanged. Legacy singleton JDBC is trapped. This does not wire production startup
+  or historical restoration; `SSBackup`/`SSBackupDatabase` still use object streams.
 - [ ] Restore old supported backups through the documented migration boundary and
   restore new normalized backups without legacy domain deserialization.
 - [ ] Pass full headless and GUI-enabled tests, assembled-JAR smoke, fresh-install,
