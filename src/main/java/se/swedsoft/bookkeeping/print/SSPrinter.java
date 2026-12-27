@@ -68,7 +68,8 @@ public abstract class SSPrinter {
         this(company.getName(), 0);
     }
 
-    private SSPrinter(String companyName, int lastVoucherNumber) {
+    /** Initializes report headers from explicit, detached values. */
+    protected SSPrinter(String companyName, int lastVoucherNumber) {
         iReport = new SSReport();
         iReport.addParameter("company", companyName);
         addParameter("reportdate", reportDate());
