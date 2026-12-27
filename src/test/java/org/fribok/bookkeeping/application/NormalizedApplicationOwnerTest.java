@@ -191,7 +191,7 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
-    private static void seedPeriodic(Connection connection) throws SQLException {
+    static void seedPeriodic(Connection connection) throws SQLException {
         try (var s = connection.createStatement()) {
             s.executeUpdate("""
                     INSERT INTO periodic_invoice(id,legacy_id,company_id,number,description,

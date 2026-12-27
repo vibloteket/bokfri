@@ -72,6 +72,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedFinancialReportsPanel reports;
     private final NormalizedOpeningBalancesPanel openingBalances;
     private final NormalizedPaymentJournalPanel paymentJournals;
+    private final NormalizedPeriodicInvoicePanel periodicInvoices;
     private final Timer health;
     private final WindowAdapter window;
     private CustomerDocumentView customers;
@@ -95,6 +96,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports = new NormalizedFinancialReportsPanel();
         openingBalances = new NormalizedOpeningBalancesPanel();
         paymentJournals = new NormalizedPaymentJournalPanel();
+        periodicInvoices = new NormalizedPeriodicInvoicePanel(lease -> {
+            if (selected == lease && !closed && lease.isActive()) customers.refresh();
+        });
         companyCreation = new NormalizedCompanyCreationPanel(application, this::reload);
         yearCreation = new NormalizedYearCreationPanel(application, this::reload);
         yearCreation.addPropertyChangeListener("busy", event -> controls());
@@ -105,6 +109,10 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.addPropertyChangeListener("busy", event -> controls());
         openingBalances.addPropertyChangeListener("busy", event -> controls());
         paymentJournals.addPropertyChangeListener("busy", event -> controls());
+        periodicInvoices.addPropertyChangeListener("busy", event -> {
+            checkHealth();
+            controls();
+        });
         setName("normalized-workspace");
         companies.setName("workspace-company");
         years.setName("workspace-year");
@@ -331,6 +339,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.replaceSelection(lease);
         openingBalances.replaceSelection(lease);
         paymentJournals.replaceSelection(lease);
+        periodicInvoices.replaceSelection(lease);
         if (customers == null) {
             customers = new CustomerDocumentView(frame, lease.customers());
             suppliers = new SupplierDocumentView(frame, lease.suppliers());
@@ -346,6 +355,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             tabs.addTab(SSBundle.getBundle().getString("normalized.financialreports.tab"), reports);
             tabs.addTab(SSBundle.getBundle().getString("normalized.openingbalances.tab"), openingBalances);
             tabs.addTab(SSBundle.getBundle().getString("normalized.paymentjournal.tab"), paymentJournals);
+            tabs.addTab(SSBundle.getBundle().getString("normalized.periodic.tab"), periodicInvoices);
         } else {
             customers.replaceSelection(lease.customers());
             suppliers.replaceSelection(lease.suppliers());
@@ -375,7 +385,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !voucherReversal.isBusy()
                 && !reports.isBusy()
                         && !openingBalances.isBusy()
-                        && !paymentJournals.isBusy();
+                        && !paymentJournals.isBusy()
+                        && !periodicInvoices.isBusy();
     }
 
     private void checkHealth() {
@@ -400,6 +411,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.close();
         openingBalances.close();
         paymentJournals.close();
+        periodicInvoices.close();
         if (customers != null) {
             customers.close();
         }
@@ -421,7 +433,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !voucherReversal.isBusy()
                         && !reports.isBusy()
                         && !openingBalances.isBusy()
-                        && !paymentJournals.isBusy();
+                        && !paymentJournals.isBusy()
+                        && !periodicInvoices.isBusy();
         yearCreation.setHostAvailable(active);
         companyCreation.setHostAvailable(active);
         vouchers.setHostAvailable(active);
@@ -430,6 +443,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.setHostAvailable(active);
         openingBalances.setHostAvailable(active);
         paymentJournals.setHostAvailable(active);
+        periodicInvoices.setHostAvailable(active);
         companies.setEnabled(active);
         years.setEnabled(active);
         reload.setEnabled(active);

@@ -88,7 +88,7 @@ public final class NormalizedCatalogRecoveryService {
             try (Connection legacy = open(sourceDb, false)) {
                 int sourceFormat = DataFormatManager.detect(legacy);
                 if (sourceFormat != DataFormatManager.LEGACY_DATA_FORMAT_VERSION
-                        && sourceFormat != DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {
+                        && sourceFormat != DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION) {
                     throw new IOException("The trusted backup must be supported legacy storage, not format "
                             + sourceFormat);
                 }

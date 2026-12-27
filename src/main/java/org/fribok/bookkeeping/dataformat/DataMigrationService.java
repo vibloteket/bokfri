@@ -15,7 +15,7 @@ public final class DataMigrationService {
     private DataMigrationService() {}
 
     /**
-     * Migrates the database in {@code dataDirectory} to the current format.
+     * Migrates the database in {@code dataDirectory} from legacy format 1 to format 2.
      * Format 1 rows are already readable through the model's serialization bridge;
      * recording format 2 enables decimal quantities on subsequent writes.
      *
@@ -31,7 +31,7 @@ public final class DataMigrationService {
         String timestamp = java.time.LocalDateTime.now().format(
                 DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         Path backup = backups.resolve("bokfri-before-format-"
-                + DataFormatManager.CURRENT_DATA_FORMAT_VERSION + "-" + timestamp + ".zip");
+                + DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION + "-" + timestamp + ".zip");
         BackupService backupService = new BackupService(data);
         backupService.create(backup, false, DataFormatManager.LEGACY_DATA_FORMAT_VERSION);
         if (backupService.verify(backup).dataFormatVersion()
@@ -53,7 +53,8 @@ public final class DataMigrationService {
                 if (version != DataFormatManager.LEGACY_DATA_FORMAT_VERSION) {
                     throw new SQLException("Expected data format 1, found " + version);
                 }
-                DataFormatManager.recordCurrentVersion(connection);
+                DataFormatManager.recordVersion(
+                        connection, DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
             } catch (SQLException | RuntimeException exception) {
                 connection.rollback();
                 throw exception;
