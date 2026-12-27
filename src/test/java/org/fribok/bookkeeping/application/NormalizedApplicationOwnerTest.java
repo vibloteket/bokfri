@@ -153,6 +153,68 @@ class NormalizedApplicationOwnerTest {
     }
 
     @Test
+    void supplierContactsUseCurrentCompanyAndRequireExactSnapshot() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedSupplierContacts(f);
+            var first = owner.select(71, 11);
+            var expected = first.supplierContacts().getFirst();
+            assertEquals(2147483719L, expected.id());
+            assertEquals("Old ", expected.phone());
+            assertTrue(first.updateSupplierContact(expected, "New", "", "new@example.test"));
+            assertFalse(first.updateSupplierContact(expected, "Stale", null, null));
+            var saved = first.supplierContacts().getFirst();
+            assertEquals("New", saved.phone());
+            assertEquals("", saved.phone2());
+            assertEquals("new@example.test", saved.email());
+
+            var other = owner.select(72, 12);
+            assertThrows(SQLException.class, first::supplierContacts);
+            assertThrows(SQLException.class, () -> first.updateSupplierContact(saved, "Retired", null, null));
+            assertFalse(other.updateSupplierContact(saved, "Foreign", null, null));
+            var foreign = other.supplierContacts().getFirst();
+            assertEquals(expected.number(), foreign.number());
+            assertEquals("Old ", foreign.phone());
+            assertNull(foreign.email());
+            assertEquals(saved, owner.select(71, 11).supplierContacts().getFirst());
+        }
+    }
+
+    @Test
+    void supplierContactCommitFailureFencesOtherOperationsBeforeAndAfterDurability() throws Exception {
+        for (boolean durable : List.of(false, true)) {
+            try (var f = new Fixture(); var guard = new LegacyGuard();
+                    var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedSupplierContacts(f);
+                var selected = owner.select(71, 11);
+                f.failure.set(durable ? "after" : "before");
+                var expected = selected.supplierContacts().getFirst();
+                assertFalse(owner.isBlocked(), "Read must not attempt a commit");
+                assertThrows(SQLException.class, () -> selected.updateSupplierContact(expected, "New", null, null));
+                assertTrue(owner.isBlocked());
+                int opens = f.opens.get();
+                assertThrows(SQLException.class, selected::supplierContacts);
+                assertThrows(SQLException.class, () -> selected.updateSupplierContact(expected, "Retry", null, null));
+                assertThrows(SQLException.class, selected.customers()::documents);
+                assertThrows(SQLException.class, () -> owner.select(72, 12));
+                assertEquals(opens, f.opens.get());
+                assertEquals(durable ? "New" : "Old ", f.value("SELECT phone FROM supplier WHERE id=" + expected.id()));
+                assertEquals("Old ", f.value("SELECT phone FROM supplier WHERE id=2147483720"));
+            }
+        }
+    }
+
+    private static void seedSupplierContacts(Fixture fixture) throws SQLException {
+        try (var statement = fixture.anchor.createStatement()) {
+            statement.executeUpdate("""
+                    INSERT INTO supplier(id,legacy_id,company_id,number,name,phone)
+                    SELECT 2147483648+CAST(legacy_id AS BIGINT),legacy_id,id,'DUP',name,'Old ' FROM company
+                    """);
+        }
+        fixture.anchor.commit();
+    }
+
+    @Test
     void uncertainCommitsFromEitherFamilyBlockBothFamiliesAndSelectionOnBothDurabilitySides()
             throws Exception {
         for (boolean supplier : List.of(false, true))

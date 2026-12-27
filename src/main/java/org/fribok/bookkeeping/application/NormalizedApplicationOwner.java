@@ -4,6 +4,8 @@ import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
@@ -273,6 +275,57 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     }
                 } catch (SQLException failure) {
                     if (committed) throw new SQLException("Invoice saved but connection close failed; do not retry", failure);
+                    throw failure;
+                }
+            }
+        }
+
+        /** Lists this company's supplier contacts in a rollback-only read. Run off the EDT. */
+        public List<SupplierContact> supplierContacts() throws SQLException {
+            synchronized (gate) {
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        var contacts = new NormalizedRegisterStore(connection).supplierContacts(company.id());
+                        connection.rollback();
+                        requireLease(this);
+                        return contacts;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                }
+            }
+        }
+
+        /** Saves contact fields only if the reviewed snapshot is current. Run off the EDT. */
+        public boolean updateSupplierContact(SupplierContact expected, String phone, String phone2, String email)
+                throws SQLException {
+            Objects.requireNonNull(expected, "Expected supplier contact");
+            synchronized (gate) {
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        if (!new NormalizedRegisterStore(connection)
+                                .updateSupplierContact(company.id(), expected, phone, phone2, email)) {
+                            connection.rollback();
+                            return false;
+                        }
+                        connection.commit();
+                        committed = true;
+                        return true;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) {
+                        throw new SQLException(
+                                "Supplier contact saved but connection close failed; do not retry", failure);
+                    }
                     throw failure;
                 }
             }
