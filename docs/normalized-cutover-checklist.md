@@ -199,6 +199,10 @@ source/fixture evidence and an acceptance test.
   null and trailing-space semantics, rollback, and unchanged snapshots after reopening;
   incomplete catalogs still require recovery. 24 focused Linux tests passed.
   Schedule/template editing, generation and GUI integration are separate.
+- [x] Bind series and due-installment reads to the active application selection.
+  The shared transaction gate and a rollback-only serializable read preserve company
+  scope. Tests verify stable IDs above 32 bits, refusal of retired leases and incomplete
+  snapshots, unchanged data and no legacy JDBC. This does not authorize generation.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
