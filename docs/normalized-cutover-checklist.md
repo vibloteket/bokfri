@@ -187,6 +187,13 @@ source/fixture evidence and an acceptance test.
   voucher timestamps to nine fractional digits; upgrade-value preservation, nanosecond
   round-trip, rollback/retry, stock effects and two real file reopens are tested. This is G1
   repository coverage, not supplier GUI integration or whole-journal transaction ownership.
+- [x] Read due periodic installments from complete V20+ snapshots using company scope
+  and stable series/row identities. Only uniquely numbered installments explicitly
+  marked as not added qualify. Missing or null dates/state and duplicate numbers
+  are not treated as authorization to generate invoices. A converted file fixture
+  retains its fingerprint after reopening and listing both companies; incomplete
+  snapshots still require recovery. All 22 focused Linux periodic tests passed.
+  This is a read projection, not generation, editing or GUI parity.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
