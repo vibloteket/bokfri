@@ -16,9 +16,11 @@ There is no defensible completion percentage or fixed remaining PR count yet.
 
 Source evidence:
 
-- `dataformat/DataFormatManager.java`: `CURRENT_DATA_FORMAT_VERSION = 2`,
-  `NORMALIZED_DATA_FORMAT_VERSION = 3`; `checkAndInitialize` initializes new
-  catalogues to the current format and rejects newer formats.
+- `dataformat/DataFormatManager.java`: the current desktop default is still
+  `SERIALIZED_DATA_FORMAT_VERSION` (2), distinct from `NORMALIZED_DATA_FORMAT_VERSION`
+  (3). `checkAndInitialize` is the legacy guard and only initializes format 2.
+  Legacy migration, source validation and default legacy backup metadata refer
+  explicitly to format 2, so a future default change cannot relabel them as format 3.
 - `Bookkeeping.java`: `startupDatabase` calls that check and then
   `SSDB.startupLocal`, not the normalized CLI runtime.
 - `cli/BokfriRuntime.java`: `open` dispatches format 3 to plain JDBC and normalized

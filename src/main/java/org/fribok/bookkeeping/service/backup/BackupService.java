@@ -50,7 +50,7 @@ public final class BackupService {
     }
 
     public BackupDetails create(Path output, boolean overwrite) throws IOException {
-        return create(output, overwrite, DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+        return create(output, overwrite, DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
     }
 
     /** Creates a backup carrying the supplied, already detected database format version. */
