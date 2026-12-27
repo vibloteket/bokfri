@@ -700,8 +700,13 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   Reopen at the installed path and recheck the marker, schema history and fingerprints
   before allowing startup. An injected post-move change leaves the recovery marker
   and blocks ordinary opening. This is a service only, not a startup change.
+- [x] Open a file catalog produced by the real fresh initializer in the guarded workspace.
+  Create the first company with the bundled SEK lookup and the first year from the bundled
+  BAS Aktiebolag plan, explicitly apply the context, and post voucher 1 through its owner.
+  Reopen the catalog and verify both 125.50 voucher rows and the exact ledger balance with
+  legacy JDBC trapped. This is not packaged first-run or normal-startup coverage.
 - [ ] Use the verified fresh-catalog initializer in normal startup at the coordinated
-  cutover. Packaged new-install and first-run company/year workflows still need evidence.
+  cutover. Packaged new-install and first-run workflows still need evidence.
 - [x] Reject future application data formats in CLI dispatch before selecting either
   persistence implementation. A file-backed format-4 fixture retains its marker,
   schema and data after refusal. Format-2 initialization and migrated format-3 reads
