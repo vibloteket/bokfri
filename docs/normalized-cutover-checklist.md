@@ -206,6 +206,13 @@ source/fixture evidence and an acceptance test.
   data, nanosecond voucher metadata, company isolation and unchanged fingerprints
   with legacy JDBC trapped. All 25 focused Linux periodic tests passed. The snapshot
   is detached and does not authorize or perform generation.
+- [x] Generate one unbooked customer invoice from an approved periodic installment
+  in a caller-owned serializable write transaction. Revalidate the stored graph and
+  year scope; use the issue date and stored payment-term code to calculate the due
+  date. Insert the invoice and mark both added flags under one savepoint. A migrated
+  file fixture exercises stale-source refusal, a late failure after invoice insertion,
+  rollback/retry, exact reopened data and company isolation. Existing invoice validation
+  applies (including refusal of text-only rows). No series editor, owner or GUI wiring.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
