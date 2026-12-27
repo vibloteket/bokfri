@@ -226,10 +226,15 @@ source/fixture evidence and an acceptance test.
   the immutable source in a rollback-only read; confirm once through the same writer
   gate and revalidate the source before issuing the invoice. Test both sides of an
   unknown commit: the owner stops accepting actions and invoice and flags stay atomic.
-  This is application-boundary evidence, not a GUI workflow or cutover.
+  This is application-boundary evidence, not a cutover.
+- [x] Generate one pending installment in the guarded workspace: an explicit issue date,
+  company-scoped choice and review precede confirmation. GUI tests reject a changed source,
+  clear confirmation on date/selection changes and fence an uncertain commit. After SQL
+  shutdown and file reopen, the unbooked invoice and both added flags persist and the other
+  company's installment remains pending. Schedule and template editing are not covered.
 - [ ] Implement remaining typed operations, including unsupported direct booked
-  financial/correction graphs, payment/register edit/delete, periodic generation/
-  editing, own reports and helper/lookup/budget workflows from the action inventory.
+  financial/correction graphs, payment/register edit/delete, periodic series editing,
+  own reports and helper/lookup/budget workflows from the action inventory.
 - [x] Typed creation of unbooked supplier invoices with manual rows. A file-backed
   service test traps legacy JDBC, rejects a foreign year and unknown cost account,
   rolls back a failed row insert, then posts and verifies the supplier, reference and
