@@ -108,6 +108,10 @@ public final class CliSmokeTest {
         Result status = cli("--format", "json", "database", "status");
         status.success();
         require(status.stdout.contains("\"format\":3"), "database was not normalized");
+        Result ownReports = cli("--company-id", company, "--format", "json", "own-report", "list");
+        ownReports.success();
+        ownReports.jsonObject();
+        require(firstInt(ownReports.stdout, "count") == 0, "new company unexpectedly has own reports");
         Result recoveryWithoutCommit = cli("--format", "json", "database", "recover-account-plans",
                 "--trusted-legacy-backup", temporary.resolve("untrusted.zip").toString(),
                 "--sha256", "0".repeat(64));

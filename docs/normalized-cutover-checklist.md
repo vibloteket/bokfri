@@ -54,7 +54,7 @@ private conversion helpers and demo-only inserts do not establish editing suppor
 | Orders and quotations | `NormalizedSaleDocumentStore`: list/find/add/update/delete with stable SQL identities and savepoints | GUI adapters, numbering/copy/conversion-to-invoice behavior and transaction tests |
 | Purchase orders | `NormalizedPurchaseOrderStore`: list/find/add/update/delete with savepoints | GUI adapters, numbering, copy and conversion workflows |
 | Inventory and in/out deliveries | `NormalizedStockDocumentStore`: list/find/add/update/delete; `NormalizedStockStore`: totals projection | GUI adapters, numbering and stock effects across complete workflows |
-| Own reports | V18 schema/converter/fingerprint; scoped definition reads and standalone budget, actual and deviation calculation by stable SQL identity | Typed create/edit/delete, rendering and GUI/CLI integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
+| Own reports | V18 schema/converter/fingerprint; scoped definitions and CLI list/show with budget, actual and deviation by stable SQL identity | Typed create/edit/delete, PDF rendering and GUI integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
 
 The store inventory is in `src/main/java/org/fribok/bookkeeping/dataformat/`.
 `NormalizedSaleValuesStore` and `NormalizedStockStore` are projections, not editable
@@ -223,7 +223,12 @@ source/fixture evidence and an acceptance test.
   account eligibility, same-company cross-year vouchers, inclusive voucher dates,
   project precedence and closing-date semantics, and legacy budget month boundaries.
   Null or duplicate included monthly budgets fail without modifying the report.
-  Eight focused Linux tests passed. No renderer, owner integration or editing is wired.
+  Eight focused Linux tests passed for this calculation layer.
+- [x] List and show own reports through the read-only CLI on an existing normalized
+  catalog with valid schema history (V18+). A file-backed test checks 64-bit report IDs,
+  company/year isolation, exact amounts in JSON and text, and unchanged selection/files
+  with legacy JDBC trapped. Older schema, legacy and future formats are refused without
+  automatic upgrade. PDF rendering, editing and GUI ownership remain open.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
@@ -592,9 +597,15 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   directory. Linux: 21 backup tests passed, including reopening a restored copy with
   committed rows and binary data intact while the source stays open, and rejecting
   an incomplete catalog without creating the destination.
-- [ ] Exercise the normalized GUI backup/restore paths, not only physical ZIP helpers.
-  `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
-  compatibility from serialized domain payloads and isolate historical readers.
+- [x] The opt-in normalized workspace creates a live ZIP and restores it into a new
+  data directory without replacing the active catalog or an existing archive or target.
+  A real-display test on a migrated v1.0.1 fixture reopens the copy in a separate
+  workspace and compares its complete ledger, balance sheet and income statement with
+  the pre-backup state. It verifies the active source retains a later posting and the
+  archive is byte-identical after refusal to overwrite. The same dialog refuses the real
+  v1.0.1 backup, points to migration, and leaves the archive, target and active selection
+  unchanged. Legacy singleton JDBC is trapped. This does not wire production startup
+  or historical restoration; `SSBackup`/`SSBackupDatabase` still use object streams.
 - [x] Document the [separate-directory historical restore](historical-backup-restore.md)
   through the explicit CLI migration boundary. On Linux, an assembled JAR verified,
   previewed, restored and normalized the v1.0.1 and v1.3.0 full backups without changing
