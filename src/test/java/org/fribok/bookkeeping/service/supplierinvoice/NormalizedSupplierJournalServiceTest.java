@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
+import org.fribok.bookkeeping.dataformat.NormalizedOutpaymentStore;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.NormalizedSupplierInvoiceStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
@@ -385,6 +388,95 @@ class NormalizedSupplierJournalServiceTest {
     }
 
     @Test
+    void partialPaymentThenSupplierCreditClearsReopenedPayableWithoutLegacyJdbc() throws Exception {
+        String url = "jdbc:hsqldb:file:" + temporary.resolve("supplier-credit-flow") + ";shutdown=true";
+        long sourceId, creditId, foreignId;
+        try (var guard = new LegacyGuard(); var db = DriverManager.getConnection(url, "SA", "")) {
+            initialize(db);
+            try (var sql = db.createStatement()) {
+                sql.executeUpdate("INSERT INTO company_default_account SELECT id,'SupplierDebt',2440 FROM company");
+                sql.executeUpdate("INSERT INTO company_default_account SELECT id,'OutPayment',1930 FROM company");
+            }
+            var store = new NormalizedSupplierInvoiceStore(db);
+            var source = document(false, 7, "100");
+            source.setTaxSum(new BigDecimal("25"));
+            source.getDefaultAccounts().put(SSDefaultAccount.IncommingTax, 2641);
+            sourceId = store.addSupplierInvoice(71, source);
+            foreignId = store.addSupplierInvoice(72, source);
+            var credits = new NormalizedSupplierCreditCreation(db, CLOCK);
+            assertThrows(IllegalArgumentException.class, () -> credits.plan(71, 11, sourceId, FROM, null));
+            var journals = new NormalizedSupplierJournalService(db, CLOCK);
+            journals.post(journals.planInvoices(71, 11, FROM, TO));
+            assertThrows(IllegalArgumentException.class, () -> credits.plan(71, 12, sourceId, FROM, null));
+            assertThrows(IllegalArgumentException.class, () -> credits.plan(71, 11, foreignId, FROM, null));
+            var stale = credits.plan(71, 11, sourceId, FROM, null);
+            var payments = new NormalizedPaymentRegistrationService(db, CLOCK);
+            var draft = new NormalizedPaymentRegistrationService.Draft(
+                    NormalizedPaymentRegistrationService.Direction.OUT, FROM, "Partial supplier payment",
+                    List.of(new NormalizedPaymentRegistrationService.Allocation(sourceId, new BigDecimal("25"), null)));
+            payments.register(payments.plan(71, 11, draft));
+            assertTrue(assertThrows(IllegalArgumentException.class, () -> credits.create(stale)).getMessage().contains("stale"));
+            assertThrows(IllegalArgumentException.class, () -> credits.plan(71, 11, sourceId, FROM, new BigDecimal("100.01")));
+            var paymentJournal = new NormalizedPaymentJournalService(db, CLOCK);
+            paymentJournal.post(paymentJournal.plan(NormalizedPaymentJournalService.Direction.OUT, 71, 11, FROM, TO));
+            db.commit();
+            var plan = credits.plan(71, 11, sourceId, FROM, null);
+            assertEquals(0, new BigDecimal("100").compareTo(plan.preview().amount()));
+            try (var sql = db.createStatement()) {
+                sql.execute("ALTER TABLE supplier_credit_invoice_row ADD CONSTRAINT TEST_CREDIT_ROW CHECK (unit_price < 1)");
+            }
+            assertThrows(SQLException.class, () -> credits.create(plan));
+            db.commit();
+            assertTrue(store.getSupplierCreditInvoices(71).isEmpty());
+            assertEquals(2, accounting(db).getVouchers().size());
+            try (var sql = db.createStatement()) {
+                sql.execute("ALTER TABLE supplier_credit_invoice_row DROP CONSTRAINT TEST_CREDIT_ROW");
+            }
+            creditId = credits.create(plan).id();
+            var unbooked = store.findSupplierCreditInvoice(71, creditId).orElseThrow().document();
+            assertNull(unbooked.getVoucher());
+            assertThrows(IllegalArgumentException.class, () -> credits.plan(71, 11, sourceId, FROM, null));
+            assertEquals(List.of(creditId), journals.post(journals.planCredits(71, 11, FROM, TO)).documentIds());
+            db.commit();
+        }
+        try (var guard = new LegacyGuard(); var db = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            var store = new NormalizedSupplierInvoiceStore(db);
+            var credit = store.findSupplierCreditInvoice(71, creditId).orElseThrow().document();
+            var invoice = store.findSupplierInvoice(71, sourceId).orElseThrow().document();
+            assertTrue(credit.isEntered());
+            assertEquals(invoice.getNumber(), credit.getCreditingNr());
+            assertFalse(store.findSupplierInvoice(72, foreignId).orElseThrow().document().isEntered());
+            assertTrue(store.getSupplierCreditInvoices(72).isEmpty());
+            var payments = new NormalizedOutpaymentStore(db);
+            assertTrue(payments.getOutpayments(71).getFirst().isEntered());
+            assertEquals(invoice.getNumber(), payments.getOutpayments(71).getFirst().getRows().getFirst().getInvoiceNr());
+            assertTrue(payments.getOutpayments(72).isEmpty());
+            var ledger = accounting(db).getVouchers().stream()
+                    .sorted(java.util.Comparator.comparingInt(SSVoucher::getNumber)).toList();
+            assertEquals(3, ledger.size());
+            var expected = List.of(Map.of(2440, "-125", 4010, "100", 2641, "25"),
+                    Map.of(2440, "25", 1930, "-25"), Map.of(2440, "100", 4010, "-80", 2641, "-20"));
+            BigDecimal payable = BigDecimal.ZERO;
+            for (int i = 0; i < ledger.size(); i++) {
+                var rows = ledger.get(i).getRows();
+                var entries = expected.get(i);
+                assertEquals(entries.size(), rows.size());
+                for (var row : rows) {
+                    assertEquals(0, new BigDecimal(entries.get(row.getAccountNr())).compareTo(row.getValue()));
+                    if (row.getAccountNr() == 2440) payable = payable.add(row.getValue());
+                }
+            }
+            var balance = se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath.getTotalSum(invoice)
+                    .subtract(payments.outpaymentSum(71, 7)).subtract(store.supplierCreditInvoiceSum(71, 7));
+            assertEquals(0, balance.signum());
+            assertEquals(0, payable.signum());
+            var accounting = accounting(db);
+            accounting.setCurrentCompany(accounting.getCompanies().stream().filter(c -> c.getId() == 72).findFirst().orElseThrow());
+            assertTrue(accounting.getVouchers(accounting.getYears().getFirst()).isEmpty());
+        }
+    }
+
+    @Test
     void postingSurvivesTwoReopensWithoutLegacyTables() throws Exception {
         String url = "jdbc:hsqldb:file:" + temporary.resolve("posting");
         long invoice, credit;
@@ -611,7 +703,7 @@ class NormalizedSupplierJournalServiceTest {
             year.setLocalTo(LocalDate.of(2026, 12, 31));
             SSAccountPlan accounts = new SSAccountPlan();
             accounts.setAccounts(
-                    new java.util.ArrayList<>(List.of(new SSAccount(2440), new SSAccount(4010), new SSAccount(2641))));
+                    new java.util.ArrayList<>(List.of(new SSAccount(2440), new SSAccount(4010), new SSAccount(2641), new SSAccount(1930))));
             year.setAccountPlan(accounts);
             writer.addAccountingYear(c, id, year);
         }
