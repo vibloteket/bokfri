@@ -522,6 +522,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   to the original payable ledger balance. Both customer and supplier workflows passed locally.
   This does not establish normalized GUI payment parity.
 
+- [x] Reopen populated customer, supplier and product registers after explicit file HSQLDB
+  shutdown with legacy singleton JDBC trapped. The same keys in two companies retain
+  distinct addresses, project/result-unit links and product components; lookups, translations,
+  null defaults and stored prices are checked. Linux: 39 focused store tests passed,
+  including existing file-reopen coverage for orders, quotations, purchase orders and
+  stock documents. This is repository coverage, not register editing or GUI parity.
 - [ ] Run normalized GUI workflows for company/year selection, register editing,
   voucher posting/correction, invoices/credits/payments, periodic generation,
   purchasing, stock and custom reports. Cover copy/convert/import/export actions.
