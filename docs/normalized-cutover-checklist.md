@@ -54,7 +54,7 @@ private conversion helpers and demo-only inserts do not establish editing suppor
 | Orders and quotations | `NormalizedSaleDocumentStore`: list/find/add/update/delete with stable SQL identities and savepoints | GUI adapters, numbering/copy/conversion-to-invoice behavior and transaction tests |
 | Purchase orders | `NormalizedPurchaseOrderStore`: list/find/add/update/delete with savepoints | GUI adapters, numbering, copy and conversion workflows |
 | Inventory and in/out deliveries | `NormalizedStockDocumentStore`: list/find/add/update/delete; `NormalizedStockStore`: totals projection | GUI adapters, numbering and stock effects across complete workflows |
-| Own reports | V18 schema/converter/fingerprint | Typed report load/create/edit/delete and rendering integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
+| Own reports | V18 schema/converter/fingerprint; `NormalizedOwnReportStore` lists and loads stored definitions by company and stable SQL identity | Typed create/edit/delete, calculation and rendering integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
 
 The store inventory is in `src/main/java/org/fribok/bookkeeping/dataformat/`.
 `NormalizedSaleValuesStore` and `NormalizedStockStore` are projections, not editable
@@ -195,6 +195,12 @@ source/fixture evidence and an acceptance test.
   rolls back a failed row insert, then posts and verifies the supplier, reference and
   exact payable, cost and VAT entries after reopening. 20 focused Linux tests passed.
   This service test does not cover the combined desktop payment/credit flow.
+- [x] List and load own-report definitions without legacy JDBC. A file-backed test
+  shuts down HSQLDB, reopens the existing catalog and checks company isolation, stable
+  identities despite duplicate/null numbers, ordered headings, detached account
+  snapshots and exact monthly budgets (including null and zero). The fingerprint is
+  unchanged. Seven focused Linux tests passed (store, staging and schema). This is
+  read-only definition coverage, not report calculation, editing or GUI parity.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
