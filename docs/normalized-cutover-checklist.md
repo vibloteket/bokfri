@@ -557,6 +557,10 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 - [ ] Initialize genuinely new databases with normalized schema/defaults only;
   no domain `OTHER` columns and no legacy trigger/table bootstrap.
+- [x] Reject future application data formats in CLI dispatch before selecting either
+  persistence implementation. A file-backed format-4 fixture retains its marker,
+  schema and data after refusal. Format-2 initialization and migrated format-3 reads
+  remain unchanged; seven focused Linux format and runtime tests passed.
 - [ ] Enable GUI format-3 opening only after G1–G3 evidence, with explicit supported
   schema/version handling and actionable recovery messages.
 - [x] Record the normalized format marker on the verified staging catalog before activation.

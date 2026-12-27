@@ -3,6 +3,7 @@ package org.fribok.bookkeeping.cli;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
+import org.fribok.bookkeeping.dataformat.DataFormatException;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.HsqlEngineMigrationService;
 import org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector;
@@ -114,7 +115,10 @@ public final class BokfriRuntime implements AutoCloseable {
         try {
             connection.setAutoCommit(false);
             int format = DataFormatManager.detect(connection);
-            if (format >= DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
+            if (format > DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
+                throw new DataFormatException(format, DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
+            }
+            if (format == DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
                 // Domain-object constructors read defaults from the global SSDB singleton;
                 // a normalized runtime must not observe stale legacy selection state since
                 // the legacy store is never started. Both calls are safe without a legacy
@@ -129,7 +133,11 @@ public final class BokfriRuntime implements AutoCloseable {
             database.startupLocal(connection);
             return new BokfriRuntime(database, format);
         } catch (SQLException | RuntimeException exception) {
-            connection.close();
+            try {
+                connection.close();
+            } catch (SQLException closeFailure) {
+                exception.addSuppressed(closeFailure);
+            }
             throw exception;
         }
     }
