@@ -100,7 +100,7 @@ public final class NormalizedPeriodicRecoveryService {
                 try (Connection legacy = open(sourceDb, false)) {
                     int format = DataFormatManager.detect(legacy);
                     if (format != DataFormatManager.LEGACY_DATA_FORMAT_VERSION
-                            && format != DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {
+                            && format != DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION) {
                         throw new IOException("The trusted backup must be supported legacy storage, not format "
                                 + format);
                     }

@@ -274,7 +274,7 @@ class NormalizedApplicationOpeningBalancesGuiTest {
                                         && find(frame, "opening-load") != null
                                         && ((JButton) find(frame, "opening-load")).isEnabled());
                 assertEquals(
-                        8,
+                        9,
                         edt(
                                 () ->
                                         ((javax.swing.JTabbedPane)

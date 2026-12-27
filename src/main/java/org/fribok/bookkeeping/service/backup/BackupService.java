@@ -50,7 +50,7 @@ public final class BackupService {
     }
 
     public BackupDetails create(Path output, boolean overwrite) throws IOException {
-        return create(output, overwrite, DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+        return create(output, overwrite, DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
     }
 
     /** Creates a backup carrying the supplied, already detected database format version. */
@@ -85,6 +85,11 @@ public final class BackupService {
 
     public BackupVerification verify(Path input) throws IOException {
         return verify(input, false);
+    }
+
+    /** Checks archive entries and format-3 metadata without opening JDBC or reading Java objects. */
+    public BackupVerification verifyNormalized(Path input) throws IOException {
+        return verify(input, true);
     }
 
     private BackupVerification verify(Path input, boolean normalizedOnly) throws IOException {
@@ -184,7 +189,7 @@ public final class BackupService {
     /** Previews the archive and destination, or validates the staged catalog and restores it on commit. */
     public BackupRestorePlan restoreNormalizedCopy(Path input, Path targetDataDirectory, boolean commit)
             throws IOException {
-        var verification = verify(input, true);
+        var verification = verifyNormalized(input);
         Path target = targetDataDirectory.toAbsolutePath().normalize();
         if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException(target.toString());

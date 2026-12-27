@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.service.report;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -21,6 +23,12 @@ public final class NormalizedOwnReportPdf {
         public RenderedReport render() {
             return new ReportService().render(() -> new SSOwnReportPrinter(company, lastVoucher, figures,
                     project, resultUnit));
+        }
+
+        /** Publishes the original layout to a new PDF without replacing an existing file. */
+        public Path export(Path destination) throws IOException, net.sf.jasperreports.engine.JRException {
+            return FinancialReportSnapshotPdf.publish(destination,
+                    temporary -> new ReportService().exportPdf(render(), temporary, true));
         }
     }
 

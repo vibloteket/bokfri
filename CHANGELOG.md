@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Periodiska fakturor i skyddat format 3-läge**: Granska en väntande delfaktura och skapa den obokförd med ett valt fakturadatum (#75).
 - **Återställ format 3 till en ny katalog**: CLI-alternativet `backup restore --normalized-only` ersätter inte befintliga kataloger och läser inte serialiserade metadata (#75).
 - **Egna rapporter i CLI för format 3**: `own-report list` listar rapport-ID:n och `own-report show` visar budget, utfall och avvikelse utan att skriva till databasen. Med `--output rapport.pdf` kan rapporten också sparas som PDF utan att skriva över en befintlig fil (#75).
 - **Bokfri Portable för Windows**: Kör GUI och CLI från en uppackad ZIP med medföljande Java och en gemensam, flyttbar datamapp (#344).
@@ -20,6 +21,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ### Fixed
 - **Säkerhetskopiering i CLI för format 3**: HSQLDB tar en sammanhängande ögonblicksbild medan databasen är låst. Säkerhetskopian får inte skrivas i den aktiva databaskatalogen (#75).
+- **Leverantörskredit i format 3**: CLI och GUI använder samma validering. CLI avvisar tvetydiga fakturanummer, kreditdatum utanför valt räkenskapsår och belopp över återstående saldo (#75).
 - **CLI och databasformat**: Bokfri vägrar öppna databaser med ett nyare format än programmet stöder (#75).
 
 ## [1.3.0] - 2026-12-25
