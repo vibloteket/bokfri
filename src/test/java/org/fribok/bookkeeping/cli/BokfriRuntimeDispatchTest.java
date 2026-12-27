@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.cli;
 
+import org.fribok.bookkeeping.dataformat.DataFormatException;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.sql.DriverManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -89,6 +91,46 @@ class BokfriRuntimeDispatchTest {
         try (BokfriRuntime reopened = BokfriRuntime.open(data)) {
             assertThat(reopened.isNormalized()).isTrue();
             assertThat(reopened.getCompanies()).hasSize(companies.size());
+        }
+    }
+
+    @Test
+    void rejectsFutureFormatBeforeDispatchAndPreservesCatalog() throws Exception {
+        Path data = temporaryDirectory.resolve("future-data");
+        Path db = Files.createDirectory(Files.createDirectory(data).resolve("db"));
+        String url = "jdbc:hsqldb:file:" + db.resolve("JFSDB");
+        int supported = DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION;
+        int future = supported + 1;
+        try (var connection = DriverManager.getConnection(url, "sa", "");
+             var sql = connection.createStatement()) {
+            DataFormatManager.recordVersion(connection, future);
+            sql.execute("CREATE TABLE future_data (label VARCHAR(100) NOT NULL)");
+            sql.executeUpdate("INSERT INTO future_data VALUES ('keep this row')");
+            sql.execute("SHUTDOWN");
+        }
+
+        // Close any incorrectly returned runtime before failing the assertion.
+        assertThatThrownBy(() -> {
+            try (var ignored = BokfriRuntime.open(data, true)) { }
+        }).isInstanceOfSatisfying(DataFormatException.class, failure -> {
+            assertThat(failure.getFoundVersion()).isEqualTo(future);
+            assertThat(failure.getSupportedVersion()).isEqualTo(supported);
+        });
+        assertThat(db.resolve("JFSDB.lck")).doesNotExist();
+        assertThat(db.resolve("JFSDB.log")).doesNotExist();
+
+        try (var connection = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "");
+             var sql = connection.createStatement();
+             var rows = sql.executeQuery("SELECT label FROM future_data")) {
+            assertThat(DataFormatManager.detect(connection)).isEqualTo(future);
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString(1)).isEqualTo("keep this row");
+            assertThat(rows.next()).isFalse();
+            try (var tables = connection.getMetaData().getTables(null, "PUBLIC", "%", new String[]{"TABLE"})) {
+                var names = new java.util.ArrayList<String>();
+                while (tables.next()) names.add(tables.getString("TABLE_NAME"));
+                assertThat(names).containsExactlyInAnyOrder("BOKFRI_METADATA", "FUTURE_DATA");
+            }
         }
     }
 

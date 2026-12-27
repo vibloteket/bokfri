@@ -3,6 +3,7 @@ package org.fribok.bookkeeping.cli;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
+import org.fribok.bookkeeping.dataformat.DataFormatException;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.HsqlEngineMigrationService;
 import org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector;
@@ -109,12 +110,16 @@ public final class BokfriRuntime implements AutoCloseable {
         boolean databaseExisted = Files.exists(databaseDirectory.resolve("JFSDB.properties"));
         Class.forName("org.hsqldb.jdbcDriver");
         String databasePath = databaseDirectory.resolve("JFSDB").toString();
-        Connection connection = DriverManager.getConnection(
-                "jdbc:hsqldb:file:" + databasePath + (requireExisting ? ";ifexists=true" : ""), "sa", "");
+        // If startup refuses the format, closing the last connection must also release the file catalog.
+        String flags = requireExisting ? ";ifexists=true;shutdown=true" : ";shutdown=true";
+        Connection connection = DriverManager.getConnection("jdbc:hsqldb:file:" + databasePath + flags, "sa", "");
         try {
             connection.setAutoCommit(false);
             int format = DataFormatManager.detect(connection);
-            if (format >= DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
+            if (format > DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
+                throw new DataFormatException(format, DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
+            }
+            if (format == DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
                 // Domain-object constructors read defaults from the global SSDB singleton;
                 // a normalized runtime must not observe stale legacy selection state since
                 // the legacy store is never started. Both calls are safe without a legacy
@@ -129,7 +134,11 @@ public final class BokfriRuntime implements AutoCloseable {
             database.startupLocal(connection);
             return new BokfriRuntime(database, format);
         } catch (SQLException | RuntimeException exception) {
-            connection.close();
+            try {
+                connection.close();
+            } catch (SQLException closeFailure) {
+                exception.addSuppressed(closeFailure);
+            }
             throw exception;
         }
     }
