@@ -64,7 +64,8 @@ public final class NormalizedCustomerInvoiceCreation {
             row.setTaxCode(input.vat());
             invoice.getRows().add(row);
         }
-        var validation = InvoiceValidator.validate(invoice, accounting.getAccounts(year));
+        // This draft accepts manual rows only, so no product lookup is needed.
+        var validation = InvoiceValidator.validateWithProducts(invoice, accounting.getAccounts(year), List.of());
         if (!validation.valid()) throw new IllegalArgumentException(validation.issues().getFirst().message());
         var total = SSSaleMath.getTotalSum(invoice, company.isRoundingOff());
         var store = new NormalizedInvoiceStore(connection);
