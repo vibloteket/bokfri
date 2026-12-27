@@ -386,6 +386,11 @@ production integration, accounting gates or G2/G3.
   dates during a pending read discards its result, replacing the company clears
   old choices, and the database is unchanged with legacy JDBC trapped.
   The table can use the existing displayed-snapshot PDF export.
+- [x] Export the original own-report layout from the guarded tab using the same
+  detached inputs. The GUI test changes the saved definition after capture and
+  verifies that the PDF uses the captured title, export opens no JDBC connection,
+  repeating the export leaves the first file byte-identical, and changing dates
+  disables export. Editing and normal startup remain separate.
 - [x] Load, create, replace and delete own-report definitions through the selected
   company/year lease. Writes use the shared gate and a serializable transaction;
   replace/delete recheck the full definition. Focused Linux tests cover foreign and
