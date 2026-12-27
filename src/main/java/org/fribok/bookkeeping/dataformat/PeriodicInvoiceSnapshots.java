@@ -140,8 +140,7 @@ final class PeriodicInvoiceSnapshots {
     }
 
     static List<Entry> readNormalized(Connection normalized) throws SQLException {
-        requireSchema(normalized);
-        validateCoverage(normalized);
+        requireCompleteSnapshots(normalized);
         List<Entry> entries = new ArrayList<>();
         for (Table table : Table.values()) {
             String columns = table.columns.stream().map(column -> "x." + column)
@@ -187,6 +186,12 @@ final class PeriodicInvoiceSnapshots {
             rows.next();
             if (rows.getInt(1) != 1) throw recoveryRequired("V20 migration history is absent");
         }
+    }
+
+    /** Validates snapshot structure without hydrating invoices or opening legacy storage. */
+    static void requireCompleteSnapshots(Connection connection) throws SQLException {
+        requireSchema(connection);
+        validateCoverage(connection);
     }
 
     private static void validateCoverage(Connection connection) throws SQLException {
