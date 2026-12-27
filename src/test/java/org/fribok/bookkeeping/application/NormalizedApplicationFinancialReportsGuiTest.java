@@ -183,6 +183,87 @@ class NormalizedApplicationFinancialReportsGuiTest {
     }
 
     @Test
+    void ownReportRequiresExplicitStableIdAndDatesAndKeepsExactAmounts() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture()) {
+            NormalizedApplicationFinancialReportsTest.accounts(f);
+            try (var setup = f.owner()) {
+                var commands = setup.select(71, 11).vouchers();
+                commands.post(commands.preview(NormalizedApplicationFinancialReportsTest.draft(
+                        java.time.LocalDate.of(2026, 6, 15), "125.50")));
+            }
+            try (var c = f.open(); var s = c.createStatement()) {
+                s.executeUpdate("""
+                        INSERT INTO own_report(id,legacy_id,company_id,number,name)
+                        SELECT 2147483648,40,id,7,'Sales' FROM company WHERE legacy_id=71
+                        UNION ALL
+                        SELECT 2147483649,41,id,7,'Sales' FROM company WHERE legacy_id=72
+                        """);
+                s.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING1','Revenue')");
+                s.executeUpdate("INSERT INTO own_report_account_row"
+                        + " (own_report_id,heading_row_number,row_number,account_number) VALUES (2147483648,0,0,3010)");
+                s.executeUpdate("INSERT INTO own_report_account_budget VALUES"
+                        + " (2147483648,0,0,DATE '2026-06-01',DATE '2026-06-30',4.000000000000000000000000000001)");
+            }
+            var before = f.snapshot();
+            try (var observed = new Observed(f);
+                    var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                    var host = new Host(observed.owner)) {
+                host.loadOwnReports();
+                assertEquals(2, edt(() -> ownReport(host).getItemCount()));
+                assertEquals(0, edt(() -> ownReport(host).getSelectedIndex()));
+                assertTrue(edt(() -> ownReport(host).getItemAt(1).toString().contains("2147483648")));
+                assertEquals("", edt(() -> field(host, "from").getText()));
+                host.dates();
+                assertFalse(edt(() -> button(host, "generate").isEnabled()));
+                edt(() -> {
+                    ownReport(host).setSelectedIndex(1);
+                    return null;
+                });
+                click(host, "generate");
+                host.generated();
+                edt(() -> {
+                    var rows = table(host);
+                    int sales = rows.getValueAt(0, 0).equals(3010) ? 0 : 1;
+                    assertEquals(3010, rows.getValueAt(sales, 0));
+                    assertEquals("4.000000000000000000000000000001", rows.getValueAt(sales, 1));
+                    assertEquals("125.5", rows.getValueAt(sales, 2));
+                    assertEquals("121.499999999999999999999999999999", rows.getValueAt(sales, 3));
+                    assertTrue(area(host, "header").getText().contains("71 / 11"));
+                    return null;
+                });
+                observed.entered = new CountDownLatch(1);
+                observed.release = new CountDownLatch(1);
+                try {
+                    click(host, "generate");
+                    assertTrue(observed.entered.await(5, TimeUnit.SECONDS));
+                    edt(() -> {
+                        field(host, "to").setText("2026-06-29");
+                        assertEquals(0, table(host).getRowCount());
+                        assertFalse(button(host, "export-pdf").isEnabled());
+                        return null;
+                    });
+                } finally {
+                    observed.release.countDown();
+                    observed.entered = null;
+                }
+                await(() -> button(host, "generate").isEnabled());
+                assertEquals(0, edt(() -> table(host).getRowCount()));
+                assertEquals("", edt(() -> area(host, "header").getText()));
+                assertFalse(edt(() -> button(host, "export-pdf").isEnabled()));
+                host.apply(2);
+                assertEquals(1, edt(() -> ownReport(host).getItemCount()));
+                assertEquals("", edt(() -> field(host, "from").getText()));
+                host.loadOwnReports();
+                assertEquals(2, edt(() -> ownReport(host).getItemCount()));
+                assertTrue(edt(() -> ownReport(host).getItemAt(1).toString().contains("2147483649")));
+                assertEquals(0, edt(() -> table(host).getRowCount()));
+            }
+            assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
     void readFailureClearsOldResultsAndCanRecoverWithoutUncertainty() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         try (var f = new Fixture()) {
@@ -402,6 +483,21 @@ class NormalizedApplicationFinancialReportsGuiTest {
             generated();
         }
 
+        void loadOwnReports() throws Exception {
+            edt(() -> {
+                for (int i = 0; i < kind(this).getItemCount(); i++) {
+                    if (kind(this).getItemAt(i).toString().equals(text("own"))) {
+                        kind(this).setSelectedIndex(i);
+                        return null;
+                    }
+                }
+                throw new AssertionError("Own report option missing");
+            });
+            click(this, "load");
+            await(() -> button(this, "load").isEnabled()
+                    && area(this, "status").getText().startsWith(text("ownloaded")));
+        }
+
         void pickAccount() throws Exception {
             edt(
                     () -> {
@@ -458,6 +554,10 @@ class NormalizedApplicationFinancialReportsGuiTest {
 
     private static JComboBox<?> account(Host h) {
         return (JComboBox<?>) find(h.frame, "financial-report-account");
+    }
+
+    private static JComboBox<?> ownReport(Host h) {
+        return (JComboBox<?>) find(h.frame, "financial-report-own-report");
     }
 
     private static JTextField field(Host h, String key) {

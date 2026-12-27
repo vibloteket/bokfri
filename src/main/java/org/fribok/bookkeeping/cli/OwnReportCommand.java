@@ -5,7 +5,9 @@ import static org.fribok.bookkeeping.cli.CliTableFormatter.Column.right;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -13,6 +15,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -26,6 +29,9 @@ import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.service.report.NormalizedOwnReportCalculation;
+import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
+import se.swedsoft.bookkeeping.print.ReportService;
+import se.swedsoft.bookkeeping.util.SSException;
 
 @CliMetadata.Command(name = "own-report", mixinStandardHelpOptions = true,
         description = "Read own reports from an existing normalized database",
@@ -72,6 +78,7 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         @CliMetadata.Option(names = "--id", required = true, description = "Stable ID from own-report list") long id;
         @CliMetadata.Option(names = "--from", required = true) LocalDate from;
         @CliMetadata.Option(names = "--to", required = true) LocalDate to;
+        @CliMetadata.Option(names = "--output", description = "Export the own report to a new PDF file") Path output;
 
         @Override public Integer call() {
             var root = command.parent;
@@ -79,34 +86,100 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
             if (to.isBefore(from)) {
                 throw new CliException("REPORT_INVALID", "An ordered date interval is required");
             }
+            Map<String, Object> context;
+            NormalizedOwnReportCalculation.Figures figures;
+            NormalizedOwnReportPdf.Snapshot pdf = null;
             try (var connection = open(selection.dataDir())) {
-                var context = companyContext(connection, selection);
+                context = companyContext(connection, selection);
                 var year = new NormalizedAccountingReader().years(connection, selection.companyId()).stream()
                         .filter(candidate -> Objects.equals(candidate.getId(), selection.yearId()))
                         .findFirst().orElseThrow(() -> new CliException("YEAR_NOT_FOUND",
                                 "The selected year does not belong to the selected company"));
                 context.put("yearFrom", year.getLocalFrom());
                 context.put("yearTo", year.getLocalTo());
-                var figures = new NormalizedOwnReportCalculation(connection)
-                        .calculate(selection.companyId(), selection.yearId(), id, from, to)
-                        .orElseThrow(() -> new CliException("REPORT_NOT_FOUND", "No own report has ID " + id));
-                var accounts = new TreeSet<>(figures.deviation().keySet());
-                var rows = accounts.stream().map(account -> Map.of(
-                        "account", account,
-                        "budget", decimal(figures.budget(), account),
-                        "actual", decimal(figures.actual(), account),
-                        "deviation", decimal(figures.deviation(), account))).toList();
-                String name = figures.definition().summary().name();
-                root.output(Map.of("selection", context, "report", figures),
-                        "Own report " + id + " — " + Objects.toString(name, "") + " (" + from + " to " + to + ")\n"
-                                + CliTableFormatter.format(rows, "No account figures",
-                                        right("Account", "account"), right("Budget", "budget"),
-                                        right("Actual", "actual"), right("Deviation", "deviation")));
-                return 0;
+                if (output == null) {
+                    figures = new NormalizedOwnReportCalculation(connection)
+                            .calculate(selection.companyId(), selection.yearId(), id, from, to)
+                            .orElseThrow(this::missingReport);
+                } else {
+                    pdf = NormalizedOwnReportPdf.capture(connection, selection.companyId(), selection.yearId(),
+                            id, from, to).orElseThrow(this::missingReport);
+                    figures = pdf.figures();
+                }
             } catch (IOException | SQLException | CliException exception) {
                 throw BokfriCli.databaseFailure(exception);
             }
+            var result = new LinkedHashMap<String, Object>();
+            result.put("selection", context);
+            result.put("report", figures);
+            String suffix = "";
+            if (pdf != null) {
+                try {
+                    Path written = exportNewPdf(pdf, output);
+                    result.put("output", written.toString());
+                    result.put("bytes", Files.size(written));
+                    suffix = "\nCreated own-report PDF " + written;
+                } catch (FileAlreadyExistsException exception) {
+                    throw BokfriCli.databaseFailure(exception);
+                } catch (IOException | IllegalArgumentException | SSException exception) {
+                    throw new CliException("REPORT_EXPORT_FAILED", exception.getMessage(), exception);
+                }
+            }
+            var accounts = new TreeSet<>(figures.deviation().keySet());
+            var rows = accounts.stream().map(account -> Map.of(
+                    "account", account,
+                    "budget", decimal(figures.budget(), account),
+                    "actual", decimal(figures.actual(), account),
+                    "deviation", decimal(figures.deviation(), account))).toList();
+            String name = figures.definition().summary().name();
+            root.output(result,
+                    "Own report " + id + " — " + Objects.toString(name, "") + " (" + from + " to " + to + ")\n"
+                            + CliTableFormatter.format(rows, "No account figures",
+                                    right("Account", "account"), right("Budget", "budget"),
+                                    right("Actual", "actual"), right("Deviation", "deviation")) + suffix);
+            return 0;
         }
+
+        private CliException missingReport() {
+            return new CliException("REPORT_NOT_FOUND", "No own report has ID " + id);
+        }
+    }
+
+    private static Path exportNewPdf(NormalizedOwnReportPdf.Snapshot pdf, Path output) throws IOException {
+        Path target = output.toAbsolutePath().normalize();
+        if (target.getFileName() == null
+                || !target.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            throw new IllegalArgumentException("Explicit .pdf filename required");
+        }
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAlreadyExistsException(target.toString());
+        }
+        var rendered = pdf.render();
+        Files.createDirectories(target.getParent());
+        Path staged = Files.createTempFile(target.getParent(), ".bokfri-own-report-", ".part");
+        try {
+            new ReportService().exportPdf(rendered, staged, true);
+            // As for displayed report snapshots, a hard link publishes a complete file without clobbering.
+            try {
+                Files.createLink(target, staged);
+            } catch (UnsupportedOperationException exception) {
+                throw new IOException("PDF destination must support hard links", exception);
+            }
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                Files.deleteIfExists(staged);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+        try {
+            Files.deleteIfExists(staged);
+        } catch (IOException cleanup) {
+            org.slf4j.LoggerFactory.getLogger(OwnReportCommand.class)
+                    .warn("PDF published but temporary-file cleanup failed: {}", staged, cleanup);
+        }
+        return target;
     }
 
     private static String decimal(Map<Integer, BigDecimal> amounts, int account) {

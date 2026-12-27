@@ -140,3 +140,14 @@ VAT aggregation uses explicit row account numbers, not legacy account/validity g
 No settlement, filing, currency conversion, new tab, schema/CLI command or default cutover.
 See [normalized-vat-report-view.md](normalized-vat-report-view.md) for exact rules and bounds.
 This does not complete G2/G3 or issue #75 technical requirements; startup guard stays enabled.
+
+## Guarded own-report figures
+
+Choose **Own report**, load the selected company's report list, and choose a report by its
+stable ID. Enter both dates explicitly and generate. The selected year determines account
+eligibility; the interval can span other years of the same company. The read-only table shows
+exact budget, actual and deviation by account. No report or dates are chosen automatically.
+
+Changing inputs clears the result and prevents a pending read from redisplaying it. Replacing
+company/year also clears the report list. The existing PDF button can export the displayed table;
+it does not use the legacy own-report layout. Report editing and production startup remain separate.

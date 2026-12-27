@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.dataformat;
 
+import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAddress;
@@ -10,6 +11,8 @@ import se.swedsoft.bookkeeping.data.SSVoucher;
 import se.swedsoft.bookkeeping.data.SSVoucherRow;
 import se.swedsoft.bookkeeping.data.base.SSSaleRow;
 import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
+import se.swedsoft.bookkeeping.data.common.SSPaymentTerm;
+import se.swedsoft.bookkeeping.data.common.SSTaxCode;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 
 import java.lang.reflect.Field;
@@ -213,6 +216,144 @@ class PeriodicInvoiceSnapshotPreservationTest {
         assertThat(voucher.lines().getFirst().editedAt().getNano()).isEqualTo(123456789);
         assertThat(voucher.lines().getLast().debit()).isNull();
         assertThatThrownBy(() -> captured.lines().clear()).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void issuesOnlyApprovedInstallmentAndRollsBackOnLateAddedStateFailure() throws Exception {
+        String url = "jdbc:hsqldb:file:" + directory.resolve("generated") + ";shutdown=true";
+        LocalDate scheduled = LocalDate.of(2026, 4, 1);
+        LocalDate issueDate = scheduled.plusDays(2);
+        BigDecimal exact = new BigDecimal("100.123456789012345678901234567890");
+        long seriesId;
+        long invoiceId;
+        try (var legacy = legacy(); var normalized = DriverManager.getConnection(url, "sa", "");
+                var ignored = new LegacyState()) {
+            initialize(normalized, 22);
+            try (var sql = normalized.createStatement()) {
+                sql.executeUpdate("""
+                        INSERT INTO accounting_year(legacy_id,company_id,starts_on,ends_on)
+                        SELECT legacy_id,id,DATE '2026-01-01',DATE '2026-12-31' FROM company
+                        """);
+                sql.executeUpdate("""
+                        INSERT INTO account(accounting_year_id,number,active,project_required,result_unit_required)
+                        SELECT id,3010,TRUE,FALSE,FALSE FROM accounting_year
+                        """);
+                sql.executeUpdate("INSERT INTO company_auto_increment SELECT id,'invoice',40 FROM company");
+                sql.executeUpdate("INSERT INTO payment_term(name) VALUES ('30')");
+            }
+            normalized.commit();
+            var series = periodic();
+            addInstallment(series, 0, scheduled, false);
+            var installment = series.getInvoices().getFirst();
+            installment.setLocalDueDate(scheduled.plusDays(30));
+            installment.setPaymentTerm(new SSPaymentTerm("30", null));
+            installment.setText("Stored, not today's template");
+            var address = new SSAddress();
+            address.setName("Stored billing address");
+            installment.setInvoiceAddress(address);
+            installment.getDefaultAccounts().put(SSDefaultAccount.Sales, 3010);
+            installment.getDefaultAccounts().put(SSDefaultAccount.CustomerClaim, null);
+            var row = new SSSaleRow();
+            row.setDescription("Service");
+            row.setQuantity(new BigDecimal("2.5"));
+            row.setUnitprice(exact);
+            row.setAccountNr(3010);
+            row.setTaxCode(SSTaxCode.TAXRATE_0);
+            installment.getRows().add(row);
+            seed(legacy, 11, 71, series);
+            seed(legacy, 12, 72, series);
+            new PeriodicInvoiceStagingConverter().convert(legacy, normalized);
+            try (var sql = normalized.createStatement()) {
+                sql.executeUpdate("ALTER TABLE periodic_invoice_added_state ADD CONSTRAINT force_late_failure CHECK (added=FALSE)");
+            }
+            normalized.commit();
+            normalized.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+            var periodic = new NormalizedPeriodicInvoiceStore(normalized);
+            seriesId = periodic.list(71).getFirst().id();
+            var approved = periodic.pendingSnapshot(71, seriesId, 0, issueDate).orElseThrow();
+            var generation = new NormalizedPeriodicInvoiceGeneration(normalized);
+            assertThatThrownBy(() -> generation.generate(72, 72, issueDate, approved))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_INSTALLMENT_STALE");
+            assertThatThrownBy(() -> generation.generate(71, 72, issueDate, approved))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("does not belong");
+            assertThatThrownBy(() -> generation.generate(71, 71, issueDate.plusYears(1), approved))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("within the selected accounting year");
+            try (var sql = normalized.createStatement()) {
+                sql.executeUpdate("UPDATE periodic_invoice_instance SET entered=TRUE");
+            }
+            var booked = periodic.pendingSnapshot(71, seriesId, 0, issueDate).orElseThrow();
+            assertThatThrownBy(() -> generation.generate(71, 71, issueDate, booked))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_UNSUPPORTED");
+            assertThat(count(normalized, "customer_invoice")).isZero();
+            normalized.rollback();
+            try (var sql = normalized.createStatement()) {
+                sql.executeUpdate("UPDATE periodic_invoice_instance_row SET description='Changed line'");
+            }
+            assertThatThrownBy(() -> generation.generate(71, 71, issueDate, approved))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_INSTALLMENT_STALE");
+            normalized.rollback();
+            assertThat(periodic.updateDescription(71, seriesId, null, "Caller edit")).isTrue();
+            assertThatThrownBy(() -> generation.generate(71, 71, issueDate, approved))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("FORCE_LATE_FAILURE");
+            assertThat(count(normalized, "customer_invoice")).isZero();
+            assertThat(count(normalized, "customer_invoice_row")).isZero();
+            assertThat(periodic.pendingSnapshot(71, seriesId, 0, issueDate)).contains(approved);
+            assertThat(periodic.list(71).getFirst().description()).isEqualTo("Caller edit");
+            try (var sql = normalized.createStatement()) {
+                sql.executeUpdate("ALTER TABLE periodic_invoice_added_state DROP CONSTRAINT force_late_failure");
+            }
+            normalized.commit();
+            var first = generation.generate(71, 71, issueDate, approved);
+            assertThat(first.number()).isEqualTo(41);
+            assertThat(periodic.pending(71, issueDate)).isEmpty();
+            normalized.rollback();
+            assertThat(periodic.pendingSnapshot(71, seriesId, 0, issueDate)).contains(approved);
+            var created = generation.generate(71, 71, issueDate, approved);
+            assertThat(created.number()).isEqualTo(41);
+            invoiceId = created.id();
+            normalized.commit();
+            assertThatThrownBy(() -> generation.generate(71, 71, issueDate, approved))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_INSTALLMENT_STALE");
+            assertThat(count(normalized, "customer_invoice")).isEqualTo(1);
+            normalized.rollback();
+            try (var sql = normalized.createStatement()) { sql.execute("SHUTDOWN"); }
+        }
+        try (var normalized = DriverManager.getConnection(url + ";ifexists=true", "sa", "");
+                var ignored = new LegacyState()) {
+            var invoices = new NormalizedInvoiceStore(normalized);
+            var invoice = invoices.findInvoice(71, invoiceId).orElseThrow().document();
+            assertThat(invoice.getNumber()).isEqualTo(41);
+            assertThat(invoice.getLocalDate()).isEqualTo(issueDate);
+            assertThat(invoice.getLocalDueDate()).isEqualTo(issueDate.plusDays(30));
+            assertThat(invoice.getText()).isEqualTo("Stored, not today's template");
+            assertThat(invoice.getInvoiceAddress().getName()).isEqualTo("Stored billing address");
+            assertThat(invoice.getDefaultAccounts()).containsEntry(SSDefaultAccount.CustomerClaim, null);
+            assertThat(invoice.getRows().getFirst().getUnitprice()).isEqualByComparingTo(exact);
+            assertThat(invoice.isEntered()).isFalse();
+            assertThat(invoices.listInvoices(72)).isEmpty();
+            assertThat(count(normalized, "voucher")).isZero();
+            assertThat(invoices.nextInvoiceNumber(71)).isEqualTo(42);
+            assertThat(invoices.nextInvoiceNumber(72)).isEqualTo(41);
+            var periodic = new NormalizedPeriodicInvoiceStore(normalized);
+            assertThat(periodic.pending(71, issueDate)).isEmpty();
+            assertThat(periodic.pending(72, issueDate)).hasSize(1);
+            try (var sql = normalized.prepareStatement("""
+                    SELECT i.added,s.added,i.invoice_date,i.due_date
+                    FROM periodic_invoice_instance i JOIN periodic_invoice_added_state s
+                    ON s.periodic_invoice_id=i.periodic_invoice_id AND s.invoice_number=i.invoice_number
+                    WHERE i.periodic_invoice_id=?
+                    """)) {
+                sql.setLong(1, seriesId);
+                try (var flags = sql.executeQuery()) {
+                    assertThat(flags.next()).isTrue();
+                    assertThat(flags.getBoolean(1)).isTrue();
+                    assertThat(flags.getBoolean(2)).isTrue();
+                    assertThat(flags.getObject(3, LocalDate.class)).isEqualTo(scheduled);
+                    assertThat(flags.getObject(4, LocalDate.class)).isEqualTo(scheduled.plusDays(30));
+                    assertThat(flags.next()).isFalse();
+                }
+            }
+        }
     }
 
     @Test
