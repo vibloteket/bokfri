@@ -81,6 +81,11 @@ public final class BackupService {
         return verify(input, false);
     }
 
+    /** Checks archive entries and format-3 metadata without opening JDBC or reading Java objects. */
+    public BackupVerification verifyNormalized(Path input) throws IOException {
+        return verify(input, true);
+    }
+
     private BackupVerification verify(Path input, boolean normalizedOnly) throws IOException {
         Path archive = input.toAbsolutePath().normalize();
         if (!Files.isRegularFile(archive)) {
@@ -178,7 +183,7 @@ public final class BackupService {
     /** Previews the archive and destination, or validates the staged catalog and restores it on commit. */
     public BackupRestorePlan restoreNormalizedCopy(Path input, Path targetDataDirectory, boolean commit)
             throws IOException {
-        var verification = verify(input, true);
+        var verification = verifyNormalized(input);
         Path target = targetDataDirectory.toAbsolutePath().normalize();
         if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException(target.toString());

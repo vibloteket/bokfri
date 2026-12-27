@@ -663,6 +663,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   reopens the copy and compares ledger rows from a migrated v1.0.1 database, and
   verifies that the archive and source ledger are unchanged. Historical archives are
   refused before deserialization and even an empty existing destination is rejected.
+- [x] `backup verify --normalized-only` checks the archive and format-3 metadata
+  without opening JDBC or deserializing legacy metadata. The CLI test compares the
+  result on a JSON-only archive, rejects historical metadata without opening an
+  object stream, and verifies that the archive and data directory are untouched.
+  Schema validation still happens on staged restore; the CLI default is unchanged.
 - [ ] Verify the normal GUI and CLI restore paths for normalized backups without
   legacy domain deserialization at cutover.
 - [ ] Pass full headless and GUI-enabled tests, assembled-JAR smoke, fresh-install,
