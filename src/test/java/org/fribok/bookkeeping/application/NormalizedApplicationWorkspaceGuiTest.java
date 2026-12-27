@@ -86,10 +86,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                                             .getSelectedItem()
                                             .toString()
                                             .startsWith("71 : \"<html>"));
-                            assertEquals(
-                                    8,
-                                    ((JTabbedPane) find(ui.workspace, "workspace-documents"))
-                                            .getTabCount());
+                            assertNotNull(find(ui.workspace, "workspace-supplier-contacts"));
                             assertNotNull(find(ui.workspace, "workspace-manual-voucher"));
                             assertNotNull(find(ui.workspace, "workspace-voucher-register"));
                             assertNotNull(find(ui.workspace, "workspace-voucher-reversal"));
@@ -99,6 +96,115 @@ class NormalizedApplicationWorkspaceGuiTest {
                         });
             }
         }
+    }
+
+    @Test
+    void supplierContactsRequireSelectionAndReloadAfterStaleSave() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            seedContactRows(f);
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            loadSupplierContacts(ui);
+            edt(() -> {
+                assertFalse(find(ui.workspace, "supplier-contact-save").isEnabled());
+                var contacts = (JComboBox<?>) find(ui.workspace, "supplier-contact-choice");
+                assertEquals(2, contacts.getItemCount());
+                contacts.setSelectedIndex(1);
+                assertEquals("Old  ", ((JTextArea) find(ui.workspace, "supplier-contact-phone")).getText());
+                assertTrue(((JCheckBox) find(ui.workspace, "supplier-contact-phone2-missing")).isSelected());
+                return null;
+            });
+            try (var s = f.anchor.createStatement()) {
+                s.executeUpdate("UPDATE supplier SET phone='Old ' WHERE id=2147483719");
+            }
+            f.anchor.commit();
+            edt(() -> {
+                click(ui.workspace, "supplier-contact-save");
+                return null;
+            });
+            waitFor(() -> edt(() -> supplierContactStatus(ui, "stale")));
+            assertEquals("Old ", f.value("SELECT phone FROM supplier WHERE id=2147483719"));
+            loadSupplierContacts(ui);
+            edt(() -> {
+                var contacts = (JComboBox<?>) find(ui.workspace, "supplier-contact-choice");
+                contacts.setSelectedIndex(1);
+                ((JTextArea) find(ui.workspace, "supplier-contact-phone")).setText("New ");
+                click(ui.workspace, "supplier-contact-phone2-missing");
+                click(ui.workspace, "supplier-contact-save");
+                return null;
+            });
+            waitFor(() -> edt(() -> supplierContactStatus(ui, "saved")));
+            assertEquals("New ", f.value("SELECT phone FROM supplier WHERE id=2147483719"));
+            assertEquals("", f.value("SELECT phone_2 FROM supplier WHERE id=2147483719"));
+            assertEquals("keep\r\nexact", f.value("SELECT email FROM supplier WHERE id=2147483719"));
+            apply(ui, 72, 12);
+            loaded(ui, 72, 0);
+            assertEquals(1, edt(() -> ((JComboBox<?>) find(ui.workspace, "supplier-contact-choice")).getItemCount()));
+            loadSupplierContacts(ui);
+            edt(() -> {
+                var contacts = (JComboBox<?>) find(ui.workspace, "supplier-contact-choice");
+                assertEquals(2, contacts.getItemCount());
+                contacts.setSelectedIndex(1);
+                assertEquals("Old  ", ((JTextArea) find(ui.workspace, "supplier-contact-phone")).getText());
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void supplierContactUncertaintyRetiresWorkspaceBeforeEnablingReload() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            seedContactRows(f);
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            loadSupplierContacts(ui);
+            var reenabled = new java.util.concurrent.atomic.AtomicBoolean();
+            edt(() -> {
+                ((JComboBox<?>) find(ui.workspace, "supplier-contact-choice")).setSelectedIndex(1);
+                ((JTextArea) find(ui.workspace, "supplier-contact-phone")).setText("Durable");
+                button(ui, "reload").addPropertyChangeListener("enabled", event -> {
+                    if (Boolean.TRUE.equals(event.getNewValue())) reenabled.set(true);
+                });
+                f.failure.set("after");
+                click(ui.workspace, "supplier-contact-save");
+                return null;
+            });
+            waitFor(() -> edt(() -> !find(ui.workspace, "workspace-documents").isEnabled()));
+            assertFalse(edt(() -> button(ui, "reload").isEnabled()));
+            assertFalse(edt(() -> find(ui.workspace, "supplier-contact-save").isEnabled()));
+            assertFalse(reenabled.get(), "Reload was briefly enabled after uncertain save");
+            assertEquals("Durable", f.value("SELECT phone FROM supplier WHERE id=2147483719"));
+        }
+    }
+
+    private static void seedContactRows(NormalizedApplicationOwnerTest.Fixture f) throws SQLException {
+        try (var s = f.anchor.createStatement()) {
+            s.executeUpdate("""
+                    INSERT INTO supplier(id,legacy_id,company_id,number,name,phone,email)
+                    SELECT 2147483648+CAST(legacy_id AS BIGINT),legacy_id,id,'DUP',name,'Old  ',
+                           'keep' || CHAR(13) || CHAR(10) || 'exact' FROM company
+                    """);
+        }
+        f.anchor.commit();
+    }
+
+    private static void loadSupplierContacts(Host ui) throws Exception {
+        edt(() -> {
+            ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                    .setSelectedComponent(find(ui.workspace, "workspace-supplier-contacts"));
+            click(ui.workspace, "supplier-contact-load");
+            return null;
+        });
+        waitFor(() -> edt(() -> find(ui.workspace, "supplier-contact-choice").isEnabled()));
+    }
+
+    private static boolean supplierContactStatus(Host ui, String key) {
+        return ((JTextArea) find(ui.workspace, "supplier-contact-status")).getText().equals(
+                se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.suppliercontacts." + key));
     }
 
     @Test
