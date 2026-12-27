@@ -6,6 +6,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.OwnReportStagingConverter;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.calc.SSOwnReportCalculator;
@@ -19,8 +21,11 @@ import se.swedsoft.bookkeeping.data.SSOwnReport;
 import se.swedsoft.bookkeeping.data.SSOwnReportRow;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 import se.swedsoft.bookkeeping.data.SSVoucherRow;
+import se.swedsoft.bookkeeping.data.common.SSHeadingType;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.ownreport.util.SSOwnReportAccountRow;
+import se.swedsoft.bookkeeping.print.ReportService;
+import se.swedsoft.bookkeeping.print.report.SSOwnReportPrinter;
 
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
@@ -48,8 +53,10 @@ class NormalizedOwnReportCalculationTest {
         String url = "jdbc:hsqldb:file:" + temp.resolve("catalog") + ";shutdown=true";
         var company = new SSNewCompany();
         company.setId(1);
+        company.setName("Report company");
         var other = new SSNewCompany();
         other.setId(2);
+        other.setName("Unrelated company");
         var year = year(12, 2026, 3001, 1930);
         var project = new SSNewProject("P1", "Open project", null);
         var closed = new SSNewProject("P2", "Closed project", null);
@@ -58,6 +65,7 @@ class NormalizedOwnReportCalculationTest {
         var unit = new SSNewResultUnit("R1", "Unit");
         var reports = List.of(report("P1", "R1"), report(null, "R1"), report("P2", null));
         var expected = new java.util.ArrayList<List<Map<Integer, BigDecimal>>>();
+        String legacyPdf;
         try (var legacy = DriverManager.getConnection("jdbc:hsqldb:mem:own_calc_legacy;shutdown=true", "sa", "");
              var target = DriverManager.getConnection(url, "sa", "")) {
             legacy.setAutoCommit(false);
@@ -104,6 +112,10 @@ class NormalizedOwnReportCalculationTest {
                     expected.add(List.of(numbers(calc.getChangeBudget()), numbers(calc.getChangePeriod()),
                             numbers(calc.getDeviation(calc.getChangeBudget(), calc.getChangePeriod()))));
                 }
+                legacyPdf = pdfText(new ReportService().render(
+                        () -> new SSOwnReportPrinter(FROM, TO, reports.getFirst())), "legacy");
+                assertThat(legacyPdf).contains("Report company", "Revenue heading", "Sales group",
+                        "Detached sales description", "3001", "Unit").containsPattern("92[.,]00");
             }
             new SchemaMigrationRunner(Clock.systemUTC()).migrate(target, NormalizedSchemaMigrations.load());
             new AccountingCoreStagingConverter().convert(legacy, target);
@@ -111,6 +123,7 @@ class NormalizedOwnReportCalculationTest {
             new OwnReportStagingConverter().convert(legacy, target);
         }
         assertThat(Path.of(temp.resolve("catalog") + ".lck")).doesNotExist();
+        NormalizedOwnReportPdf.Snapshot captured;
         try (var ignored = new LegacyState(null, other, year);
              var connection = DriverManager.getConnection(url + ";ifexists=true", "sa", "")) {
             connection.setAutoCommit(false);
@@ -128,12 +141,31 @@ class NormalizedOwnReportCalculationTest {
                     .containsEntry(1930, BigDecimal.ZERO).doesNotContainKey(9999);
             assertThat(expected.get(1).get(1)).containsEntry(3001, new BigDecimal("17"));
             assertThat(expected.get(2).get(1)).containsEntry(3001, BigDecimal.ZERO);
+            captured = NormalizedOwnReportPdf.capture(connection, 1, 12, ids.getFirst().id(), FROM, TO).orElseThrow();
+            assertThat(captured.company()).isEqualTo("Report company");
+            assertThat(captured.lastVoucher()).isEqualTo(121);
+            assertThat(captured.project()).isEqualTo("Open project");
+            assertThat(captured.resultUnit()).isEqualTo("Unit");
             long foreignId = new NormalizedOwnReportStore(connection).list(2).getFirst().id();
+            assertThat(NormalizedOwnReportPdf.capture(connection, 1, 12, foreignId, FROM, TO)).isEmpty();
             assertThat(calculation.calculate(1, 12, foreignId, FROM, TO)).isEmpty();
             assertThatThrownBy(() -> calculation.calculate(1, 21, ids.getFirst().id(), FROM, TO))
                     .isInstanceOf(SQLException.class).hasMessageContaining("does not belong");
             assertThat(converter.fingerprintNormalized(connection)).isEqualTo(before);
             connection.rollback();
+        }
+        assertThat(Path.of(temp.resolve("catalog") + ".lck")).doesNotExist();
+        try (var ignored = new LegacyState(null, other, year)) {
+            assertThat(pdfText(captured.render(), "normalized")).isEqualTo(legacyPdf)
+                    .doesNotContain("Unrelated company");
+        }
+    }
+
+    private String pdfText(se.swedsoft.bookkeeping.print.RenderedReport report, String filename) throws Exception {
+        var reports = new ReportService();
+        Path pdf = reports.exportPdf(report, temp.resolve(filename + ".pdf"), false);
+        try (var document = Loader.loadPDF(pdf.toFile())) {
+            return new PDFTextStripper().getText(document);
         }
     }
 
@@ -188,14 +220,23 @@ class NormalizedOwnReportCalculationTest {
     private static SSOwnReport report(String project, String unit) {
         var report = new SSOwnReport();
         report.setId(7); // Duplicate number; not used for lookup.
+        report.setName("Own sales report");
         report.setProjectNr(project);
         report.setResultUnitNr(unit);
+        var section = new SSOwnReportRow();
+        section.setType(SSHeadingType.HEADING1);
+        section.setHeading("Revenue heading");
+        report.getHeadings().add(section);
         var heading = new SSOwnReportRow();
+        heading.setType(SSHeadingType.HEADING2);
+        heading.setHeading("Sales group");
         var budget = new LinkedHashMap<SSMonth, BigDecimal>();
         budget.put(new SSMonth(FROM, FROM), new BigDecimal("4.000000000000000000000000000001"));
         budget.put(new SSMonth(TO.minusMonths(1).plusDays(2), TO.minusDays(1)), new BigDecimal("10"));
         budget.put(new SSMonth(TO, TO.plusDays(27)), new BigDecimal("900"));
-        heading.getAccountRows().add(new SSOwnReportAccountRow(new SSAccount(3001), budget));
+        var sales = new SSAccount(3001);
+        sales.setDescription("Detached sales description");
+        heading.getAccountRows().add(new SSOwnReportAccountRow(sales, budget));
         heading.getAccountRows().add(new SSOwnReportAccountRow(new SSAccount(1930), Map.of()));
         report.getHeadings().add(heading);
         return report;

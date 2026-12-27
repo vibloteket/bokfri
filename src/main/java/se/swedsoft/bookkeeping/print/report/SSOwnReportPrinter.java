@@ -1,6 +1,7 @@
 package se.swedsoft.bookkeeping.print.report;
 
 
+import org.fribok.bookkeeping.service.report.NormalizedOwnReportCalculation;
 import se.swedsoft.bookkeeping.calc.SSOwnReportCalculator;
 import se.swedsoft.bookkeeping.calc.data.SSOwnReportAccountGroup;
 import se.swedsoft.bookkeeping.calc.data.SSOwnReportAccountSchema;
@@ -8,6 +9,9 @@ import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSNewProject;
 import se.swedsoft.bookkeeping.data.SSNewResultUnit;
 import se.swedsoft.bookkeeping.data.SSOwnReport;
+import se.swedsoft.bookkeeping.data.SSOwnReportRow;
+import se.swedsoft.bookkeeping.data.common.SSHeadingType;
+import se.swedsoft.bookkeeping.gui.ownreport.util.SSOwnReportAccountRow;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.util.model.SSDefaultTableModel;
@@ -30,7 +34,7 @@ public class SSOwnReportPrinter extends SSPrinter {
     SSNewProject iProject;
     SSNewResultUnit iResultUnit;
 
-    // SSNewAccountingYear iYearData;
+    private final NormalizedOwnReportCalculation.Figures normalizedFigures;
 
     SSOwnReportAccountSchema iAccountSchema;
 
@@ -48,6 +52,7 @@ public class SSOwnReportPrinter extends SSPrinter {
      */
 
     public SSOwnReportPrinter(LocalDate pFrom, LocalDate pTo, SSOwnReport pOwnReport) {
+        normalizedFigures = null;
         iDateFrom = pFrom;
         iDateTo = pTo;
         iOwnReport = pOwnReport;
@@ -59,8 +64,38 @@ public class SSOwnReportPrinter extends SSPrinter {
                 ? null
                 : SSDB.getInstance().getResultUnit(iOwnReport.getResultUnitNr()).orElse(null);
 
-        // iYearData = SSDB.getInstance().getCurrentYear();
+        initializeTemplates();
+    }
 
+    /** Renders a captured normalized report without consulting the active database or selection. */
+    public SSOwnReportPrinter(String companyName, int lastVoucherNumber,
+            NormalizedOwnReportCalculation.Figures figures, String projectName, String resultUnitName) {
+        super(companyName, lastVoucherNumber);
+        normalizedFigures = Objects.requireNonNull(figures, "figures");
+        iDateFrom = figures.from();
+        iDateTo = figures.to();
+        iOwnReport = new SSOwnReport();
+        iOwnReport.setName(figures.definition().summary().name());
+        for (var heading : figures.definition().headings()) {
+            var row = new SSOwnReportRow();
+            row.setHeading(heading.text());
+            if (heading.type() != null) row.setType(SSHeadingType.valueOf(heading.type()));
+            for (var account : heading.accounts()) {
+                if (account.accountNumber() != null) {
+                    var snapshot = new SSAccount(account.accountNumber());
+                    snapshot.setDescription(account.description());
+                    row.getAccountRows().add(new SSOwnReportAccountRow(snapshot, Map.of()));
+                }
+            }
+            iOwnReport.getHeadings().add(row);
+        }
+        initializeTemplates();
+        var summary = figures.definition().summary();
+        if (summary.projectNumber() != null) setDimensionLabel("projectperiod", projectName);
+        if (summary.resultUnitNumber() != null) setDimensionLabel("resultunitperiod", resultUnitName);
+    }
+
+    private void initializeTemplates() {
         iAccountSchema = SSOwnReportAccountSchema.getSchema(iOwnReport);
 
         iSummaries = new HashMap<>();
@@ -125,38 +160,29 @@ public class SSOwnReportPrinter extends SSPrinter {
         addParameter("dateFrom", iDateFrom);
         addParameter("dateTo", iDateTo);
 
-        if (iProject != null) {
-            addParameter("periodTitle",
-                    SSBundle.getBundle().getString("resultreport.projectperiod"));
-            addParameter("periodText", iProject.getName());
+        if (normalizedFigures == null) {
+            if (iProject != null) setDimensionLabel("projectperiod", iProject.getName());
+            if (iResultUnit != null) setDimensionLabel("resultunitperiod", iResultUnit.getName());
+            SSOwnReportCalculator calculator = getCalculator();
+            calculator.calculate();
+            getColumns(calculator);
+        } else {
+            setColumnLabels();
+            iColumn1 = accountAmounts(normalizedFigures.budget());
+            iColumn2 = accountAmounts(normalizedFigures.actual());
+            iColumn3 = accountAmounts(normalizedFigures.deviation());
         }
-
-        if (iResultUnit != null) {
-            addParameter("periodTitle",
-                    SSBundle.getBundle().getString("resultreport.resultunitperiod"));
-            addParameter("periodText", iResultUnit.getName());
-        }
-
-        SSOwnReportCalculator iCalculator = getCalculator();
-
-        // Calculate all fields
-        iCalculator.calculate();
-
-        // Get the columns, this differes depending on what we are printing
-        getColumns(iCalculator);
 
         List<SSOwnReportAccountGroup> iResultGroups = iAccountSchema.getResultGroups();
 
         getSummaries(iResultGroups);
-
-        List<SSAccount> iAccounts = SSDB.getInstance().getCurrentYear().getAccounts();
 
         List<ResultRow> iRows = new LinkedList<>();
 
         ResultRow iLastVisibleRow = null;
 
         for (SSOwnReportAccountGroup iResultGroup: iResultGroups) {
-            List<ResultRow> iCurrentRows = getRows(iResultGroup, iAccounts, 0);
+            List<ResultRow> iCurrentRows = getRows(iResultGroup, 0);
 
             for (ResultRow iRow: iCurrentRows) {
                 SSAccount iAccount = iRow.iAccount;
@@ -323,23 +349,30 @@ public class SSOwnReportPrinter extends SSPrinter {
      */
     protected void getColumns(SSOwnReportCalculator iCalculator) {
 
-        addParameter("column.text.1", bundle.getString("resultreport.column.4")); // Budgetr
-        addParameter("column.text.2", bundle.getString("resultreport.column.1")); // Perioden
-        addParameter("column.text.3", bundle.getString("resultreport.column.5"));
-
+        setColumnLabels();
         iColumn1 = iCalculator.getChangeBudget();
         iColumn2 = iCalculator.getChangePeriod();
         iColumn3 = iCalculator.getDeviation(iColumn1, iColumn2);
     }
 
-    /**
-     *
-     * @param iGroup
-     * @param iAccounts
-     * @param iLevel
-     * @return
-     */
-    private List<ResultRow> getRows(SSOwnReportAccountGroup iGroup, List<SSAccount> iAccounts, int iLevel) {
+    private void setColumnLabels() {
+        addParameter("column.text.1", bundle.getString("resultreport.column.4"));
+        addParameter("column.text.2", bundle.getString("resultreport.column.1"));
+        addParameter("column.text.3", bundle.getString("resultreport.column.5"));
+    }
+
+    private void setDimensionLabel(String key, String name) {
+        addParameter("periodTitle", bundle.getString("resultreport." + key));
+        addParameter("periodText", name);
+    }
+
+    private static Map<SSAccount, BigDecimal> accountAmounts(Map<Integer, BigDecimal> amounts) {
+        Map<SSAccount, BigDecimal> result = new HashMap<>();
+        amounts.forEach((number, amount) -> result.put(new SSAccount(number), amount));
+        return result;
+    }
+
+    private List<ResultRow> getRows(SSOwnReportAccountGroup iGroup, int iLevel) {
         List<SSAccount> iGroupAccounts = iGroup.getAccounts();
 
         List<ResultRow> iRows = new LinkedList<>();
@@ -357,7 +390,7 @@ public class SSOwnReportPrinter extends SSPrinter {
             }
         } else if (iGroup.getGroups() != null) {
             for (SSOwnReportAccountGroup iBalanceGroup: iGroup.getGroups()) {
-                iRows.addAll(getRows(iBalanceGroup, iAccounts, iLevel + 1));
+                iRows.addAll(getRows(iBalanceGroup, iLevel + 1));
             }
             for (ResultRow iRow: iRows) {
                 iRow.iLevelGroups[iLevel] = iGroup;
