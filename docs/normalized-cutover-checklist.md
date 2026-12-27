@@ -206,6 +206,17 @@ source/fixture evidence and an acceptance test.
   data, nanosecond voucher metadata, company isolation and unchanged fingerprints
   with legacy JDBC trapped. All 25 focused Linux periodic tests passed. The snapshot
   is detached and does not authorize or perform generation.
+- [x] Generate one unbooked customer invoice from an approved periodic installment
+  in a caller-owned serializable write transaction. Revalidate the stored graph and
+  year scope; use the issue date and stored payment-term code to calculate the due
+  date. Insert the invoice and mark both added flags under one savepoint. A migrated
+  file fixture exercises stale-source refusal, a late failure after invoice insertion,
+  rollback/retry, exact reopened data and company isolation. Existing invoice validation
+  applies (including refusal of text-only rows). No series editor, owner or GUI wiring.
+- [x] Bind series and due-installment reads to the active application selection.
+  The shared transaction gate and a rollback-only serializable read preserve company
+  scope. Tests verify stable IDs above 32 bits, refusal of retired leases and incomplete
+  snapshots, unchanged data and no legacy JDBC. This does not authorize generation.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
@@ -231,7 +242,7 @@ source/fixture evidence and an acceptance test.
   catalog with valid schema history (V18+). A file-backed test checks 64-bit report IDs,
   company/year isolation, exact amounts in JSON and text, and unchanged selection/files
   with legacy JDBC trapped. Older schema, legacy and future formats are refused without
-  automatic upgrade. This CLI does not edit report definitions or export to PDF.
+  automatic upgrade. This CLI does not edit report definitions.
 - [x] Create, replace and delete typed own-report definitions in a caller-owned
   serializable transaction. Replacement and deletion compare the full scoped snapshot
   and retain existing report identities on edits. File reopen verifies company isolation,
@@ -519,7 +530,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   in one caller-owned read transaction. Render the detached snapshot after closing
   the reopened file with legacy JDBC trapped. The migrated fixture's complete PDF
   text matches the legacy printer, including headings, detached account text and
-  amounts. Nine focused Linux tests passed. GUI/CLI PDF actions and editing are separate.
+  amounts. Nine focused Linux tests passed for the renderer.
+- [x] Export an own report from `own-report show --output` after closing the read
+  transaction. The CLI test reopens a file catalog and checks that the PDF and JSON
+  show the selected company's amounts, foreign scope cannot create output, and a
+  repeat export leaves the existing PDF and database unchanged. GUI export and
+  editing remain separate.
 
 - [x] `NormalizedPaymentRegistrationServiceTest` registers incoming and outgoing partial
   payments by company-scoped SQL invoice identity. The persisted allocation retains the
