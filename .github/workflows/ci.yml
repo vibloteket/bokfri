@@ -36,20 +36,29 @@ on:
       - 'checkstyle.xml'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Run the full test matrix or build platform packages
+        type: choice
+        options:
+          - packages
+          - tests
+        default: packages
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'tests' && '-release-tests' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build_and_test:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'tests')
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -108,7 +117,7 @@ jobs:
         if-no-files-found: warn
 
     - name: Email PDF gallery
-      if: runner.os == 'Linux' && success()
+      if: github.event_name == 'pull_request' && runner.os == 'Linux' && success()
       continue-on-error: true
       env:
         SMTP_SERVER: ${{ vars.GALLERY_SMTP_SERVER }}
@@ -136,8 +145,20 @@ jobs:
       run: mvn checkstyle:check -q
       continue-on-error: true
 
+  release_invoice_dialog:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'tests'
+    uses: ./.github/workflows/invoice-dialog.yml
+
+  release_popup_focus:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'tests'
+    uses: ./.github/workflows/popup-focus.yml
+
+  release_company_settings_and_sru:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'tests'
+    uses: ./.github/workflows/vat-period.yml
+
   build_and_publish:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'packages')
     strategy:
       fail-fast: false
       matrix:

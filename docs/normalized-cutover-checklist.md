@@ -16,9 +16,11 @@ There is no defensible completion percentage or fixed remaining PR count yet.
 
 Source evidence:
 
-- `dataformat/DataFormatManager.java`: `CURRENT_DATA_FORMAT_VERSION = 2`,
-  `NORMALIZED_DATA_FORMAT_VERSION = 3`; `checkAndInitialize` initializes new
-  catalogues to the current format and rejects newer formats.
+- `dataformat/DataFormatManager.java`: the current desktop default is still
+  `SERIALIZED_DATA_FORMAT_VERSION` (2), distinct from `NORMALIZED_DATA_FORMAT_VERSION`
+  (3). `checkAndInitialize` is the legacy guard and only initializes format 2.
+  Legacy migration, source validation and default legacy backup metadata refer
+  explicitly to format 2, so a future default change cannot relabel them as format 3.
 - `Bookkeeping.java`: `startupDatabase` calls that check and then
   `SSDB.startupLocal`, not the normalized CLI runtime.
 - `cli/BokfriRuntime.java`: `open` dispatches format 3 to plain JDBC and normalized
@@ -67,13 +69,15 @@ be checked against actual GUI commands, model setters, copy methods and triggers
   database and uses an operator-trusted, SHA-verified legacy source.
 - [x] V19-to-V20 periodic snapshot recovery does likewise (PR #196). Matching is by
   surviving legacy identity and full projection, not displayed document number.
-- [ ] Represent supported periodic invoice subclasses and correction-linked nested
-  voucher graphs, or explicitly define and test a supported-source policy that
-  reports these cases before activation. Current converters reject them rather
-  than lose data. A rejection must not be described as universal migration support.
-- [ ] Specify the handling of already-V20 incomplete/manual catalogues. Recovery
-  currently refuses them. Do not build speculative repair tooling unless a real
-  supported fixture needs it; keep refusal and manual assessment documented.
+- [x] Define the [periodic supported-source policy](historical-backup-restore.md#om-periodiska-fakturor-stoppar-normaliseringen).
+  Invoice subtypes and nested correction-linked vouchers are not supported.
+  `NormalizedMigrationServiceTest` proves both refusals happen before normalized
+  activation, and the original object graphs still reopen. This is not support
+  for migrating these graphs.
+- [x] Define refusal and manual assessment for incomplete or manually modified
+  V20+ catalogues. On a reopened file with current schema and an inconsistent
+  template marker, periodic reads refuse and the V19-only recovery command
+  leaves the database files and trusted backup unchanged. No backfill is inferred.
 - [ ] Extend the historical source matrix below with correction graphs, nullable/duplicate
   historical values, decimal precision and old class variants listed in the design's open points.
 
@@ -157,13 +161,19 @@ source/fixture evidence and an acceptance test.
   32 Linux/Xvfb tests passed (15 supplier journal/service, 17 GUI), including preview
   invalidation after edits, zero outstanding balance on workspace reopen and company
   isolation. The GUI test starts with a booked invoice and does not restart the database;
-  the combined desktop flow and CLI adapter remain open. After Ubuntu native GUI CI
+  the separate restart tests below cover the combined desktop flow. After Ubuntu native GUI CI
   timed out waiting for hover in `CompanyRoundingGuiTest`, the shared test-helper fix
   from #370 was applied here too. At font scale 2, all 18 focused Linux/Xvfb tests passed
   (4 rounding GUI, 11 workspace GUI, 3 native helper). After retargeting #372 to
   `main` and merging #370, both GUI flows and their resource strings were retained.
   The combined Linux/Xvfb suite passed at font scale 2 (31 unit and 29 integration
   tests), including invoice creation, supplier credit posting, rounding and native SRU input.
+- [x] Normalized CLI supplier-credit validation and creation use the same service as
+  the guarded GUI. The CLI resolves a unique company-scoped source number to a stable
+  SQL ID, uses a serializable transaction, and inserts no booked voucher. On a migrated
+  fixture validation leaves the credit list unchanged, an out-of-year write is refused,
+  and the valid write and later journal retain the exact 225.00 residual credit and
+  reopened payable reconciliation. The legacy command path is unchanged.
 - [x] In the opt-in workspace, create and journal a 125.00 supplier invoice, register
   and journal a 25.00 outpayment, and issue and journal the remaining 100.00 credit.
   Close the workspace, execute HSQLDB `SHUTDOWN`, verify the file lock is gone and
@@ -226,10 +236,15 @@ source/fixture evidence and an acceptance test.
   the immutable source in a rollback-only read; confirm once through the same writer
   gate and revalidate the source before issuing the invoice. Test both sides of an
   unknown commit: the owner stops accepting actions and invoice and flags stay atomic.
-  This is application-boundary evidence, not a GUI workflow or cutover.
+  This is application-boundary evidence, not a cutover.
+- [x] Generate one pending installment in the guarded workspace: an explicit issue date,
+  company-scoped choice and review precede confirmation. GUI tests reject a changed source,
+  clear confirmation on date/selection changes and fence an uncertain commit. After SQL
+  shutdown and file reopen, the unbooked invoice and both added flags persist and the other
+  company's installment remains pending. Schedule and template editing are not covered.
 - [ ] Implement remaining typed operations, including unsupported direct booked
-  financial/correction graphs, payment/register edit/delete, periodic generation/
-  editing, own reports and helper/lookup/budget workflows from the action inventory.
+  financial/correction graphs, payment/register edit/delete, periodic series editing,
+  own reports and helper/lookup/budget workflows from the action inventory.
 - [x] Typed creation of unbooked supplier invoices with manual rows. A file-backed
   service test traps legacy JDBC, rejects a foreign year and unknown cost account,
   rolls back a failed row insert, then posts and verifies the supplier, reference and
@@ -386,6 +401,11 @@ production integration, accounting gates or G2/G3.
   dates during a pending read discards its result, replacing the company clears
   old choices, and the database is unchanged with legacy JDBC trapped.
   The table can use the existing displayed-snapshot PDF export.
+- [x] Export the original own-report layout from the guarded tab using the same
+  detached inputs. The GUI test changes the saved definition after capture and
+  verifies that the PDF uses the captured title, export opens no JDBC connection,
+  repeating the export leaves the first file byte-identical, and changing dates
+  disables export. Editing and normal startup remain separate.
 - [x] Load, create, replace and delete own-report definitions through the selected
   company/year lease. Writes use the shared gate and a serializable transaction;
   replace/delete recheck the full definition. Focused Linux tests cover foreign and
@@ -679,6 +699,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   reopens the copy and compares ledger rows from a migrated v1.0.1 database, and
   verifies that the archive and source ledger are unchanged. Historical archives are
   refused before deserialization and even an empty existing destination is rejected.
+- [x] `backup verify --normalized-only` checks the archive and format-3 metadata
+  without opening JDBC or deserializing legacy metadata. The CLI test compares the
+  result on a JSON-only archive, rejects historical metadata without opening an
+  object stream, and verifies that the archive and data directory are untouched.
+  Schema validation still happens on staged restore; the CLI default is unchanged.
 - [ ] Verify the normal GUI and CLI restore paths for normalized backups without
   legacy domain deserialization at cutover.
 - [ ] Pass full headless and GUI-enabled tests, assembled-JAR smoke, fresh-install,
@@ -700,8 +725,18 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   template fingerprints before marking it format 3. File tests verify the marker,
   exact ordered templates and lookups, no legacy tables, triggers or object columns,
   and refusal to modify an existing destination. No demo company is created here.
+- [x] Install a verified fresh catalog for an exclusive, explicit caller. The move
+  refuses an existing `db` directory and leaves other data-directory files alone.
+  Reopen at the installed path and recheck the marker, schema history and fingerprints
+  before allowing startup. An injected post-move change leaves the recovery marker
+  and blocks ordinary opening. This is a service only, not a startup change.
+- [x] Open a file catalog produced by the real fresh initializer in the guarded workspace.
+  Create the first company with the bundled SEK lookup and the first year from the bundled
+  BAS Aktiebolag plan, explicitly apply the context, and post voucher 1 through its owner.
+  Reopen the catalog and verify both 125.50 voucher rows and the exact ledger balance with
+  legacy JDBC trapped. This is not packaged first-run or normal-startup coverage.
 - [ ] Use the verified fresh-catalog initializer in normal startup at the coordinated
-  cutover. Packaged new-install and first-run company/year workflows still need evidence.
+  cutover. Packaged new-install and first-run workflows still need evidence.
 - [x] Reject future application data formats in CLI dispatch before selecting either
   persistence implementation. A file-backed format-4 fixture retains its marker,
   schema and data after refusal. Format-2 initialization and migrated format-3 reads

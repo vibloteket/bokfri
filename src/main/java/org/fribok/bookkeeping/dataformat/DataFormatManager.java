@@ -11,7 +11,10 @@ import java.sql.Statement;
 /** Reads, validates, and initializes Bokfri's application-level database format metadata. */
 public final class DataFormatManager {
     public static final int LEGACY_DATA_FORMAT_VERSION = 1;
-    public static final int CURRENT_DATA_FORMAT_VERSION = 2;
+    /** Format 2 adds decimal quantities but still persists serialized domain objects. */
+    public static final int SERIALIZED_DATA_FORMAT_VERSION = 2;
+    /** Default reported by the current desktop path; change only at the coordinated cutover. */
+    public static final int CURRENT_DATA_FORMAT_VERSION = SERIALIZED_DATA_FORMAT_VERSION;
     /** Format written when the normalized schema is activated; not yet required by startup. */
     public static final int NORMALIZED_DATA_FORMAT_VERSION = 3;
 
@@ -22,7 +25,7 @@ public final class DataFormatManager {
     private DataFormatManager() {}
 
     /**
-     * Checks the data format before normal database startup and records metadata for new databases.
+     * Checks the legacy startup path and initializes new legacy databases as format 2.
      * Existing databases without metadata are treated as legacy format 1 and are not modified.
      *
      * @param connection open database connection
@@ -33,21 +36,18 @@ public final class DataFormatManager {
     public static int checkAndInitialize(Connection connection, boolean databaseExisted)
             throws SQLException {
         int version = checkSupported(connection);
-        if (databaseExisted && version < CURRENT_DATA_FORMAT_VERSION) {
-            throw new DataMigrationRequiredException(version, CURRENT_DATA_FORMAT_VERSION);
+        if (databaseExisted && version < SERIALIZED_DATA_FORMAT_VERSION) {
+            throw new DataMigrationRequiredException(version, SERIALIZED_DATA_FORMAT_VERSION);
         }
         if (!databaseExisted) {
-            createMetadataTable(connection);
-            put(connection, FORMAT_KEY, Integer.toString(CURRENT_DATA_FORMAT_VERSION));
-            put(connection, APPLICATION_KEY, Version.APP_VERSION);
-            connection.commit();
-            return CURRENT_DATA_FORMAT_VERSION;
+            recordVersion(connection, SERIALIZED_DATA_FORMAT_VERSION);
+            return SERIALIZED_DATA_FORMAT_VERSION;
         }
         return version;
     }
 
     /**
-     * Rejects formats newer than this Bokfri version before normal data loading.
+     * Rejects formats that cannot be opened through the legacy object-storage path.
      *
      * @param connection open database connection
      * @return the detected supported version
@@ -55,8 +55,8 @@ public final class DataFormatManager {
      */
     public static int checkSupported(Connection connection) throws SQLException {
         int version = detect(connection);
-        if (version > CURRENT_DATA_FORMAT_VERSION) {
-            throw new DataFormatException(version, CURRENT_DATA_FORMAT_VERSION);
+        if (version > SERIALIZED_DATA_FORMAT_VERSION) {
+            throw new DataFormatException(version, SERIALIZED_DATA_FORMAT_VERSION);
         }
         return version;
     }
@@ -122,14 +122,6 @@ public final class DataFormatManager {
                 }
             }
         }
-    }
-
-    /** Records a completed migration after its backup and data checks have succeeded. */
-    public static void recordCurrentVersion(Connection connection) throws SQLException {
-        createMetadataTable(connection);
-        put(connection, FORMAT_KEY, Integer.toString(CURRENT_DATA_FORMAT_VERSION));
-        put(connection, APPLICATION_KEY, Version.APP_VERSION);
-        connection.commit();
     }
 
     /** Records an explicit format version after a validated migration. */

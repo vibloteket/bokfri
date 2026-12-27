@@ -3,16 +3,23 @@ package org.fribok.bookkeeping.application;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.fribok.bookkeeping.application.NormalizedApplicationFinancialReportsTest.Observed;
 import org.fribok.bookkeeping.application.NormalizedApplicationYearCreationTest.Fixture;
 import org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace;
+import org.fribok.bookkeeping.gui.application.NormalizedFinancialReportsPanel;
+import org.fribok.bookkeeping.service.report.FinancialReportSnapshotPdf;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.*;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.*;
 
 import javax.swing.*;
@@ -337,6 +344,84 @@ class NormalizedApplicationFinancialReportsGuiTest {
                     assertTrue(row.next());
                     assertEquals("Committed once", row.getString(1));
                 }
+            }
+        }
+    }
+
+    @Test
+    void exportsFrozenOwnReportInOriginalLayoutWithoutSqlOrOverwrite(@TempDir Path directory)
+            throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var output = directory.resolve("own.pdf");
+        try (var f = new Fixture(); var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var owner = f.owner()) {
+            try (var c = f.open(); var s = c.createStatement()) {
+                s.executeUpdate("""
+                        INSERT INTO own_report(id,legacy_id,company_id,number,name)
+                        SELECT 2147483648,40,id,7,'Captured sales' FROM company WHERE legacy_id=71
+                        """);
+                s.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING1','Revenue')");
+            }
+            var lease = owner.select(71, 11);
+            var panel = edt(() -> {
+                var result = new NormalizedFinancialReportsPanel(parent -> output,
+                        new FinancialReportSnapshotPdf()::export);
+                result.replaceSelection(lease);
+                return result;
+            });
+            try {
+                edt(() -> {
+                    var kinds = (JComboBox<?>) find(panel, "financial-report-kind");
+                    for (int i = 0; i < kinds.getItemCount(); i++) {
+                        if (text("own").equals(kinds.getItemAt(i).toString())) kinds.setSelectedIndex(i);
+                    }
+                    var export = (JButton) find(panel, "financial-report-export-own-layout");
+                    assertTrue(export.isVisible());
+                    assertFalse(export.isEnabled());
+                    ((JButton) find(panel, "financial-report-load")).doClick();
+                    return null;
+                });
+                var choices = edt(() -> (JComboBox<?>) find(panel, "financial-report-own-report"));
+                await(() -> choices.getItemCount() == 2 && !panel.isBusy());
+                var status = edt(() -> (JTextArea) find(panel, "financial-report-status"));
+                var to = edt(() -> (JTextField) find(panel, "financial-report-to"));
+                var export = edt(() -> (JButton) find(panel, "financial-report-export-own-layout"));
+                edt(() -> {
+                    choices.setSelectedIndex(1);
+                    ((JTextField) find(panel, "financial-report-from")).setText("2026-06-01");
+                    to.setText("2026-06-30");
+                    ((JButton) find(panel, "financial-report-generate")).doClick();
+                    return null;
+                });
+                await(export::isEnabled);
+                try (var c = f.open(); var s = c.createStatement()) {
+                    s.executeUpdate("UPDATE own_report SET name='Changed after capture'");
+                }
+                int opens = f.opens.get();
+                var before = f.snapshot();
+                edt(() -> { export.doClick(); return null; });
+                await(() -> status.getText().startsWith(text("pdfsaved")));
+                byte[] original = Files.readAllBytes(output);
+                try (var pdf = Loader.loadPDF(original)) {
+                    String body = new PDFTextStripper().getText(pdf);
+                    assertTrue(body.contains("Captured sales"), body);
+                    assertFalse(body.contains("Changed after capture"), body);
+                }
+                edt(() -> { export.doClick(); return null; });
+                await(() -> status.getText().startsWith(text("pdffailed")));
+                assertArrayEquals(original, Files.readAllBytes(output));
+                try (var files = Files.list(directory)) {
+                    assertEquals(java.util.List.of(output), files.toList());
+                }
+                edt(() -> {
+                    to.setText("2026-06-29");
+                    assertFalse(export.isEnabled());
+                    return null;
+                });
+                assertEquals(opens, f.opens.get());
+                assertEquals(before, f.snapshot());
+            } finally {
+                edt(() -> { panel.close(); return null; });
             }
         }
     }

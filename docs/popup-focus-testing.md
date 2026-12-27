@@ -84,8 +84,8 @@ På Linux utan skärm:
 xvfb-run -a mvn test -Dtest=SSTableComboBoxGuiTest -Dawt.headless=false
 ```
 
-Workflow **Popup focus GUI regression** kör testerna på Linux, Windows och macOS med programmets vanliga plattforms-Look & Feel. Den kör också ett separat diagnostiskt skrivtest med gammalt beteende; det testets fel blockerar inte fixens tester. Artefakterna innehåller fokusloggar, testresultat och skärmbilder med enbart syntetiska testdata.
+Workflow **Popup focus GUI regression** kör testerna på Linux för PR:ar som rör dialogen och på Linux, Windows och macOS vid manuell körning, inklusive **Java CI** i läget `tests`. Testerna använder programmets vanliga plattforms-Look & Feel. Den kör också ett separat diagnostiskt skrivtest med gammalt beteende; det testets fel blockerar inte fixens tester. Artefakterna innehåller fokusloggar, testresultat och skärmbilder med enbart syntetiska testdata.
 
 Ett grönt CI-test utesluter inte problemet på användarens dator. Om Robot saknar rättighet eller skrivbordssession på en runner ska det behandlas som ett testmiljöproblem, inte som bevis för eller emot fixen.
 
-Workflow **Java CI** kan startas manuellt på testgrenen för att skapa installerbara paket. Alla icke-releasebyggen använder Dev-identitet; endast `v*`-taggar använder releaseidentiteten.
+Workflow **Java CI** kan startas manuellt på testgrenen i läget `packages` för att skapa installerbara paket. Alla icke-releasebyggen använder Dev-identitet; endast `v*`-taggar använder releaseidentiteten.

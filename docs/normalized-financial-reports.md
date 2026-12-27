@@ -149,8 +149,11 @@ eligibility; the interval can span other years of the same company. The read-onl
 exact budget, actual and deviation by account. No report or dates are chosen automatically.
 
 Changing inputs clears the result and prevents a pending read from redisplaying it. Replacing
-company/year also clears the report list. The existing PDF button can export the displayed table;
-it does not use the legacy own-report layout.
+company/year also clears the report list. **Export displayed snapshot as PDF** exports the
+exact table values. **Export original report layout as PDF** instead renders the captured
+report with the original headings, headers and print formatting. Both actions use the
+same captured result without rereading the database, and neither replaces an existing
+file.
 
 To rename an own report, select its ID, choose **Load title**, enter a nonblank title and
 choose **Save title**. This changes only the title, not the report's account rows, dimensions,

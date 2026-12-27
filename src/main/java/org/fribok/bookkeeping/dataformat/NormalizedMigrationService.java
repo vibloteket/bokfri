@@ -45,7 +45,7 @@ public final class NormalizedMigrationService {
                 "jdbc:hsqldb:file:" + database + ";ifexists=true;shutdown=true", "sa", "")) {
             legacy.setAutoCommit(false);
             int format = DataFormatManager.detect(legacy);
-            if (format > DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {
+            if (format > DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION) {
                 throw new IOException("Database format " + format + " is newer than supported");
             }
             staged = new AccountingCoreStagingCatalogService(clock).create(data, legacy);

@@ -101,6 +101,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private final JPanel ownTitleActions = new JPanel();
     private NormalizedOwnReportStore.Definition ownTitleSource;
     private String loadedOwnTitle;
+    private final JButton exportOwnLayout = new JButton(text("ownlayoutpdf"));
 
     @FunctionalInterface
     public interface DestinationChooser {
@@ -117,6 +118,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private final DestinationChooser destinationChooser;
     private final SnapshotWriter snapshotWriter;
     private FinancialReportSnapshotPdf.Snapshot displayedSnapshot;
+    private NormalizedOwnReportPdf.Snapshot ownLayoutSnapshot;
     private NormalizedFinancialReports.VatSettlementReview sourceReview;
     private final JTextArea header = new JTextArea(7, 80);
     private final JTextArea status = new JTextArea(3, 80);
@@ -169,6 +171,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         loadOwnTitle.setName("financial-report-own-load-title");
         ownTitle.setName("financial-report-own-title");
         saveOwnTitle.setName("financial-report-own-save-title");
+        exportOwnLayout.setName("financial-report-export-own-layout");
         header.setName("financial-report-header");
         status.setName("financial-report-status");
         rows.setName("financial-report-rows");
@@ -208,6 +211,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         actions.add(generate);
         actions.add(recheckSources);
         actions.add(export);
+        actions.add(exportOwnLayout);
         ownTitleActions.add(loadOwnTitle);
         var ownTitleLabel = new JLabel(text("owntitle"));
         ownTitleLabel.setLabelFor(ownTitle);
@@ -243,7 +247,8 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         load.addActionListener(e -> load());
         generate.addActionListener(e -> generate());
         recheckSources.addActionListener(e -> checkSources());
-        export.addActionListener(e -> exportSnapshot());
+        export.addActionListener(e -> exportSnapshot(false));
+        exportOwnLayout.addActionListener(e -> exportSnapshot(true));
         loadOwnTitle.addActionListener(e -> loadOwnTitle());
         saveOwnTitle.addActionListener(e -> saveOwnTitle());
         ownTitle.getDocument().addDocumentListener(new DocumentListener() {
@@ -302,6 +307,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private void clear() {
         sourceReview = null;
         displayedSnapshot = null;
+        ownLayoutSnapshot = null;
         header.setText("");
         model.setRowCount(0);
     }
@@ -669,6 +675,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                 + " / " + raw(snapshot.company()) + "\n"
                 + text("period") + " : " + figures.from() + " - " + figures.to() + "\n"
                 + text("ownmeaning"));
+        ownLayoutSnapshot = snapshot;
         status.setText(text("generated") + " " + model.getRowCount());
     }
 
@@ -845,9 +852,11 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                 values);
     }
 
-    private void exportSnapshot() {
-        if (!available() || displayedSnapshot == null) return;
+    private void exportSnapshot(boolean ownLayout) {
+        if (!available() || displayedSnapshot == null || (ownLayout && ownLayoutSnapshot == null)) return;
         var snapshot = displayedSnapshot;
+        var layout = ownLayoutSnapshot;
+        long inputs = inputRevision;
         java.nio.file.Path destination;
         try {
             destination = destinationChooser.choose(this);
@@ -856,14 +865,14 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
             return;
         }
         // A modal chooser may process replacement/closure events before returning.
-        if (destination == null || !available() || displayedSnapshot != snapshot) return;
+        if (destination == null || !available() || displayedSnapshot != snapshot || inputRevision != inputs) return;
         long request = ++revision;
         setBusy(true);
         status.setText(text("pdfworking"));
         controls();
         new SwingWorker<java.nio.file.Path, Void>() {
             protected java.nio.file.Path doInBackground() throws Exception {
-                return snapshotWriter.write(snapshot, destination);
+                return ownLayout ? layout.export(destination) : snapshotWriter.write(snapshot, destination);
             }
 
             protected void done() {
@@ -871,13 +880,16 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                 setBusy(false);
                 try {
                     var path = get();
-                    if (available()) status.setText(text("pdfsaved") + " " + path);
+                    if (available() && inputs == inputRevision) status.setText(text("pdfsaved") + " " + path);
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
-                    status.setText(text("pdffailed"));
+                    if (available() && inputs == inputRevision) status.setText(text("pdffailed"));
                 } catch (ExecutionException error) {
-                    status.setText(text("pdffailed") + " " + error.getCause().getMessage());
+                    if (available() && inputs == inputRevision) {
+                        status.setText(text("pdffailed") + " " + error.getCause().getMessage());
+                    }
                 }
+                if (inputs != inputRevision && available()) status.setText(text("instructions"));
                 if (selection != null && selection.isBlocked()) {
                     clear();
                     status.setText(text("blocked"));
@@ -892,6 +904,8 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         Kind selected = selectedKind();
         kind.setEnabled(enabled);
         export.setEnabled(enabled && displayedSnapshot != null);
+        exportOwnLayout.setVisible(selected == Kind.OWN);
+        exportOwnLayout.setEnabled(enabled && selected == Kind.OWN && ownLayoutSnapshot != null);
         recheckSources.setEnabled(
                 enabled
                         && selected == Kind.VAT_SETTLEMENT_PREVIEW
