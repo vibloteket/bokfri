@@ -562,6 +562,13 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G4 — Default cutover and legacy retirement
 
+- [x] Exercise every packaged normalized schema prefix (V1–V22) in a separate
+  HSQLDB file catalog. Close and reopen before upgrading, validate the installed
+  history and checksums, and apply only the missing scripts. After a second reopen,
+  verify scoped account and voucher links, row order, null amounts and exact
+  30-decimal ledger/opening balances. All 32 focused Linux schema tests passed.
+  This covers the SQL runner, not historical Java migration or production upgrades.
+
 - [ ] Initialize genuinely new databases with normalized schema/defaults only;
   no domain `OTHER` columns and no legacy trigger/table bootstrap.
 - [ ] Enable GUI format-3 opening only after G1–G3 evidence, with explicit supported
