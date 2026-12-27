@@ -291,6 +291,9 @@ final class CommonsCliParser {
             if (type == int.class || type == Integer.class) {
                 return Integer.valueOf(value);
             }
+            if (type == long.class || type == Long.class) {
+                return Long.valueOf(value);
+            }
             if (type == boolean.class || type == Boolean.class) {
                 if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
                     throw new IllegalArgumentException("expected true or false");
