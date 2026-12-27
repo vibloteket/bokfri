@@ -224,7 +224,7 @@ source/fixture evidence and an acceptance test.
   catalog with valid schema history (V18+). A file-backed test checks 64-bit report IDs,
   company/year isolation, exact amounts in JSON and text, and unchanged selection/files
   with legacy JDBC trapped. Older schema, legacy and future formats are refused without
-  automatic upgrade. PDF rendering, editing and GUI ownership remain open.
+  automatic upgrade. Editing and GUI ownership remain open.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
@@ -488,7 +488,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   in one caller-owned read transaction. Render the detached snapshot after closing
   the reopened file with legacy JDBC trapped. The migrated fixture's complete PDF
   text matches the legacy printer, including headings, detached account text and
-  amounts. Nine focused Linux tests passed. GUI/CLI PDF actions and editing are separate.
+  amounts. Nine focused Linux tests passed for the renderer.
+- [x] Export an own report from `own-report show --output` after closing the read
+  transaction. The CLI test reopens a file catalog and checks that the PDF and JSON
+  show the selected company's amounts, foreign scope cannot create output, and a
+  repeat export leaves the existing PDF and database unchanged. GUI export and
+  editing remain separate.
 
 - [x] `NormalizedPaymentRegistrationServiceTest` registers incoming and outgoing partial
   payments by company-scoped SQL invoice identity. The persisted allocation retains the
