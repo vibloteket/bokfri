@@ -2409,9 +2409,45 @@ class BokfriCliTest {
         Path creditInput = Files.writeString(temporaryDirectory.resolve("supplier-credit.json"), """
                 {"supplierInvoiceNumber":%d,"date":"%s","amount":225}
                 """.formatted(invoiceNumber, yearFrom));
+        JsonNode beforeCredit = checkedJson(context, "supplier-credit-invoice", "list");
+        var preview = checkedJson(context, "supplier-credit-invoice", "validate", "--file", creditInput.toString());
+        assertThat(preview.required("dryRun").asBoolean()).isTrue();
+        assertThat(preview.required("total").asText()).isEqualTo("225.00");
+        assertThat(checkedJson(context, "supplier-credit-invoice", "create", "--dry-run", "--file",
+                creditInput.toString())).isEqualTo(preview);
+        assertThat(checkedJson(context, "supplier-credit-invoice", "list")).isEqualTo(beforeCredit);
+        var rejectedInput = Files.writeString(temporaryDirectory.resolve("supplier-credit-outside-year.json"), """
+                {"supplierInvoiceNumber":%d,"date":"%s","amount":225}
+                """.formatted(invoiceNumber, LocalDate.parse(yearNode.required("to").asText()).plusDays(1)));
+        var refused = execute(concat(context, "supplier-credit-invoice", "create", "--file", rejectedInput.toString()));
+        assertThat(refused.exitCode()).isEqualTo(1);
+        assertThat(refused.stderr()).contains("SUPPLIER_CREDIT_INVOICE_INVALID", "within the selected accounting year");
+        assertThat(checkedJson(context, "supplier-credit-invoice", "list")).isEqualTo(beforeCredit);
+        String url = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        // Historical business numbers are not necessarily unique. Do not select the first hit.
+        try (var db = DriverManager.getConnection(url, "sa", ""); var sql = db.prepareStatement("""
+                INSERT INTO supplier_invoice (legacy_id,company_id,number,entered,bgc_entered,stock_influencing)
+                SELECT -1,id,?,TRUE,FALSE,FALSE FROM company WHERE legacy_id=?
+                """)) {
+            sql.setInt(1, invoiceNumber);
+            sql.setInt(2, companyId);
+            assertThat(sql.executeUpdate()).isEqualTo(1);
+        }
+        var ambiguous = execute(concat(context, "supplier-credit-invoice", "create", "--file", creditInput.toString()));
+        assertThat(ambiguous.exitCode()).isEqualTo(1);
+        assertThat(ambiguous.stderr()).contains("SUPPLIER_CREDIT_INVOICE_INVALID", "ambiguous");
+        assertThat(checkedJson(context, "supplier-credit-invoice", "list")).isEqualTo(beforeCredit);
+        try (var db = DriverManager.getConnection(url, "sa", ""); var sql = db.createStatement()) {
+            assertThat(sql.executeUpdate("DELETE FROM supplier_invoice WHERE legacy_id=-1")).isEqualTo(1);
+        }
         JsonNode credit = checkedJson(context, "supplier-credit-invoice", "create", "--file", creditInput.toString());
         assertThat(credit.required("entered").asBoolean()).isFalse();
+        assertThat(credit.required("number")).isEqualTo(preview.required("number"));
+        assertThat(credit.required("rows")).isEqualTo(preview.required("rows"));
         int creditNumber = credit.required("number").asInt();
+        var duplicate = execute(concat(context, "supplier-credit-invoice", "create", "--file", creditInput.toString()));
+        assertThat(duplicate.exitCode()).isEqualTo(1);
+        assertThat(duplicate.stderr()).contains("SUPPLIER_CREDIT_INVOICE_INVALID", "remaining invoice balance");
         JsonNode creditJournal = checkedJson(context, "supplier-credit-invoice", "journal",
                 "--from", yearFrom, "--to", yearFrom, "--commit");
         assertThat(creditJournal.required("supplierCreditInvoiceNumbers").get(0).asInt()).isEqualTo(creditNumber);
