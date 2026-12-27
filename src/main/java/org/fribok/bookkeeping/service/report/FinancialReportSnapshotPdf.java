@@ -57,6 +57,15 @@ public final class FinancialReportSnapshotPdf {
      */
     public Path export(Snapshot snapshot, Path destination) throws IOException, JRException {
         Objects.requireNonNull(snapshot, "snapshot");
+        return publish(destination, temporary -> renderer.render(snapshot, temporary));
+    }
+
+    @FunctionalInterface
+    interface PdfWriter {
+        void write(Path temporary) throws IOException, JRException;
+    }
+
+    static Path publish(Path destination, PdfWriter writer) throws IOException, JRException {
         Path output =
                 Objects.requireNonNull(destination, "explicit PDF destination")
                         .toAbsolutePath()
@@ -76,7 +85,7 @@ public final class FinancialReportSnapshotPdf {
         Throwable failure = null;
         boolean published = false;
         try {
-            renderer.render(snapshot, temporary);
+            writer.write(temporary);
             // createLink is atomic and must fail for every existing destination (including
             // symlinks).
             // ATOMIC_MOVE without REPLACE_EXISTING does not guarantee no-clobber on all providers.

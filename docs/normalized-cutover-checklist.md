@@ -359,8 +359,12 @@ production integration, accounting gates or G2/G3.
   exact budget, actual and deviation. A real-display test verifies that changing
   dates during a pending read discards its result, replacing the company clears
   old choices, and the database is unchanged with legacy JDBC trapped.
-  The table can use the existing displayed-snapshot PDF export; rendering the
-  legacy layout from the GUI and report editing remain separate.
+  The table can use the existing displayed-snapshot PDF export.
+- [x] Export the original own-report layout from the guarded tab using the same
+  detached inputs. The GUI test changes the saved definition after capture and
+  verifies that the PDF uses the captured title, export opens no JDBC connection,
+  repeating the export leaves the first file byte-identical, and changing dates
+  disables export. Editing and normal startup remain separate.
 
 The opt-in workspace also supports [explicit empty-year creation](normalized-year-creation.md)
 for an existing selected company/year, with preview/confirmation and shared uncertainty
