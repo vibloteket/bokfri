@@ -323,7 +323,11 @@ class Ink2ReviewGuiTest {
         try {
             SwingUtilities.invokeLater(() -> {
                 try {
-                    SSReportFactory.buildAccountDiagramReport(SSMainFrame.getInstance(), SSBundle.getBundle(), year);
+                    var owner = SSMainFrame.getInstance();
+                    // The preceding factory cases can leave the singleton owner disposed.
+                    // Map it before the native test opens its owned modal chooser.
+                    owner.setVisible(true);
+                    SSReportFactory.buildAccountDiagramReport(owner, SSBundle.getBundle(), year);
                 } catch (Throwable problem) {
                     failure.set(problem);
                 } finally {

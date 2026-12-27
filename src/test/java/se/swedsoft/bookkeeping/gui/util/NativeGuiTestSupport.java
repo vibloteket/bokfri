@@ -53,53 +53,19 @@ public final class NativeGuiTestSupport {
             visible.translate(origin.x, origin.y);
             return hoverPoint(visible, MouseInfo.getPointerInfo().getLocation());
         });
-        // Require an event on the button, not on unrelated dialog chrome. If the pointer is
-        // already centered, aim at a different pixel on the button to get a real mouseMoved.
-        var hovered = new java.util.concurrent.atomic.AtomicBoolean();
-        var entered = new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseEntered(java.awt.event.MouseEvent event) {
-                hovered.set(button.contains(event.getPoint()));
+        // Some window systems suppress mouse-move notifications while changing focus.
+        // Verify the settled pointer and hit target; the actual native press is checked below.
+        robot.mouseMove(point.x, point.y);
+        robot.waitForIdle();
+        await(() -> {
+            var pointer = MouseInfo.getPointerInfo().getLocation();
+            if (!point.equals(pointer) || !target.isFocused() || !button.isShowing() || !button.isEnabled()) {
+                return false;
             }
-
-            @Override
-            public void mouseMoved(java.awt.event.MouseEvent event) {
-                hovered.set(button.contains(event.getPoint()));
-            }
-
-            @Override
-            public void mouseExited(java.awt.event.MouseEvent event) {
-                hovered.set(false);
-            }
-        };
-        edt(() -> {
-            button.addMouseListener(entered);
-            button.addMouseMotionListener(entered);
-            return null;
-        });
-        try {
-            for (int attempt = 0; attempt < 3 && !hovered.get(); attempt++) {
-                // Force a real re-entry if the window system moved the dialog under the pointer.
-                // Retrying pointer motion is safe: there is still exactly one native press.
-                if (attempt > 0) {
-                    var outside = edt(() -> target.getLocationOnScreen());
-                    robot.mouseMove(outside.x, outside.y);
-                    robot.waitForIdle();
-                }
-                robot.mouseMove(point.x, point.y);
-                robot.waitForIdle();
-                for (int sample = 0; sample < 5 && !hovered.get(); sample++) Thread.sleep(80);
-            }
-            await(() -> hovered.get() && target.isFocused(),
-                    "Swing receives native mouse enter/move on " + edt(button::getText) + " at " + point
-                            + "; button=" + edt(() -> new java.awt.Rectangle(button.getLocationOnScreen(), button.getSize())));
-        } finally {
-            edt(() -> {
-                button.removeMouseListener(entered);
-                button.removeMouseMotionListener(entered);
-                return null;
-            });
-        }
+            var origin = target.getLocationOnScreen();
+            var hit = SwingUtilities.getDeepestComponentAt(target, pointer.x - origin.x, pointer.y - origin.y);
+            return hit == button || (hit != null && SwingUtilities.isDescendingFrom(hit, button));
+        }, "Native pointer reaches " + edt(button::getText) + " at " + point);
         // A look-and-feel's transient model state is not the native-event contract.
         // Observe the actual single left press delivered to this exact Swing component;
         // the tests still require the resulting dialog transition and SQL values.
