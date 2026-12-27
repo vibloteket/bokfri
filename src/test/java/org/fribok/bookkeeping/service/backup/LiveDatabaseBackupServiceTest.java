@@ -1,5 +1,8 @@
 package org.fribok.bookkeeping.service.backup;
 
+import org.fribok.bookkeeping.dataformat.DataFormatManager;
+import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
+import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -134,6 +137,40 @@ public class LiveDatabaseBackupServiceTest {
         } finally {
             field.set(database, previous);
         }
+    }
+
+    @Test public void liveSnapshotOfCurrentDesktopFormatKeepsLegacyMetadata() throws Exception {
+        DataFormatManager.recordCurrentVersion(connection);
+        new LiveDatabaseBackupService(connection).create(output);
+        var verification = new BackupService(temporary).verify(output);
+        assertEquals(DataFormatManager.CURRENT_DATA_FORMAT_VERSION, verification.dataFormatVersion());
+        assertTrue(verification.entries().contains("backup.info"));
+        assertRestored(output, 1, false);
+    }
+
+    @Test public void normalizedSnapshotUsesItsOwnFormatAndRestoresCommittedData() throws Exception {
+        var migrations = NormalizedSchemaMigrations.load();
+        new SchemaMigrationRunner(java.time.Clock.systemUTC()).migrate(connection, migrations);
+        DataFormatManager.recordVersion(connection, DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
+        addCommittedData();
+        new LiveDatabaseBackupService(connection).create(output);
+
+        var service = new BackupService(temporary);
+        var verification = service.verify(output);
+        assertEquals(DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION, verification.dataFormatVersion());
+        assertTrue(verification.entries().contains("manifest.json"));
+        assertFalse(verification.entries().contains("backup.info"));
+        assertRestored(output, 2, true);
+        assertFalse(connection.isClosed());
+        assertEquals(2, rowCount(connection));
+    }
+
+    @Test public void unsupportedLiveFormatLeavesExistingArchiveUntouched() throws Exception {
+        new LiveDatabaseBackupService(connection).create(output);
+        byte[] before = Files.readAllBytes(output);
+        DataFormatManager.recordVersion(connection, DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION + 1);
+        assertThrows(IOException.class, () -> new LiveDatabaseBackupService(connection).create(output));
+        assertArrayEquals(before, Files.readAllBytes(output));
     }
 
     @Test public void failedSnapshotPreservesExistingBackupByteForByte() throws Exception {
