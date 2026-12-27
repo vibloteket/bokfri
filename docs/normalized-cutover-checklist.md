@@ -128,6 +128,11 @@ source/fixture evidence and an acceptance test.
 
 - [ ] Expand each matrix row into its GUI actions and required repository/service
   operations; explicitly list missing operations rather than assuming CLI parity.
+- [x] Read supplier contacts by stable SQL identity and update only the two phone
+  fields and email after an exact scoped snapshot check in a caller-owned serializable
+  transaction. A file test verifies duplicate numbers, IDs above 32 bits, null/blank
+  values, stale trailing-space refusal, rollback, and preserved address, bankgiro and
+  second-company contacts after reopening. GUI, imports and other fields remain separate.
 - [x] Customer invoice/credit unbooked graph edit/delete by stable SQL identity;
   local rollback/retry, null/default-account preservation, reference protection
   and disk reopen tests. This is repository coverage, not GUI or booked-edit parity.

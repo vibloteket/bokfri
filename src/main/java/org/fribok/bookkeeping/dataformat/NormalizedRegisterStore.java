@@ -176,6 +176,59 @@ public final class NormalizedRegisterStore {
 
     // ------------------------------------------------------------------ suppliers
 
+    /** Detached contact details with stable SQL identity, even when supplier numbers are duplicated. */
+    public record SupplierContact(long id, String number, String name, String phone, String phone2, String email) {}
+
+    /** Lists contact details without resolving defaults, address or payment settings. */
+    public List<SupplierContact> supplierContacts(int companyLegacyId) throws SQLException {
+        return supplierContacts(companyLegacyId, null);
+    }
+
+    private List<SupplierContact> supplierContacts(int companyLegacyId, Long id) throws SQLException {
+        var result = new ArrayList<SupplierContact>();
+        String sql = """
+                SELECT s.id,s.number,s.name,s.phone,s.phone_2,s.email
+                FROM supplier s JOIN company c ON c.id=s.company_id WHERE c.legacy_id=?
+                """ + (id == null ? "" : " AND s.id=?") + " ORDER BY s.id";
+        try (var query = connection.prepareStatement(sql)) {
+            query.setInt(1, companyLegacyId);
+            if (id != null) query.setLong(2, id);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    result.add(new SupplierContact(rows.getLong(1), rows.getString(2), rows.getString(3),
+                            rows.getString(4), rows.getString(5), rows.getString(6)));
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * Changes only phone and email on the reviewed supplier. The caller owns a serializable
+     * transaction. Stale or foreign snapshots return false without changing anything.
+     */
+    public boolean updateSupplierContact(int companyLegacyId, SupplierContact expected,
+            String phone, String phone2, String email) throws SQLException {
+        Objects.requireNonNull(expected, "expected supplier contact");
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Supplier contact editing requires a caller-owned serializable transaction");
+        }
+        // Compare Java strings exactly; SQL VARCHAR equality can ignore trailing spaces.
+        var current = supplierContacts(companyLegacyId, expected.id());
+        if (current.isEmpty() || !expected.equals(current.getFirst())) return false;
+        try (var update = connection.prepareStatement("""
+                UPDATE supplier SET phone=?,phone_2=?,email=?
+                WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                """)) {
+            update.setString(1, phone);
+            update.setString(2, phone2);
+            update.setString(3, email);
+            update.setLong(4, expected.id());
+            update.setInt(5, companyLegacyId);
+            return update.executeUpdate() == 1;
+        }
+    }
+
     public List<SSSupplier> getSuppliers(int companyLegacyId) throws SQLException {
         Map<String, SSCurrency> currencies = currenciesByCode();
         Map<String, SSPaymentTerm> paymentTerms = paymentTermsByName();
