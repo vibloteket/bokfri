@@ -517,10 +517,10 @@ public class BokfriCli implements Runnable {
                 java.nio.file.Path backup = DataMigrationService.migrate(data);
                 DataFormatManager.DataFormatStatus after = DataFormatManager.inspect(data);
                 if (after.migrationRequired()
-                        || after.format() != DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {
+                        || after.format() != DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION) {
                     throw new CliException("DATABASE_MIGRATION_FAILED",
                             "Database migration did not produce format "
-                                    + DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+                                    + DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
                 }
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("migrated", true);
