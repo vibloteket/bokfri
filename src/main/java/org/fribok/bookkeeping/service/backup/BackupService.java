@@ -172,6 +172,12 @@ public final class BackupService {
      * backup metadata or replaces an existing directory, even an empty one.
      */
     public BackupRestorePlan restoreNormalizedCopy(Path input, Path targetDataDirectory) throws IOException {
+        return restoreNormalizedCopy(input, targetDataDirectory, true);
+    }
+
+    /** Previews the archive and destination, or validates the staged catalog and restores it on commit. */
+    public BackupRestorePlan restoreNormalizedCopy(Path input, Path targetDataDirectory, boolean commit)
+            throws IOException {
         var verification = verify(input, true);
         Path target = targetDataDirectory.toAbsolutePath().normalize();
         if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
@@ -182,6 +188,10 @@ public final class BackupService {
             if (!DATABASE_SUFFIXES.contains(name.substring("JFSDB".length()))) {
                 throw new IOException("Unexpected normalized backup database entry: " + name);
             }
+        }
+        if (!commit) {
+            return new BackupRestorePlan(verification.path(), target, verification.createdAt(),
+                    databaseFiles, false, false);
         }
         Path staging = Files.createTempDirectory(target.getParent(), ".bokfri-restore-");
         try {

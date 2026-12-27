@@ -425,6 +425,36 @@ class BokfriCliTest {
         assertThat(mapper.readTree(after.stdout()).required("rows"))
                 .isEqualTo(mapper.readTree(before.stdout()).required("rows"));
 
+        byte[] archiveBytes = Files.readAllBytes(backup);
+        Path copy = temporaryDirectory.resolve("normalized-copy-only");
+        String[] copyCommand = concat(ctx, "backup", "restore", "--normalized-only", "--file", backup.toString(),
+                "--target-data-dir", copy.toString());
+        Result preview = execute(copyCommand);
+        assertThat(preview.exitCode()).as(preview.stderr()).isZero();
+        assertThat(mapper.readTree(preview.stdout()).required("committed").booleanValue()).isFalse();
+        assertThat(copy).doesNotExist();
+        Result incompatible = execute(concat(copyCommand, "--overwrite", "--commit"));
+        assertThat(incompatible.exitCode()).isEqualTo(1);
+        assertThat(incompatible.stderr()).contains("--normalized-only cannot be combined with --overwrite");
+        assertThat(copy).doesNotExist();
+        Files.createDirectory(copy);
+        Result occupied = execute(concat(copyCommand, "--commit"));
+        assertThat(occupied.exitCode()).isEqualTo(1);
+        assertThat(mapper.readTree(occupied.stderr()).at("/error/code").asText())
+                .isEqualTo("BACKUP_RESTORE_TARGET_EXISTS");
+        Files.delete(copy); // The refusal left the existing directory empty.
+        Result committed = execute(concat(copyCommand, "--commit"));
+        assertThat(committed.exitCode()).as(committed.stderr()).isZero();
+        assertThat(mapper.readTree(committed.stdout()).required("committed").booleanValue()).isTrue();
+        assertThat(execute(concat(copyCommand, "--commit")).exitCode()).isEqualTo(1);
+        String[] copyContext = {"--data-dir", copy.toString(), "--format", "json"};
+        Result copiedLedger = execute(concat(concat(copyContext, selection), ledger));
+        assertThat(copiedLedger.exitCode()).as(copiedLedger.stderr()).isZero();
+        assertThat(mapper.readTree(copiedLedger.stdout()).required("rows"))
+                .isEqualTo(mapper.readTree(before.stdout()).required("rows"));
+        assertThat(execute(concat(concat(ctx, selection), ledger)).stdout()).isEqualTo(before.stdout());
+        assertThat(Files.readAllBytes(backup)).isEqualTo(archiveBytes);
+
         Path legacy = temporaryDirectory.resolve("legacy-source");
         Path mislabeled = temporaryDirectory.resolve("mislabeled.zip");
         assertThat(execute("--data-dir", legacy.toString(), "company", "list").exitCode()).isZero();
@@ -437,6 +467,29 @@ class BokfriCliTest {
         assertThat(afterRejection.exitCode()).as(afterRejection.stderr()).isZero();
         assertThat(mapper.readTree(afterRejection.stdout())).isEqualTo(mapper.readTree(restoredCompanies.stdout()));
         assertThat(execute(concat(concat(restoredContext, selection), ledger)).stdout()).isEqualTo(after.stdout());
+    }
+
+    @Test
+    void normalizedOnlyRestoreRefusesHistoricalMetadataWithoutReadingAnObjectStream() throws Exception {
+        Path archive = temporaryDirectory.resolve("historical.zip");
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(archive))) {
+            for (String name : List.of("JFSDB.properties", "JFSDB.script", "backup.info")) {
+                zip.putNextEntry(new ZipEntry(name));
+                zip.write(new byte[] {1, 2, 3}); // In particular, not a valid serialization header.
+                zip.closeEntry();
+            }
+        }
+        byte[] bytes = Files.readAllBytes(archive);
+        var target = temporaryDirectory.resolve("not-created");
+        String[] args = {"--data-dir", target.toString(), "--format", "json", "backup", "restore",
+                "--normalized-only", "--file", archive.toString(), "--target-data-dir", target.toString()};
+        for (String[] invocation : List.of(args, concat(args, "--commit"))) {
+            Result refused = execute(invocation);
+            assertThat(refused.exitCode()).isEqualTo(1);
+            assertThat(refused.stderr()).contains("A format-3 backup is required; restore historical backups through migration");
+            assertThat(target).doesNotExist();
+        }
+        assertThat(Files.readAllBytes(archive)).isEqualTo(bytes);
     }
 
     @Test

@@ -104,7 +104,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return voucherRegister;
         }
 
-        /** Read-only financial reports bound to this immutable company/year lease. */
+        /** Financial reports and own-report definition commands bound to this company/year lease. */
         public NormalizedFinancialReports reports() {
             return reports;
         }

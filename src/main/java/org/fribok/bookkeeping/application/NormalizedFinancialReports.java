@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Lease-owned read-only financial calculations with explicit selected-year account resolution. */
+/** Lease-owned financial calculations and scoped commands for own-report definitions. */
 public final class NormalizedFinancialReports implements AutoCloseable {
     public record Account(int number, String description) {}
 
@@ -359,6 +359,69 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         });
     }
 
+    /** Loads the immutable definition for editing, scoped to this lease. Run off EDT. */
+    public Optional<NormalizedOwnReportStore.Definition> ownReportDefinition(long id) throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            return new NormalizedOwnReportStore(connection).find(selection.company().id(), id);
+        });
+    }
+
+    /** Creates a company-owned definition without editing accounts, budgets of the year or ledger. */
+    public NormalizedOwnReportStore.Definition createOwnReport(NormalizedOwnReportStore.Draft draft)
+            throws SQLException {
+        return writeOwnReport(store -> store.create(selection.company().id(), draft));
+    }
+
+    /** Replaces a definition only if its full persisted graph still matches. */
+    public NormalizedOwnReportStore.Definition replaceOwnReport(NormalizedOwnReportStore.Definition expected,
+            NormalizedOwnReportStore.Draft draft) throws SQLException {
+        return writeOwnReport(store -> store.replace(selection.company().id(), expected, draft));
+    }
+
+    /** Deletes a definition only if its full persisted graph still matches. */
+    public void deleteOwnReport(NormalizedOwnReportStore.Definition expected) throws SQLException {
+        writeOwnReport(store -> {
+            store.delete(selection.company().id(), expected);
+            return null;
+        });
+    }
+
+    @FunctionalInterface
+    private interface OwnReportWrite<T> {
+        T run(NormalizedOwnReportStore store) throws SQLException;
+    }
+
+    private <T> T writeOwnReport(OwnReportWrite<T> work) throws SQLException {
+        requireAvailable();
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = connections.open()) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    requireOwnReportYear(connection);
+                    T result = work.run(new NormalizedOwnReportStore(connection));
+                    // The lease connection fences the entire owner if commit throws.
+                    connection.commit();
+                    committed = true;
+                    return result;
+                } catch (SQLException | RuntimeException | Error failure) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollback) {
+                        failure.addSuppressed(rollback);
+                    }
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Own-report change committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
     private void requireOwnReportYear(Connection connection) throws SQLException {
         var year = selection.year();
         try (var query = connection.prepareStatement("""
@@ -544,7 +607,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         }
     }
 
-    /** Retires reads; does not own the database or cancel writes accepted by another command. */
+    /** Retires this context; does not own the database or cancel an accepted write. */
     @Override
     public void close() {
         active = false;

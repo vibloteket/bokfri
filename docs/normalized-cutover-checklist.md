@@ -128,6 +128,11 @@ source/fixture evidence and an acceptance test.
 
 - [ ] Expand each matrix row into its GUI actions and required repository/service
   operations; explicitly list missing operations rather than assuming CLI parity.
+- [x] Read supplier contacts by stable SQL identity and update only the two phone
+  fields and email after an exact scoped snapshot check in a caller-owned serializable
+  transaction. A file test verifies duplicate numbers, IDs above 32 bits, null/blank
+  values, stale trailing-space refusal, rollback, and preserved address, bankgiro and
+  second-company contacts after reopening. GUI, imports and other fields remain separate.
 - [x] Customer invoice/credit unbooked graph edit/delete by stable SQL identity;
   local rollback/retry, null/default-account preservation, reference protection
   and disk reopen tests. This is repository coverage, not GUI or booked-edit parity.
@@ -374,7 +379,17 @@ production integration, accounting gates or G2/G3.
   report IDs to the selected company. The date interval can still span that company's
   years. Tests verify exact figures, selection replacement, refusal after an uncertain
   commit, and rendering the detached snapshot after close with legacy JDBC trapped.
-  This is owner API coverage, not an installed GUI action or report editing.
+- [x] In the [guarded financial-report tab](normalized-financial-reports.md#guarded-own-report-figures),
+  explicitly load and choose a company-scoped own-report ID and both dates. Show
+  exact budget, actual and deviation. A real-display test verifies that changing
+  dates during a pending read discards its result, replacing the company clears
+  old choices, and the database is unchanged with legacy JDBC trapped.
+  The table can use the existing displayed-snapshot PDF export.
+- [x] Load, create, replace and delete own-report definitions through the selected
+  company/year lease. Writes use the shared gate and a serializable transaction;
+  replace/delete recheck the full definition. Focused Linux tests cover foreign and
+  retired leases, changed year bounds, stale definitions and lost commit acknowledgements
+  on both sides of durability. No GUI or CLI editor is wired here.
 
 The opt-in workspace also supports [explicit empty-year creation](normalized-year-creation.md)
 for an existing selected company/year, with preview/confirmation and shared uncertainty
@@ -653,6 +668,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   previewed, restored and normalized the v1.0.1 and v1.3.0 full backups without changing
   either archive. The reopened v1.3.0 copy matched the release's ledger, balance sheet
   and income statement. This covers the named fixtures, not all historical archives.
+- [x] Add an explicit format-3-only CLI restore to a new directory using the same
+  staged restore as the guarded GUI. The CLI test previews without creating files,
+  reopens the copy and compares ledger rows from a migrated v1.0.1 database, and
+  verifies that the archive and source ledger are unchanged. Historical archives are
+  refused before deserialization and even an empty existing destination is rejected.
 - [ ] Verify the normal GUI and CLI restore paths for normalized backups without
   legacy domain deserialization at cutover.
 - [ ] Pass full headless and GUI-enabled tests, assembled-JAR smoke, fresh-install,
