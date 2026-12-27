@@ -19,6 +19,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Fixed
+- **Säkerhetskopiering i CLI för format 3**: HSQLDB tar en sammanhängande ögonblicksbild medan databasen är låst. Säkerhetskopian får inte skrivas i den aktiva databaskatalogen (#75).
 - **CLI och databasformat**: Bokfri vägrar öppna databaser med ett nyare format än programmet stöder (#75).
 
 ## [1.3.0] - 2026-12-25
