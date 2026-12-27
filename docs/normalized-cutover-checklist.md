@@ -54,7 +54,7 @@ private conversion helpers and demo-only inserts do not establish editing suppor
 | Orders and quotations | `NormalizedSaleDocumentStore`: list/find/add/update/delete with stable SQL identities and savepoints | GUI adapters, numbering/copy/conversion-to-invoice behavior and transaction tests |
 | Purchase orders | `NormalizedPurchaseOrderStore`: list/find/add/update/delete with savepoints | GUI adapters, numbering, copy and conversion workflows |
 | Inventory and in/out deliveries | `NormalizedStockDocumentStore`: list/find/add/update/delete; `NormalizedStockStore`: totals projection | GUI adapters, numbering and stock effects across complete workflows |
-| Own reports | V18 schema/converter/fingerprint; `NormalizedOwnReportStore` lists and loads stored definitions by company and stable SQL identity | Typed create/edit/delete, calculation and rendering integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
+| Own reports | V18 schema/converter/fingerprint; scoped definition reads and standalone budget, actual and deviation calculation by stable SQL identity | Typed create/edit/delete, rendering and GUI/CLI integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
 
 The store inventory is in `src/main/java/org/fribok/bookkeeping/dataformat/`.
 `NormalizedSaleValuesStore` and `NormalizedStockStore` are projections, not editable
@@ -207,7 +207,14 @@ source/fixture evidence and an acceptance test.
   identities despite duplicate/null numbers, ordered headings, detached account
   snapshots and exact monthly budgets (including null and zero). The fingerprint is
   unchanged. Seven focused Linux tests passed (store, staging and schema). This is
-  read-only definition coverage, not report calculation, editing or GUI parity.
+  read-only definition coverage, not editing or GUI parity.
+- [x] Calculate own-report budget, actual and deviation on a caller-owned normalized
+  transaction. Compare the three maps to the legacy calculator on a serialized fixture,
+  then migrate and reopen the file with legacy JDBC trapped. Preserve selected-year
+  account eligibility, same-company cross-year vouchers, inclusive voucher dates,
+  project precedence and closing-date semantics, and legacy budget month boundaries.
+  Null or duplicate included monthly budgets fail without modifying the report.
+  Eight focused Linux tests passed. No renderer, owner integration or editing is wired.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
