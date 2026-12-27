@@ -47,9 +47,13 @@ class OwnReportCommandTest {
         try {
             var list = execute(data, config, "1", "11", "json", "list").json().path("reports");
             assertThat(list.size()).isEqualTo(2);
-            assertThat(list.get(0).path("id").asText()).isEqualTo(REPORT_ID);
+            assertThat(list.get(0).path("id").asText()).isEqualTo("0");
+            assertThat(list.get(1).path("id").asText()).isEqualTo(REPORT_ID);
             assertThat(list.get(1).path("number").asInt()).isEqualTo(list.get(0).path("number").asInt());
-            assertThat(list.get(1).path("name").isNull()).isTrue();
+            assertThat(list.get(0).path("name").isNull()).isTrue();
+            var first = execute(data, config, "1", "11", "json", "show", "--id", "0",
+                    "--from", "2026-01-01", "--to", "2026-03-01").json();
+            assertThat(first.at("/report/definition/summary/id").asText()).isEqualTo("0");
             String[] show = {"show", "--id", REPORT_ID, "--from", "2025-01-01", "--to", "2026-03-01"};
             var result = execute(data, config, "1", "11", "json", show).json();
             assertThat(result.path("selection").path("companyName").asText()).isEqualTo("Selected company");
@@ -160,9 +164,10 @@ class OwnReportCommandTest {
                     VALUES (1,100,0,1,25.25,FALSE,FALSE),(2,110,0,2,100.25,FALSE,FALSE),
                            (3,220,0,3,9999,FALSE,FALSE)
                     """);
+            sql.executeUpdate("INSERT INTO own_report(legacy_id,company_id,number) VALUES (41,10,7)");
             sql.executeUpdate("""
                     INSERT INTO own_report(id,legacy_id,company_id,number,name) VALUES
-                    (2147483648,40,10,7,'Sales'),(2147483649,41,10,7,NULL),(2147483650,42,20,7,'Other')
+                    (2147483648,40,10,7,'Sales'),(2147483650,42,20,7,'Other')
                     """);
             sql.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING','Revenue')");
             sql.executeUpdate("""

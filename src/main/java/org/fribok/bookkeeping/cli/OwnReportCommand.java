@@ -76,8 +76,8 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         @Override public Integer call() {
             var root = command.parent;
             var selection = root.resolveContext(true, true);
-            if (id <= 0 || to.isBefore(from)) {
-                throw new CliException("REPORT_INVALID", "A positive report ID and ordered date interval are required");
+            if (to.isBefore(from)) {
+                throw new CliException("REPORT_INVALID", "An ordered date interval is required");
             }
             try (var connection = open(selection.dataDir())) {
                 var context = companyContext(connection, selection);
