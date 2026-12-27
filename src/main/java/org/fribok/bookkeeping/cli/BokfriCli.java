@@ -1835,11 +1835,14 @@ public class BokfriCli implements Runnable {
     static class BackupVerify implements Callable<Integer> {
         @CliMetadata.ParentCommand BackupCommand command;
         @Option(names = "--file", required = true) java.nio.file.Path file;
+        @Option(names = "--normalized-only", description = "Accept only format 3 without reading legacy metadata")
+        boolean normalizedOnly;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
             try {
-                BackupVerification verification = new BackupService(context.dataDir()).verify(file);
+                var service = new BackupService(context.dataDir());
+                BackupVerification verification = normalizedOnly ? service.verifyNormalized(file) : service.verify(file);
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("valid", true);
                 result.put("path", verification.path().toString());

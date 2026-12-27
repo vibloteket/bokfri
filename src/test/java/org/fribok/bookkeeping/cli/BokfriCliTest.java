@@ -404,6 +404,14 @@ class BokfriCliTest {
         JsonNode metadata = mapper.readTree(verify.stdout());
         assertThat(metadata.required("dataFormatVersion").intValue()).isEqualTo(3);
         assertThat(metadata.required("entries").toString()).doesNotContain("backup.info");
+        byte[] verifiedArchive = Files.readAllBytes(backup);
+        Path unused = temporaryDirectory.resolve("verify-does-not-open-database");
+        Result strict = execute("--data-dir", unused.toString(), "--format", "json", "backup", "verify",
+                "--normalized-only", "--file", backup.toString());
+        assertThat(strict.exitCode()).as(strict.stderr()).isZero();
+        assertThat(mapper.readTree(strict.stdout())).isEqualTo(metadata);
+        assertThat(unused).doesNotExist();
+        assertThat(Files.readAllBytes(backup)).isEqualTo(verifiedArchive);
 
         String[] restore = concat(ctx, "backup", "restore", "--file", backup.toString(),
                 "--target-data-dir", target.toString());
@@ -470,7 +478,7 @@ class BokfriCliTest {
     }
 
     @Test
-    void normalizedOnlyRestoreRefusesHistoricalMetadataWithoutReadingAnObjectStream() throws Exception {
+    void normalizedOnlyBackupCommandsRefuseHistoricalMetadataWithoutReadingAnObjectStream() throws Exception {
         Path archive = temporaryDirectory.resolve("historical.zip");
         try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(archive))) {
             for (String name : List.of("JFSDB.properties", "JFSDB.script", "backup.info")) {
@@ -481,6 +489,14 @@ class BokfriCliTest {
         }
         byte[] bytes = Files.readAllBytes(archive);
         var target = temporaryDirectory.resolve("not-created");
+        Result verify = execute("--data-dir", target.toString(), "--format", "json", "backup", "verify",
+                "--normalized-only", "--file", archive.toString());
+        assertThat(verify.exitCode()).isEqualTo(1);
+        var error = new ObjectMapper().readTree(verify.stderr()).required("error");
+        assertThat(error.required("code").asText()).isEqualTo("BACKUP_INVALID");
+        assertThat(error.required("message").asText())
+                .contains("A format-3 backup is required; restore historical backups through migration");
+        assertThat(target).doesNotExist();
         String[] args = {"--data-dir", target.toString(), "--format", "json", "backup", "restore",
                 "--normalized-only", "--file", archive.toString(), "--target-data-dir", target.toString()};
         for (String[] invocation : List.of(args, concat(args, "--commit"))) {
