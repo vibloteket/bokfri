@@ -109,7 +109,10 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.addPropertyChangeListener("busy", event -> controls());
         openingBalances.addPropertyChangeListener("busy", event -> controls());
         paymentJournals.addPropertyChangeListener("busy", event -> controls());
-        periodicInvoices.addPropertyChangeListener("busy", event -> controls());
+        periodicInvoices.addPropertyChangeListener("busy", event -> {
+            checkHealth();
+            controls();
+        });
         setName("normalized-workspace");
         companies.setName("workspace-company");
         years.setName("workspace-year");
