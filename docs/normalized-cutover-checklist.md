@@ -485,6 +485,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 
 ### G3 — End-to-end parity and backup/restore
 
+- [x] Capture the own-report figures and company, dimension and last-voucher headers
+  in one caller-owned read transaction. Render the detached snapshot after closing
+  the reopened file with legacy JDBC trapped. The migrated fixture's complete PDF
+  text matches the legacy printer, including headings, detached account text and
+  amounts. Nine focused Linux tests passed. GUI/CLI PDF actions and editing are separate.
+
 - [x] `NormalizedPaymentRegistrationServiceTest` registers incoming and outgoing partial
   payments by company-scoped SQL invoice identity. The persisted allocation retains the
   existing invoice-number representation, so ambiguous historical numbers are rejected.
