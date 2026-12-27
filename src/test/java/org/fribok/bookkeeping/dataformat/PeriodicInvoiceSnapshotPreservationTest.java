@@ -121,6 +121,56 @@ class PeriodicInvoiceSnapshotPreservationTest {
         }
     }
 
+    @Test
+    void editsOnlyOneSeriesDescriptionWithRollbackAndReopen() throws Exception {
+        String url = "jdbc:hsqldb:file:" + directory.resolve("series") + ";shutdown=true";
+        var converter = new PeriodicInvoiceStagingConverter();
+        SemanticFingerprint original;
+        long id;
+        try (var legacy = legacy(); var normalized = DriverManager.getConnection(url, "sa", "");
+                var ignored = new LegacyState()) {
+            initialize(normalized, 20);
+            seed(legacy, 11, 71, fixture(true));
+            seed(legacy, 12, 71, fixture(false));
+            seed(legacy, 13, 72, fixture(true));
+            original = converter.convert(legacy, normalized).destinationFingerprint();
+            var store = new NormalizedPeriodicInvoiceStore(normalized);
+            var summaries = store.list(71);
+            assertThat(summaries).extracting(NormalizedPeriodicInvoiceStore.Series::number).containsExactly(1, 1);
+            assertThat(summaries).extracting(NormalizedPeriodicInvoiceStore.Series::templatePresent)
+                    .containsExactly(true, false);
+            assertThat(store.list(72)).hasSize(1);
+            id = summaries.getFirst().id();
+            assertThat(store.updateDescription(72, id, null, "Foreign edit")).isFalse();
+            assertThat(store.updateDescription(71, id, null, "Uncommitted")).isTrue();
+            normalized.rollback();
+            assertThat(converter.fingerprintNormalized(normalized)).isEqualTo(original);
+            assertThatThrownBy(() -> store.updateDescription(71, id, null, "x".repeat(4097)))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(store.updateDescription(71, id, null, "Ny beskrivning ")).isTrue();
+            assertThat(store.updateDescription(71, id, "Ny beskrivning", "Stale edit")).isFalse();
+            assertThat(store.updateDescription(71, id, null, "Stale edit")).isFalse();
+            normalized.commit();
+        }
+        assertThat(Path.of(directory.resolve("series") + ".lck")).doesNotExist();
+        try (var normalized = DriverManager.getConnection(url + ";ifexists=true", "sa", "");
+                var ignored = new LegacyState()) {
+            normalized.setAutoCommit(false);
+            var store = new NormalizedPeriodicInvoiceStore(normalized);
+            assertThat(store.list(71)).extracting(NormalizedPeriodicInvoiceStore.Series::description)
+                    .containsExactly("Ny beskrivning ", null);
+            assertThat(store.list(72).getFirst().description()).isNull();
+            var actual = converter.fingerprintNormalized(normalized);
+            assertThat(actual.domains()).containsAllEntriesOf(original.domains().entrySet().stream()
+                    .filter(entry -> !entry.getKey().equals("periodic-invoices"))
+                    .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
+            // Reversing just this column must recover the entire original snapshot, including the headers.
+            assertThat(store.updateDescription(71, id, "Ny beskrivning ", null)).isTrue();
+            assertThat(converter.fingerprintNormalized(normalized)).isEqualTo(original);
+            normalized.rollback();
+        }
+    }
+
     private static void addInstallment(SSPeriodicInvoice series, Integer number, LocalDate date, Boolean added) {
         var invoice = SSInvoice.forPersistence();
         invoice.setNumber(number);
@@ -392,7 +442,12 @@ class PeriodicInvoiceSnapshotPreservationTest {
     private static void assertRecoveryRequired(Connection connection) {
         assertThatThrownBy(() -> new PeriodicInvoiceStagingConverter().fingerprintNormalized(connection))
                 .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_RECOVERY_REQUIRED");
-        assertThatThrownBy(() -> new NormalizedPeriodicInvoiceStore(connection).pending(71, LocalDate.of(2026, 4, 1)))
+        var store = new NormalizedPeriodicInvoiceStore(connection);
+        assertThatThrownBy(() -> store.pending(71, LocalDate.of(2026, 4, 1)))
+                .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_RECOVERY_REQUIRED");
+        assertThatThrownBy(() -> store.list(71))
+                .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_RECOVERY_REQUIRED");
+        assertThatThrownBy(() -> store.updateDescription(71, 1, null, "Refused"))
                 .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_RECOVERY_REQUIRED");
     }
 
