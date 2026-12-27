@@ -339,6 +339,12 @@ fail-closed repository boundaries, not a new claim of complete business validati
 
 ### G2 — Introduce a shared normalized application boundary
 
+- [x] Bind supplier-contact reads and compare-and-set writes to the active selection.
+  The shared gate serializes these operations; writes change only phone and email,
+  and an unknown commit outcome fences other operations as well. Focused tests
+  verify retired and foreign scope, stale snapshots, and failure before and after
+  durability with legacy JDBC trapped. This is not a GUI editor or register-wide CRUD.
+
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
 required-dimension and project closure checks, exact cent-balanced rows, preview with current
