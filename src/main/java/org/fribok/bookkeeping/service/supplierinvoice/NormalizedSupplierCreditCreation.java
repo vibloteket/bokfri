@@ -22,23 +22,26 @@ import java.util.Objects;
 public final class NormalizedSupplierCreditCreation {
     public record Preview(int company, int year, long sourceId, int sourceNumber, int creditNumber,
                           LocalDate date, BigDecimal balance, BigDecimal amount) {}
-    public record Created(long id, Preview preview) {}
+    public record Created(long id, Preview preview, SSSupplierCreditInvoice credit) {}
 
     public static final class Plan {
         private final Preview preview;
         private final BigDecimal requested;
         private final String signature;
+        private final SSSupplierCreditInvoice credit;
 
-        private Plan(Preview preview, BigDecimal requested, String signature) {
+        private Plan(Preview preview, BigDecimal requested, String signature, SSSupplierCreditInvoice credit) {
             this.preview = preview;
             this.requested = requested;
             this.signature = signature;
+            this.credit = credit;
         }
 
         public Preview preview() { return preview; }
-    }
 
-    private record Built(Plan plan, SSSupplierCreditInvoice credit) {}
+        /** Detached presentation only; creation rebuilds the credit from the persisted source. */
+        public SSSupplierCreditInvoice credit() { return credit; }
+    }
     private final Connection connection;
     private final Clock clock;
 
@@ -49,7 +52,7 @@ public final class NormalizedSupplierCreditCreation {
 
     /** A null amount credits the remaining balance, including reservations from unbooked documents. */
     public Plan plan(int company, int year, long source, LocalDate date, BigDecimal amount) throws SQLException {
-        return build(company, year, source, date, amount).plan();
+        return build(company, year, source, date, amount);
     }
 
     public Created create(Plan expected) throws SQLException {
@@ -57,7 +60,7 @@ public final class NormalizedSupplierCreditCreation {
         if (connection.getAutoCommit()) throw new SQLException("Supplier credit requires a caller-owned transaction");
         var scope = expected.preview;
         var fresh = build(scope.company(), scope.year(), scope.sourceId(), scope.date(), expected.requested);
-        if (!expected.signature.equals(fresh.plan().signature)) {
+        if (!expected.signature.equals(fresh.signature)) {
             throw new IllegalArgumentException("Supplier credit preview is stale; preview it again");
         }
         var savepoint = connection.setSavepoint();
@@ -70,7 +73,7 @@ public final class NormalizedSupplierCreditCreation {
                 throw new SQLException("Stored supplier credit changed its amount or source link");
             }
             connection.releaseSavepoint(savepoint);
-            return new Created(id, scope);
+            return new Created(id, scope, saved);
         } catch (SQLException | RuntimeException | Error failure) {
             try { connection.rollback(savepoint); }
             catch (SQLException rollback) { failure.addSuppressed(rollback); }
@@ -78,7 +81,7 @@ public final class NormalizedSupplierCreditCreation {
         }
     }
 
-    private Built build(int companyId, int yearId, long sourceId, LocalDate date, BigDecimal requested)
+    private Plan build(int companyId, int yearId, long sourceId, LocalDate date, BigDecimal requested)
             throws SQLException {
         var accounting = new NormalizedAccountingStore(connection, clock);
         accounting.setCurrentCompany(accounting.getCompanies().stream().filter(c -> c.getId() == companyId)
@@ -156,8 +159,8 @@ public final class NormalizedSupplierCreditCreation {
         if (voucher.getRows().isEmpty() || net.signum() != 0) {
             throw new IllegalArgumentException("Supplier credit would not create a balanced journal");
         }
-        return new Built(new Plan(new Preview(companyId, yearId, sourceId, number, creditNumber, date, balance, amount),
-                requested, signature.finish()), credit);
+        return new Plan(new Preview(companyId, yearId, sourceId, number, creditNumber, date, balance, amount),
+                requested, signature.finish(), credit);
     }
 
     private static BigDecimal proportion(BigDecimal value, BigDecimal amount, BigDecimal total) {

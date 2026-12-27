@@ -157,13 +157,19 @@ source/fixture evidence and an acceptance test.
   32 Linux/Xvfb tests passed (15 supplier journal/service, 17 GUI), including preview
   invalidation after edits, zero outstanding balance on workspace reopen and company
   isolation. The GUI test starts with a booked invoice and does not restart the database;
-  the combined desktop flow and CLI adapter remain open. After Ubuntu native GUI CI
+  the separate restart tests below cover the combined desktop flow. After Ubuntu native GUI CI
   timed out waiting for hover in `CompanyRoundingGuiTest`, the shared test-helper fix
   from #370 was applied here too. At font scale 2, all 18 focused Linux/Xvfb tests passed
   (4 rounding GUI, 11 workspace GUI, 3 native helper). After retargeting #372 to
   `main` and merging #370, both GUI flows and their resource strings were retained.
   The combined Linux/Xvfb suite passed at font scale 2 (31 unit and 29 integration
   tests), including invoice creation, supplier credit posting, rounding and native SRU input.
+- [x] Normalized CLI supplier-credit validation and creation use the same service as
+  the guarded GUI. The CLI resolves a unique company-scoped source number to a stable
+  SQL ID, uses a serializable transaction, and inserts no booked voucher. On a migrated
+  fixture validation leaves the credit list unchanged, an out-of-year write is refused,
+  and the valid write and later journal retain the exact 225.00 residual credit and
+  reopened payable reconciliation. The legacy command path is unchanged.
 - [x] In the opt-in workspace, create and journal a 125.00 supplier invoice, register
   and journal a 25.00 outpayment, and issue and journal the remaining 100.00 credit.
   Close the workspace, execute HSQLDB `SHUTDOWN`, verify the file lock is gone and
