@@ -110,6 +110,61 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         }
     }
 
+    @Test
+    void backsUpAndRestoresSeparateCopyThroughNormalizedWorkspace(@TempDir Path temp) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Path source = temp.resolve("source");
+        Path copy = temp.resolve("copy");
+        Path archive = temp.resolve("backup.zip");
+        Path historicalArchive = temp.resolve("historical.zip");
+        Path refusedCopy = temp.resolve("historical-copy");
+        String historicalFixture = "/compat/v1.0.1/backup-v1.0.1.zip";
+        try (var input = getClass().getResourceAsStream(historicalFixture)) {
+            assertNotNull(input, historicalFixture);
+            Files.copy(input, historicalArchive);
+        }
+        byte[] originalHistoricalArchive = Files.readAllBytes(historicalArchive);
+        extract(source);
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(source);
+        String url = "jdbc:hsqldb:file:" + source.resolve("db/JFSDB");
+        var context = List.of("--company-id", "40", "--year-id", "47");
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var before = reports(source, context);
+            List<JsonNode> afterPosting;
+            try (var host = new Host(url)) {
+                var selected = host.select(40, 47);
+                host.backupCommand("workspace-backup", archive, null, "done");
+                byte[] originalArchive = Files.readAllBytes(archive);
+                host.backupCommand("workspace-backup", archive, null, "failed");
+                host.post();
+                afterPosting = reports(source, context);
+                assertNotEquals(before, afterPosting);
+                host.backupCommand("workspace-restore-copy", archive, copy, "done");
+                assertSame(selected, edt(() -> host.workspace.selection().orElseThrow()));
+                host.backupCommand("workspace-restore-copy", archive, copy, "failed");
+                String refusal = host.backupCommand("workspace-restore-copy", historicalArchive, refusedCopy,
+                        "failed");
+                assertTrue(refusal.contains("restore historical backups through migration"), refusal);
+                assertFalse(Files.exists(refusedCopy));
+                assertSame(selected, edt(() -> host.workspace.selection().orElseThrow()));
+                assertArrayEquals(originalHistoricalArchive, Files.readAllBytes(historicalArchive));
+                assertArrayEquals(originalArchive, Files.readAllBytes(archive));
+                assertEquals(afterPosting, reports(source, context));
+            } finally {
+                shutdown(url);
+            }
+            String copyUrl = "jdbc:hsqldb:file:" + copy.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+            try (var restored = new Host(copyUrl)) {
+                var selection = restored.select(40, 47);
+                assertFalse(selection.reports().accountLedger(BANK, selection.year().from(),
+                                selection.year().to()).report().rows().stream()
+                        .anyMatch(row -> DESCRIPTION.equals(row.description())));
+            }
+            assertEquals(before, reports(copy, context));
+            assertEquals(afterPosting, reports(source, context));
+        }
+    }
+
     private static final class Host implements AutoCloseable {
         private final NormalizedApplicationOwner owner;
         private final NormalizedDocumentWorkspace workspace;
@@ -140,6 +195,41 @@ class NormalizedApplicationMigratedAccountingGuiTest {
             assertEquals(company, selection.company().id());
             assertEquals(year, selection.year().id());
             return selection;
+        }
+
+        String backupCommand(String action, Path archive, Path target, String outcome) throws Exception {
+            edt(() -> {
+                assertTrue(button(action).isEnabled(), action);
+                SwingUtilities.invokeLater(() -> button(action).doClick());
+                return null;
+            });
+            await(() -> backupDialog() != null, action);
+            var dialog = edt(this::backupDialog);
+            edt(() -> {
+                ((JTextField) find(dialog, "backup-archive")).setText(archive.toString());
+                if (target != null) ((JTextField) find(dialog, "backup-target")).setText(target.toString());
+                ((JButton) find(dialog, "backup-confirm")).doClick();
+                return null;
+            });
+            var status = edt(() -> (JTextArea) find(dialog, "backup-status"));
+            String expected = SSBundle.getBundle().getString("normalized.backup." + outcome);
+            try {
+                await(() -> status.getText().startsWith(expected), action + " " + outcome);
+                return edt(status::getText);
+            } catch (AssertionError failure) {
+                failure.addSuppressed(new AssertionError(edt(status::getText)));
+                throw failure;
+            } finally {
+                edt(() -> { dialog.dispose(); return null; });
+            }
+        }
+
+        private JDialog backupDialog() {
+            for (var window : frame.getOwnedWindows()) {
+                if (window instanceof JDialog dialog && dialog.isShowing()
+                        && "normalized-backup-dialog".equals(dialog.getName())) return dialog;
+            }
+            return null;
         }
 
         void post() throws Exception {
