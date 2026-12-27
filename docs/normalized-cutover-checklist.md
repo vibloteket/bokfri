@@ -173,8 +173,10 @@ source/fixture evidence and an acceptance test.
   25.00 inpayment and a 100.00 credit. Reopen after explicit HSQLDB shutdown and
   verify zero customer balance, booked credit and payment links, journal counters,
   company isolation and exact 1510/1930/3010/2611 movements. The credit voucher also
-  preserves a zero-value row without an account. Both directions passed the combined
-  Linux/Xvfb suite (15 integration and 13 unit tests).
+  preserves a zero-value row without an account. Both directions now seed a prior year
+  in the same company and verify its only voucher, including date and account movements,
+  survives unchanged. The suite on `a2c7bfd2` plus these tests passed under Linux/Xvfb
+  (16 integration and 13 unit tests), including the separate v1.0.1 migration test.
 - [x] Add bounded supplier invoice/credit stable-ID snapshot replacement and deletion, with
   atomic inserts, updates, deletes and booking primitives. Require caller-owned transactions;
   preserve header identities/legacy IDs, raw nullable accounts/totals, ordered rows, main/manual

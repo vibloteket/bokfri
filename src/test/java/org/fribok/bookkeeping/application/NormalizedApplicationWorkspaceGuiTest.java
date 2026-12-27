@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter;
 import org.fribok.bookkeeping.dataformat.NormalizedInpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore.Metadata;
 import org.fribok.bookkeeping.dataformat.NormalizedOutpaymentStore;
@@ -20,9 +21,13 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import se.swedsoft.bookkeeping.data.SSAccount;
+import se.swedsoft.bookkeeping.data.SSAccountPlan;
 import se.swedsoft.bookkeeping.data.SSCustomer;
+import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
 import se.swedsoft.bookkeeping.data.SSSupplier;
 import se.swedsoft.bookkeeping.data.SSVoucher;
+import se.swedsoft.bookkeeping.data.SSVoucherRow;
 import se.swedsoft.bookkeeping.data.common.SSTaxCode;
 
 import java.awt.Component;
@@ -32,6 +37,7 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
@@ -198,6 +204,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                 supplier.setNumber("S1");
                 supplier.setName("Restart supplier");
                 new NormalizedRegisterStore(fixture.anchor).addSupplier(71, supplier);
+                seedPriorYear(fixture);
                 fixture.anchor.commit();
                 try (var ui = new Host(fixture)) {
                     ready(ui);
@@ -303,7 +310,11 @@ class NormalizedApplicationWorkspaceGuiTest {
                 for (var company : store.getCompanies()) {
                     boolean selected = company.getId() == 71;
                     store.setCurrentCompany(company);
-                    var vouchers = store.getVouchers(store.getYears().getFirst());
+                    var years = store.getYears();
+                    var postingYear = years.stream().filter(y -> y.getId() == (selected ? 11 : 12))
+                            .findFirst().orElseThrow();
+                    var vouchers = store.getVouchers(postingYear);
+                    if (selected) assertPriorYearUnchanged(store, years);
                     var payments = new NormalizedOutpaymentStore(db).getOutpayments(company.getId());
                     for (String counter : List.of("supplierinvoicejournal", "outpaymentjournal", "suppliercreditinvoicejournal")) {
                         assertEquals(selected ? 1 : 0, counters.autoIncrementValue(company.getId(), counter), counter);
@@ -316,6 +327,8 @@ class NormalizedApplicationWorkspaceGuiTest {
                     assertEquals(1, payments.size());
                     var payment = payments.getFirst();
                     assertTrue(payment.isEntered());
+                    assertEquals(1, payment.getNumber());
+                    assertEquals(1, payment.getRows().size());
                     assertEquals(2, payment.getRows().getFirst().getInvoiceNr());
                     assertEquals(3, vouchers.size());
                     assertEquals(Map.of(4010, "100", 2641, "25", 2440, "-125"), movements(vouchers, 1));
@@ -338,6 +351,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                 customer.setNumber("S1");
                 customer.setName("Restart customer");
                 new NormalizedRegisterStore(fixture.anchor).addCustomer(71, customer);
+                seedPriorYear(fixture);
                 fixture.anchor.commit();
                 try (var ui = new Host(fixture)) {
                     ready(ui);
@@ -447,7 +461,11 @@ class NormalizedApplicationWorkspaceGuiTest {
                 for (var company : store.getCompanies()) {
                     boolean selected = company.getId() == 71;
                     store.setCurrentCompany(company);
-                    var vouchers = store.getVouchers(store.getYears().getFirst());
+                    var years = store.getYears();
+                    var postingYear = years.stream().filter(y -> y.getId() == (selected ? 11 : 12))
+                            .findFirst().orElseThrow();
+                    var vouchers = store.getVouchers(postingYear);
+                    if (selected) assertPriorYearUnchanged(store, years);
                     var payments = new NormalizedInpaymentStore(db).getInpayments(company.getId());
                     for (String counter : List.of("invoicejournal", "inpaymentjournal", "creditinvoicejournal")) {
                         assertEquals(selected ? 1 : 0, counters.autoIncrementValue(company.getId(), counter), counter);
@@ -460,6 +478,8 @@ class NormalizedApplicationWorkspaceGuiTest {
                     assertEquals(1, payments.size());
                     var payment = payments.getFirst();
                     assertTrue(payment.isEntered());
+                    assertEquals(1, payment.getNumber());
+                    assertEquals(1, payment.getRows().size());
                     assertEquals(2, payment.getRows().getFirst().getInvoiceNr());
                     assertEquals(3, vouchers.size());
                     assertEquals(Map.of(3010, "-100", 2611, "-25", 1510, "125"), movements(vouchers, 1));
@@ -470,6 +490,35 @@ class NormalizedApplicationWorkspaceGuiTest {
                 }
             }
         }
+    }
+
+
+    private static void seedPriorYear(NormalizedApplicationOwnerTest.Fixture fixture) throws Exception {
+        var year = new SSNewAccountingYear();
+        year.setId(13);
+        year.setLocalFrom(LocalDate.of(2025, 1, 1));
+        year.setLocalTo(LocalDate.of(2025, 12, 31));
+        var plan = new SSAccountPlan();
+        plan.setAccounts(new java.util.ArrayList<>(List.of(new SSAccount(1930), new SSAccount(3010))));
+        year.setAccountPlan(plan);
+        var writer = new NormalizedAccountingWriter(NormalizedApplicationOwnerTest.CLOCK);
+        writer.addAccountingYear(fixture.anchor, 71, year);
+        var voucher = new SSVoucher(1, year.getLocalTo());
+        voucher.setDescription("Prior year sentinel");
+        voucher.getRows().add(new SSVoucherRow(new SSAccount(1930), new BigDecimal("9"), null));
+        voucher.getRows().add(new SSVoucherRow(new SSAccount(3010), null, new BigDecimal("9")));
+        writer.addVoucher(fixture.anchor, 13, voucher);
+    }
+
+    private static void assertPriorYearUnchanged(NormalizedAccountingStore store,
+            List<SSNewAccountingYear> years) throws SQLException {
+        assertEquals(2, years.size());
+        var prior = years.stream().filter(y -> y.getId() == 13).findFirst().orElseThrow();
+        var vouchers = store.getVouchers(prior);
+        assertEquals(1, vouchers.size());
+        assertEquals("Prior year sentinel", vouchers.getFirst().getDescription());
+        assertEquals(LocalDate.of(2025, 12, 31), vouchers.getFirst().getLocalDate());
+        assertEquals(Map.of(1930, "9", 3010, "-9"), movements(vouchers, 1));
     }
 
     private static Map<Integer, String> movements(List<SSVoucher> vouchers, int number) {
