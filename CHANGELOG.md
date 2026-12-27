@@ -17,6 +17,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Fixed
+- **Paketerad CLI**: Utvecklingsbyggets CLI använder samma separata datamapp som dess grafiska gränssnitt, inte den ordinarie utgåvans datamapp.
 - **CLI och databasformat**: Bokfri vägrar öppna databaser med ett nyare format än programmet stöder (#75).
 
 ## [1.3.0] - 2026-12-25

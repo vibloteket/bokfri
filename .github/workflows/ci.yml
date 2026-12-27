@@ -247,6 +247,9 @@ jobs:
         test "$(find "$APP_DIR" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = "4"
         test "$(find "$APP_DIR" -maxdepth 1 -type f -name '*-jar-with-dependencies.jar' | wc -l | tr -d ' ')" = "1"
         test "$(find "$APP_DIR" -maxdepth 1 -type f -name '*.cfg' | wc -l | tr -d ' ')" = "2"
+        for config in "$APP_DIR"/*.cfg; do
+          tr -d '\r' < "$config" | grep -Fx "java-options=-Dbokfri.appSubdir=$APP_SUBDIR"
+        done
         test -f "$APP_DIR/.jpackage.xml"
         test ! -e "$APP_DIR/classes"
         test ! -e "$APP_DIR/test-classes"

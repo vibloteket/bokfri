@@ -147,6 +147,13 @@
                 <mkdir dir="${project.build.directory}/jpackage-input"/>
                 <copy file="${project.build.directory}/${project.build.finalName}-jar-with-dependencies.jar"
                       todir="${project.build.directory}/jpackage-input"/>
+                <!-- An extra launcher's java-options replace the main launcher's options. -->
+                <copy file="${project.basedir}/packaging/cli-launcher.properties"
+                      tofile="${project.build.directory}/cli-launcher.properties" overwrite="true">
+                  <filterset>
+                    <filter token="APP_SUBDIR" value="${jpackage.appSubdir}"/>
+                  </filterset>
+                </copy>
               </target>
             </configuration>
           </execution>
@@ -186,7 +193,7 @@
           <launchers>
             <launcher>
               <name>${jpackage.cliName}</name>
-              <file>${project.basedir}/packaging/cli-launcher.properties</file>
+              <file>${project.build.directory}/cli-launcher.properties</file>
             </launcher>
           </launchers>
           <icon>${project.basedir}/design/favicons/desktop/app-icon.ico</icon>
