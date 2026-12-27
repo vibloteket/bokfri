@@ -231,8 +231,9 @@ source/fixture evidence and an acceptance test.
   reached the hit target but did not deliver the press; its screenshot showed the
   modal chooser without its main window. The factory GUI test now shows the owner
   before opening the chooser. The same 25 tests passed locally at each scale again;
-  CI still needs to confirm the change. Full create-to-credit reconciliation after
-  database restart remains open.
+  Later, #375 passed CI on Linux, Windows and macOS and verified both guarded flows
+  from invoice creation and posting through partial payment and credit after a full
+  file shutdown/reopen. This does not cover standard GUI startup.
 - [x] Payment stores expose company-scoped SQL identities for booking. Both directions
   reject ambiguous business numbers, cross-company identities and already-booked rows;
   a late failure writing the difference snapshot rolls back the main snapshot and entered
@@ -581,8 +582,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   30-decimal ledger/opening balances. All 32 focused Linux schema tests passed.
   This covers the SQL runner, not historical Java migration or production upgrades.
 
-- [ ] Initialize genuinely new databases with normalized schema/defaults only;
-  no domain `OTHER` columns and no legacy trigger/table bootstrap.
+- [x] Prepare an explicitly requested new format-3 staging directory with the
+  complete packaged schema history, six BAS 2026 templates and typed shared
+  lookups. The service reopens the file database and verifies core/lookup and
+  template fingerprints before marking it format 3. File tests verify the marker,
+  exact ordered templates and lookups, no legacy tables, triggers or object columns,
+  and refusal to modify an existing destination. No demo company is created here.
+- [ ] Use the verified fresh-catalog initializer in normal startup at the coordinated
+  cutover. Packaged new-install and first-run company/year workflows still need evidence.
 - [ ] Enable GUI format-3 opening only after G1–G3 evidence, with explicit supported
   schema/version handling and actionable recovery messages.
 - [x] Record the normalized format marker on the verified staging catalog before activation.
