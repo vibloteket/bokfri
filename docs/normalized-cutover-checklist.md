@@ -199,6 +199,13 @@ source/fixture evidence and an acceptance test.
   null and trailing-space semantics, rollback, and unchanged snapshots after reopening;
   incomplete catalogs still require recovery. 24 focused Linux tests passed.
   Schedule/template editing, generation and GUI integration are separate.
+- [x] Read a due installment's stored invoice header, ordered sale lines, addresses,
+  default accounts and optional voucher with edit metadata by company, series SQL ID
+  and installment ordinal. One caller-owned serializable transaction covers the graph.
+  A migrated HSQLDB file fixture verifies exact 30-place decimals, absent and null
+  data, nanosecond voucher metadata, company isolation and unchanged fingerprints
+  with legacy JDBC trapped. All 25 focused Linux periodic tests passed. The snapshot
+  is detached and does not authorize or perform generation.
 - [x] Bind series and due-installment reads to the active application selection.
   The shared transaction gate and a rollback-only serializable read preserve company
   scope. Tests verify stable IDs above 32 bits, refusal of retired leases and incomplete
@@ -228,7 +235,13 @@ source/fixture evidence and an acceptance test.
   catalog with valid schema history (V18+). A file-backed test checks 64-bit report IDs,
   company/year isolation, exact amounts in JSON and text, and unchanged selection/files
   with legacy JDBC trapped. Older schema, legacy and future formats are refused without
-  automatic upgrade. PDF rendering, editing and GUI ownership remain open.
+  automatic upgrade. This CLI does not edit report definitions or export to PDF.
+- [x] Create, replace and delete typed own-report definitions in a caller-owned
+  serializable transaction. Replacement and deletion compare the full scoped snapshot
+  and retain existing report identities on edits. File reopen verifies company isolation,
+  ordered snapshots, nullable fields and exact budgets. Late child insert and parent
+  delete failures roll back only the attempted operation; retry is verified.
+  GUI/CLI editing and write ownership remain open.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
