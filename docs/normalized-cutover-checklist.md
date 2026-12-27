@@ -526,6 +526,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   `backup.info`; staged restore and reopen preserve committed rows and binary data.
   Format 2 still emits legacy metadata, and refusal of a newer format leaves an
   existing archive untouched. All 19 focused Linux backup tests passed.
+- [x] Add a format-3-only restore-to-copy operation for the future GUI path. It
+  refuses historical ZIPs before reading serialized metadata, stages and validates
+  the schema before installing the database, and never replaces an existing data
+  directory. Linux: 21 backup tests passed, including reopening a restored copy with
+  committed rows and binary data intact while the source stays open, and rejecting
+  an incomplete catalog without creating the destination.
 - [ ] Exercise the normalized GUI backup/restore paths, not only physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.

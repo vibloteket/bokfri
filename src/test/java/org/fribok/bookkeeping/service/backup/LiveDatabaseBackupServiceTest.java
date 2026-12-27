@@ -161,8 +161,33 @@ public class LiveDatabaseBackupServiceTest {
         assertTrue(verification.entries().contains("manifest.json"));
         assertFalse(verification.entries().contains("backup.info"));
         assertRestored(output, 2, true);
+        byte[] archive = Files.readAllBytes(output);
+        Path target = temporary.resolve("normalized-copy");
+        var copy = service.restoreNormalizedCopy(output, target);
+        assertTrue(copy.committed());
+        assertFalse(copy.replacesExistingDatabase());
+        try (Connection reopened = DriverManager.getConnection(
+                "jdbc:hsqldb:file:" + target.resolve("db/JFSDB") + ";ifexists=true;shutdown=true", "SA", "")) {
+            assertEquals(DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION, DataFormatManager.detect(reopened));
+            assertContents(reopened, 2, true);
+        }
+        assertThrows(java.nio.file.FileAlreadyExistsException.class,
+                () -> service.restoreNormalizedCopy(output, target));
+        assertArrayEquals(archive, Files.readAllBytes(output));
         assertFalse(connection.isClosed());
         assertEquals(2, rowCount(connection));
+    }
+
+    @Test public void normalizedRestoreRejectsIncompleteCatalogBeforePublishingCopy() throws Exception {
+        DataFormatManager.recordVersion(connection, DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION);
+        new LiveDatabaseBackupService(connection).create(output);
+        Path target = temporary.resolve("incomplete-copy");
+        assertThrows(IOException.class, () -> new BackupService(temporary).restoreNormalizedCopy(output, target));
+        assertFalse(Files.exists(target));
+        try (var files = Files.list(temporary)) {
+            assertFalse(files.anyMatch(file -> file.getFileName().toString().startsWith(".bokfri-restore-")));
+        }
+        assertEquals(1, rowCount(connection));
     }
 
     @Test public void unsupportedLiveFormatLeavesExistingArchiveUntouched() throws Exception {

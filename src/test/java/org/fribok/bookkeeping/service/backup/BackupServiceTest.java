@@ -131,6 +131,22 @@ class BackupServiceTest {
         assertThat(tempDir.resolve("restored/db/JFSDB.properties")).doesNotExist();
     }
 
+    @Test
+    void normalizedRestoreRejectsHistoricalArchiveBeforeReadingObjectMetadata(@TempDir Path tempDir)
+            throws Exception {
+        Path archive = tempDir.resolve("historical.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+            add(zip, "JFSDB.properties", "version=1.8.0\n".getBytes());
+            add(zip, "JFSDB.script", "-- test\n".getBytes());
+            add(zip, "backup.info", new byte[] {1, 2, 3});
+        }
+        Path target = tempDir.resolve("restored");
+        assertThatThrownBy(() -> new BackupService(tempDir).restoreNormalizedCopy(archive, target))
+                .isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("format-3 backup is required");
+        assertThat(target).doesNotExist();
+    }
+
     private void add(ZipOutputStream zip, String name, byte[] bytes) throws Exception {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(bytes);
