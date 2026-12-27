@@ -16,6 +16,8 @@ import java.util.zip.ZipInputStream;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
@@ -78,6 +80,38 @@ class OwnReportCommandTest {
         assertThat(Files.readAllBytes(config)).isEqualTo(selection);
         assertThat(Files.readAllBytes(script)).isEqualTo(original);
         assertThat(data.resolve("db/JFSDB.lck")).doesNotExist();
+    }
+
+    @Test
+    void exportsScopedPdfWithMatchingFiguresAndRefusesAnExistingDestination() throws Exception {
+        Path data = temp.resolve("pdf-source");
+        Path config = temp.resolve("selection.config");
+        Path pdf = temp.resolve("exports/report.pdf");
+        seed(data);
+        Path script = data.resolve("db/JFSDB.script");
+        byte[] source = Files.readAllBytes(script);
+        String[] show = {"show", "--id", REPORT_ID, "--from", "2025-01-01", "--to", "2026-03-01",
+            "--output", pdf.toString()};
+        assertThat(execute(data, config, "2", "22", "json", show).error()).isEqualTo("REPORT_NOT_FOUND");
+        assertThat(pdf.getParent()).doesNotExist();
+        var result = execute(data, config, "1", "11", "json", show).json();
+        assertThat(result.path("output").asText()).isEqualTo(pdf.toString());
+        assertThat(result.path("bytes").asLong()).isEqualTo(Files.size(pdf)).isPositive();
+        assertThat(result.at("/report/actual/3001").decimalValue()).isEqualByComparingTo("125.50");
+        try (var document = Loader.loadPDF(pdf.toFile())) {
+            assertThat(new PDFTextStripper().getText(document))
+                    .contains("Selected company", "Sales", "Revenue", "3001")
+                    .containsPattern("125[.,]50").doesNotContain("9999");
+        }
+        byte[] exported = Files.readAllBytes(pdf);
+        assertThat(execute(data, config, "1", "11", "json", show).error()).isEqualTo("OUTPUT_EXISTS");
+        assertThat(Files.readAllBytes(pdf)).isEqualTo(exported);
+        assertThat(Files.readAllBytes(script)).isEqualTo(source);
+        assertThat(data.resolve("db/JFSDB.lck")).doesNotExist();
+        assertThat(config).doesNotExist();
+        try (var files = Files.list(pdf.getParent())) {
+            assertThat(files.toList()).containsExactly(pdf);
+        }
     }
 
     @Test
@@ -169,14 +203,15 @@ class OwnReportCommandTest {
                     INSERT INTO own_report(id,legacy_id,company_id,number,name) VALUES
                     (2147483648,40,10,7,'Sales'),(2147483650,42,20,7,'Other')
                     """);
-            sql.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING','Revenue')");
+            sql.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING1','Revenue')");
+            sql.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,1,'HEADING2','Sales accounts')");
             sql.executeUpdate("""
                     INSERT INTO own_report_account_row(own_report_id,heading_row_number,row_number,account_number)
-                    VALUES (2147483648,0,0,3001)
+                    VALUES (2147483648,1,0,3001)
                     """);
             sql.executeUpdate("""
                     INSERT INTO own_report_account_budget VALUES
-                    (2147483648,0,0,DATE '2026-01-01',DATE '2026-01-31',4.000000000000000000000000000001)
+                    (2147483648,1,0,DATE '2026-01-01',DATE '2026-01-31',4.000000000000000000000000000001)
                     """);
             DataFormatManager.recordVersion(connection, 3);
             sql.execute("SHUTDOWN");
