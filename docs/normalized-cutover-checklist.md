@@ -206,6 +206,10 @@ source/fixture evidence and an acceptance test.
   data, nanosecond voucher metadata, company isolation and unchanged fingerprints
   with legacy JDBC trapped. All 25 focused Linux periodic tests passed. The snapshot
   is detached and does not authorize or perform generation.
+- [x] Bind series and due-installment reads to the active application selection.
+  The shared transaction gate and a rollback-only serializable read preserve company
+  scope. Tests verify stable IDs above 32 bits, refusal of retired leases and incomplete
+  snapshots, unchanged data and no legacy JDBC. This does not authorize generation.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
