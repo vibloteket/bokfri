@@ -78,6 +78,10 @@ public final class BackupService {
     }
 
     public BackupVerification verify(Path input) throws IOException {
+        return verify(input, false);
+    }
+
+    private BackupVerification verify(Path input, boolean normalizedOnly) throws IOException {
         Path archive = input.toAbsolutePath().normalize();
         if (!Files.isRegularFile(archive)) {
             throw new IOException("Backup file does not exist: " + archive);
@@ -111,8 +115,12 @@ public final class BackupService {
                 }
             }
 
+            boolean normalized = manifest != null && isNormalized(manifest.dataFormatVersion());
+            if (normalizedOnly && !normalized) {
+                throw new IOException("A format-3 backup is required; restore historical backups through migration");
+            }
             LocalDateTime createdAt;
-            if (manifest != null && isNormalized(manifest.dataFormatVersion())) {
+            if (normalized) {
                 if (entries.contains(INFO_ENTRY) || manifest.createdAt() == null) {
                     throw new IOException("Invalid normalized backup metadata");
                 }
@@ -160,6 +168,62 @@ public final class BackupService {
     }
 
     /**
+     * Restores a format-3 archive to a separate, new data directory. Never reads serialized
+     * backup metadata or replaces an existing directory, even an empty one.
+     */
+    public BackupRestorePlan restoreNormalizedCopy(Path input, Path targetDataDirectory) throws IOException {
+        var verification = verify(input, true);
+        Path target = targetDataDirectory.toAbsolutePath().normalize();
+        if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAlreadyExistsException(target.toString());
+        }
+        List<String> databaseFiles = databaseFiles(verification);
+        for (String name : databaseFiles) {
+            if (!DATABASE_SUFFIXES.contains(name.substring("JFSDB".length()))) {
+                throw new IOException("Unexpected normalized backup database entry: " + name);
+            }
+        }
+        Path staging = Files.createTempDirectory(target.getParent(), ".bokfri-restore-");
+        try {
+            Path database = Files.createDirectory(staging.resolve("db"));
+            extractDatabaseFiles(verification.path(), database, databaseFiles);
+            validateNormalized(database);
+            // Claim the destination only after validation, without racing a check-then-rename
+            // against another restore creating the same directory.
+            Files.createDirectory(target);
+            try {
+                Files.move(database, target.resolve("db"));
+            } catch (IOException failure) {
+                try {
+                    Files.delete(target); // Never recursively delete a destination on failure.
+                } catch (IOException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
+        } catch (IOException | RuntimeException failure) {
+            try {
+                deleteTree(staging);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+        try {
+            deleteTree(staging);
+        } catch (IOException cleanup) {
+            LoggerFactory.getLogger(BackupService.class)
+                    .warn("Restore copy completed, but could not clean up {}", staging, cleanup);
+        }
+        return new BackupRestorePlan(verification.path(), target, verification.createdAt(),
+                databaseFiles, false, true);
+    }
+
+    private static List<String> databaseFiles(BackupVerification verification) {
+        return verification.entries().stream().filter(entry -> entry.startsWith("JFSDB.")).sorted().toList();
+    }
+
+    /**
      * Restores the backup, retaining the old files until the caller has checked the replacement.
      * The check must release any database handles before throwing.
      */
@@ -174,8 +238,7 @@ public final class BackupService {
         }
         Path target = targetDataDirectory.toAbsolutePath().normalize();
         Path databaseDirectory = target.resolve("db");
-        List<String> databaseFiles = verification.entries().stream()
-                .filter(entry -> entry.startsWith("JFSDB.")).sorted().toList();
+        List<String> databaseFiles = databaseFiles(verification);
         boolean replacesExisting = DATABASE_SUFFIXES.stream()
                 .map(suffix -> databaseDirectory.resolve("JFSDB" + suffix))
                 .anyMatch(Files::exists);
