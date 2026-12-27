@@ -566,8 +566,13 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 - [ ] Exercise the normalized GUI backup/restore paths, not only physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.
-- [ ] Restore old supported backups through the documented migration boundary and
-  restore new normalized backups without legacy domain deserialization.
+- [x] Document the [separate-directory historical restore](historical-backup-restore.md)
+  through the explicit CLI migration boundary. On Linux, an assembled JAR verified,
+  previewed, restored and normalized the v1.0.1 and v1.3.0 full backups without changing
+  either archive. The reopened v1.3.0 copy matched the release's ledger, balance sheet
+  and income statement. This covers the named fixtures, not all historical archives.
+- [ ] Verify the normal GUI and CLI restore paths for normalized backups without
+  legacy domain deserialization at cutover.
 - [ ] Pass full headless and GUI-enabled tests, assembled-JAR smoke, fresh-install,
   upgrade, rollback/interruption and reopen checks on Linux, Windows and macOS.
   Current headless success with GUI skips does not satisfy this gate.

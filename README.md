@@ -175,6 +175,9 @@ byggprocessen.
 4. Återställ säkerhetskopian och kontrollera företag, bokföringsår,
    verifikationer och rapporter.
 
+För att kontrollera en äldre Bokfri-backup utan att ersätta din aktiva databas,
+se [återställning till en separat katalog](docs/historical-backup-restore.md).
+
 Direkt migrering från det mycket gamla databasformatet `bookkeeper.db` från
 tiden före HSQLDB stöds inte. Sådana data måste först flyttas med en historisk
 JFS/Fribok-version som kan läsa formatet och därefter överföras med vanlig
