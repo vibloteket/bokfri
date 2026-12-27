@@ -379,6 +379,12 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         return writeOwnReport(store -> store.replace(selection.company().id(), expected, draft));
     }
 
+    /** Renames a definition without touching its dimensions, accounts or budget rows. Run off EDT. */
+    public NormalizedOwnReportStore.Definition renameOwnReport(NormalizedOwnReportStore.Definition expected,
+            String name) throws SQLException {
+        return writeOwnReport(store -> store.rename(selection.company().id(), expected, name));
+    }
+
     /** Deletes a definition only if its full persisted graph still matches. */
     public void deleteOwnReport(NormalizedOwnReportStore.Definition expected) throws SQLException {
         writeOwnReport(store -> {

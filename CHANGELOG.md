@@ -18,6 +18,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Bokfri Portable för Windows**: Kör GUI och CLI från en uppackad ZIP med medföljande Java och en gemensam, flyttbar datamapp (#344).
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
+### Changed
+- **Egna rapporter i format 3**: I den skyddade rapportvyn kan rapportens titel ändras utan att ändra innehållet eller budgeten. Om definitionen har ändrats sedan den lästes måste titeln läsas in igen (#75).
+
 ### Fixed
 - **CLI och databasformat**: Bokfri vägrar öppna databaser med ett nyare format än programmet stöder (#75).
 

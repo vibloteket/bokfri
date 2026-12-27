@@ -150,4 +150,10 @@ exact budget, actual and deviation by account. No report or dates are chosen aut
 
 Changing inputs clears the result and prevents a pending read from redisplaying it. Replacing
 company/year also clears the report list. The existing PDF button can export the displayed table;
-it does not use the legacy own-report layout. Report editing and production startup remain separate.
+it does not use the legacy own-report layout.
+
+To rename an own report, select its ID, choose **Load title**, enter a nonblank title and
+choose **Save title**. This changes only the title, not the report's account rows, dimensions,
+budgets or ledger. If any part of the definition changed after loading it, reload before saving.
+An unknown commit outcome disables the workspace; inspect the database before retrying. Creating,
+deleting and editing report contents, and using format 3 in normal startup, remain separate.
