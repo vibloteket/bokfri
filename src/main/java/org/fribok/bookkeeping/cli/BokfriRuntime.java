@@ -110,8 +110,9 @@ public final class BokfriRuntime implements AutoCloseable {
         boolean databaseExisted = Files.exists(databaseDirectory.resolve("JFSDB.properties"));
         Class.forName("org.hsqldb.jdbcDriver");
         String databasePath = databaseDirectory.resolve("JFSDB").toString();
-        Connection connection = DriverManager.getConnection(
-                "jdbc:hsqldb:file:" + databasePath + (requireExisting ? ";ifexists=true" : ""), "sa", "");
+        // If startup refuses the format, closing the last connection must also release the file catalog.
+        String flags = requireExisting ? ";ifexists=true;shutdown=true" : ";shutdown=true";
+        Connection connection = DriverManager.getConnection("jdbc:hsqldb:file:" + databasePath + flags, "sa", "");
         try {
             connection.setAutoCommit(false);
             int format = DataFormatManager.detect(connection);

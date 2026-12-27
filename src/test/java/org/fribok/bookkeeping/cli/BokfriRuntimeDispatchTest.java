@@ -116,6 +116,8 @@ class BokfriRuntimeDispatchTest {
             assertThat(failure.getFoundVersion()).isEqualTo(future);
             assertThat(failure.getSupportedVersion()).isEqualTo(supported);
         });
+        assertThat(db.resolve("JFSDB.lck")).doesNotExist();
+        assertThat(db.resolve("JFSDB.log")).doesNotExist();
 
         try (var connection = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "");
              var sql = connection.createStatement();
