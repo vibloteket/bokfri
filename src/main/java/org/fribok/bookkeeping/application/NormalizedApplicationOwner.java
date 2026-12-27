@@ -11,6 +11,7 @@ import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
 import org.fribok.bookkeeping.service.backup.BackupService;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
+import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneration;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
@@ -123,6 +124,39 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 throws SQLException {
             Objects.requireNonNull(through, "Due through date");
             return readPeriodic(store -> store.pending(company.id(), through));
+        }
+
+        /** Captures the exact source for confirmation; does not reserve a number or write. Run off EDT. */
+        public PeriodicGenerationPreview previewPeriodicInvoice(long seriesId, int ordinal, LocalDate issueDate)
+                throws SQLException {
+            requirePeriodicIssueDate(issueDate);
+            return readPeriodic(store -> new PeriodicGenerationPreview(this, issueDate,
+                    store.pendingSnapshot(company.id(), seriesId, ordinal, issueDate)
+                            .orElseThrow(() -> new SQLException("Periodic installment is not pending"))));
+        }
+
+        /** Issues one unbooked invoice under this lease; a failed commit fences the whole owner. Run off EDT. */
+        public NormalizedPeriodicInvoiceGeneration.Created generatePeriodicInvoice(PeriodicGenerationPreview token)
+                throws SQLException {
+            Objects.requireNonNull(token, "periodic confirmation");
+            synchronized (gate) {
+                requireLease(this);
+                if (token.selection != this || token.used) {
+                    throw new IllegalArgumentException("Periodic invoice confirmation is no longer valid");
+                }
+                token.used = true;
+                return createInvoice(true,
+                        connection -> new NormalizedPeriodicInvoiceGeneration(connection)
+                                .generate(company.id(), year.id(), token.issueDate, token.snapshot));
+            }
+        }
+
+        private void requirePeriodicIssueDate(LocalDate issueDate) {
+            Objects.requireNonNull(issueDate, "issue date");
+            if (year.from() == null || year.to() == null
+                    || issueDate.isBefore(year.from()) || issueDate.isAfter(year.to())) {
+                throw new IllegalArgumentException("Invoice date must be within the selected accounting year");
+            }
         }
 
         private <T> T readPeriodic(PeriodicRead<T> read) throws SQLException {
@@ -258,9 +292,14 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         private <T> T createInvoice(InvoiceInsert<T> insert) throws SQLException {
+            return createInvoice(false, insert);
+        }
+
+        private <T> T createInvoice(boolean serializable, InvoiceInsert<T> insert) throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {
+                    if (serializable) connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
                     connection.setAutoCommit(false);
                     try {
                         T result = insert.run(connection);
@@ -299,6 +338,24 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
     @FunctionalInterface
     private interface PeriodicRead<T> {
         T run(NormalizedPeriodicInvoiceStore store) throws SQLException;
+    }
+
+    /** Single-use confirmation bound to the exact company/year lease that issued it. */
+    public static final class PeriodicGenerationPreview {
+        private final Selection selection;
+        private final LocalDate issueDate;
+        private final NormalizedPeriodicInvoiceStore.PendingSnapshot snapshot;
+        private boolean used;
+
+        private PeriodicGenerationPreview(Selection selection, LocalDate issueDate,
+                                          NormalizedPeriodicInvoiceStore.PendingSnapshot snapshot) {
+            this.selection = selection;
+            this.issueDate = issueDate;
+            this.snapshot = snapshot;
+        }
+
+        public LocalDate issueDate() { return issueDate; }
+        public NormalizedPeriodicInvoiceStore.PendingSnapshot snapshot() { return snapshot; }
     }
 
     /** Single-use confirmation bound to the exact selection that issued it. */

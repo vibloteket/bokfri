@@ -222,6 +222,11 @@ source/fixture evidence and an acceptance test.
   The shared transaction gate and a rollback-only serializable read preserve company
   scope. Tests verify stable IDs above 32 bits, refusal of retired leases and incomplete
   snapshots, unchanged data and no legacy JDBC. This does not authorize generation.
+- [x] Bind periodic invoice confirmation to the selected company/year lease. Capture
+  the immutable source in a rollback-only read; confirm once through the same writer
+  gate and revalidate the source before issuing the invoice. Test both sides of an
+  unknown commit: the owner stops accepting actions and invoice and flags stay atomic.
+  This is application-boundary evidence, not a GUI workflow or cutover.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
