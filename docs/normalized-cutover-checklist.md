@@ -67,13 +67,15 @@ be checked against actual GUI commands, model setters, copy methods and triggers
   database and uses an operator-trusted, SHA-verified legacy source.
 - [x] V19-to-V20 periodic snapshot recovery does likewise (PR #196). Matching is by
   surviving legacy identity and full projection, not displayed document number.
-- [ ] Represent supported periodic invoice subclasses and correction-linked nested
-  voucher graphs, or explicitly define and test a supported-source policy that
-  reports these cases before activation. Current converters reject them rather
-  than lose data. A rejection must not be described as universal migration support.
-- [ ] Specify the handling of already-V20 incomplete/manual catalogues. Recovery
-  currently refuses them. Do not build speculative repair tooling unless a real
-  supported fixture needs it; keep refusal and manual assessment documented.
+- [x] Define the [periodic supported-source policy](historical-backup-restore.md#om-periodiska-fakturor-stoppar-normaliseringen).
+  Invoice subtypes and nested correction-linked vouchers are not supported.
+  `NormalizedMigrationServiceTest` proves both refusals happen before normalized
+  activation, and the original object graphs still reopen. This is not support
+  for migrating these graphs.
+- [x] Define refusal and manual assessment for incomplete or manually modified
+  V20+ catalogues. On a reopened file with current schema and an inconsistent
+  template marker, periodic reads refuse and the V19-only recovery command
+  leaves the database files and trusted backup unchanged. No backfill is inferred.
 - [ ] Extend the historical source matrix below with correction graphs, nullable/duplicate
   historical values, decimal precision and old class variants listed in the design's open points.
 
