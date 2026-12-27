@@ -1,8 +1,12 @@
 package org.fribok.bookkeeping.dataformat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -123,6 +127,69 @@ class NormalizedAccountingCoreSchemaTest {
                     assertThat(result.next()).isFalse();
                 }
             }
+        }
+    }
+
+    @TestFactory
+    java.util.stream.Stream<DynamicTest> resumesEveryPackagedSchemaPrefixAfterReopen(@TempDir Path temp)
+            throws Exception {
+        return java.util.stream.IntStream.rangeClosed(1, NormalizedSchemaMigrations.load().size())
+                .mapToObj(version -> DynamicTest.dynamicTest("Resume packaged migrations from V" + version,
+                        () -> checkSchemaUpgrade(version, temp)));
+    }
+
+    private static void checkSchemaUpgrade(int installed, Path temp) throws Exception {
+        var migrations = NormalizedSchemaMigrations.load();
+        var versions = migrations.stream().map(SchemaMigration::version).toList();
+        var runner = new SchemaMigrationRunner(Clock.fixed(INSTALLED_AT, ZoneOffset.UTC));
+        var amount = new BigDecimal("125.000000000000000000000000000001");
+        var date = LocalDate.of(2026, 3, 1);
+        String url = "jdbc:hsqldb:file:" + temp.resolve("catalog-v" + installed) + ";shutdown=true";
+        try (var db = DriverManager.getConnection(url, "sa", "")) {
+            assertThat(runner.migrate(db, migrations.subList(0, installed)))
+                    .containsExactlyElementsOf(versions.subList(0, installed));
+            db.setAutoCommit(false);
+            long company = insertCompany(db, 7, "Preserved company");
+            long year = insertYear(db, 11, company, date, date.plusMonths(11));
+            long account = insertAccount(db, year, 1930);
+            long sales = insertAccount(db, year, 3010);
+            insertOpeningBalance(db, year, account, amount);
+            long voucher = insertVoucher(db, year, 42, date);
+            insertVoucherRow(db, voucher, year, account, INSTALLED_AT, amount, null);
+            insertVoucherRow(db, voucher, year, sales, null, null, amount);
+            db.commit();
+        }
+        String existing = url + ";ifexists=true";
+        try (var db = DriverManager.getConnection(existing, "sa", "")) {
+            assertThat(runner.validateInstalled(db, migrations))
+                    .containsExactlyElementsOf(versions.subList(0, installed));
+            assertThat(runner.migrate(db, migrations))
+                    .containsExactlyElementsOf(versions.subList(installed, versions.size()));
+        }
+        try (var db = DriverManager.getConnection(existing, "sa", "");
+             var statement = db.createStatement();
+             var rows = statement.executeQuery("""
+                     SELECT a.number, v.voucher_date, r.debit, r.credit, ob.amount
+                     FROM company c JOIN accounting_year y ON y.company_id=c.id
+                     JOIN voucher v ON v.accounting_year_id=y.id
+                     JOIN voucher_row r ON r.voucher_id=v.id AND r.accounting_year_id=y.id
+                     JOIN account a ON a.id=r.account_id AND a.accounting_year_id=y.id
+                     LEFT JOIN opening_balance ob ON ob.account_id=a.id AND ob.accounting_year_id=y.id
+                     WHERE c.legacy_id=7 AND y.legacy_id=11 AND v.number=42
+                     ORDER BY r.row_number
+                     """)) {
+            assertThat(runner.validateInstalled(db, migrations)).containsExactlyElementsOf(versions);
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getInt(1)).isEqualTo(1930);
+            assertThat(rows.getObject(2, LocalDate.class)).isEqualTo(date);
+            assertThat(rows.getBigDecimal(3)).isEqualByComparingTo(amount);
+            assertThat(rows.getBigDecimal(4)).isNull();
+            assertThat(rows.getBigDecimal(5)).isEqualByComparingTo(amount);
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getInt(1)).isEqualTo(3010);
+            assertThat(rows.getBigDecimal(3)).isNull();
+            assertThat(rows.getBigDecimal(4)).isEqualByComparingTo(amount);
+            assertThat(rows.next()).isFalse();
         }
     }
 
