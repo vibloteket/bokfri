@@ -67,8 +67,25 @@ som ej utförda och dokumentera det, i stället för att hävda att de passerat.
   ```
   Lägg även till övriga avsiktligt ändrade releasefiler efter granskning.
 
-## 3. Tagga, bygg och publicera GitHub-releasen
+## 3. Testa på tre plattformar, tagga och publicera GitHub-releasen
 
+Vanliga PR-tester körs på Linux. Den manuella releasekontrollen kör samma Java CI-
+svit och de separata GUI-regressionerna för fakturadialog, popupfokus samt
+företagsinställningar/SRU på Linux, Windows och macOS.
+
+- [ ] **Före taggning:** Pusha den färdiga release-commiten utan publik tagg. Starta
+  **Actions → Java CI → Run workflow** på den pushade releasegrenen och välj
+  **`tests`**, inte `packages`. Via CLI:
+  ```sh
+  gh workflow run ci.yml --repo vibloteket/bokfri --ref RELEASEGREN -f mode=tests
+  gh run list --repo vibloteket/bokfri --workflow ci.yml --event workflow_dispatch \
+    --commit "$(git rev-parse HEAD)"
+  ```
+- [ ] Öppna testkörningen, verifiera att dess commit-SHA är exakt den som ska
+  taggas och att Java CI och alla tre GUI-sviter är gröna på alla tre plattformar.
+  Paketeringsjobben ska vara överhoppade i `tests`-läget. Spara SHA och körnings-URL
+  i verifieringsanteckningen. Vid fel eller avbrott: tagga inte. Om committen ändras,
+  kör hela kontrollen igen på den nya committen.
 - [ ] Verifiera att releaseversionen och taggen matchar, och att taggen inte redan finns.
 - [ ] Skapa en signerad eller annoterad tagg på den granskade release-commiten:
   ```sh

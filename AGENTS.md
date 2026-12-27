@@ -37,8 +37,9 @@ error handling, Javadoc, UI conventions, testing patterns and best practices.
 
 ## Continuous Integration
 CI pipeline in `.github/workflows/ci.yml`:
-- PR build: `mvn clean install` on pull_request
-- Release build: `mvn clean package -Djpackage.profile=true` on main
+- PR build: Linux only, with `mvn clean install -Pcoverage` and CLI, GUI, and PDF checks
+- Before tagging: manually run **Java CI** in `tests` mode on the exact release commit (Linux, Windows, macOS); see `RELEASING.md`
+- Packages: built for all three platforms on `main`, version tags, or a manual run in `packages` mode
 - Appliance tests: AppImage/MSI/DMG smoke tests
 
 ## Documentation Generation
