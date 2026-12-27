@@ -57,7 +57,7 @@ class NormalizedApplicationVatSettlementPreviewGuiTest {
             try (var h = new Host(owner.select(71, 11), dir.resolve("unused.pdf"));
                     var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
                 assertEquals(0, edt(() -> h.kind().getSelectedIndex()));
-                assertEquals(8, edt(() -> h.kind().getItemCount()));
+                assertEquals(text("vatsettlementpreview"), edt(() -> h.kind().getItemAt(7).toString()));
                 int opens = f.opens.get();
                 edt(
                         () -> {
