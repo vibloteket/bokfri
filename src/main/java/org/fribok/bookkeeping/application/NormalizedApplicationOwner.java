@@ -121,6 +121,46 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return readPeriodic(store -> store.list(company.id()));
         }
 
+        /** Changes only a periodic series description after comparing its scoped header. Run off EDT. */
+        public boolean updatePeriodicSeriesDescription(NormalizedPeriodicInvoiceStore.Series expected,
+                String description) throws SQLException {
+            Objects.requireNonNull(expected, "Expected periodic series");
+            synchronized (gate) {
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        var store = new NormalizedPeriodicInvoiceStore(connection);
+                        if (!store.list(company.id()).contains(expected)) {
+                            connection.rollback();
+                            return false;
+                        }
+                        if (Objects.equals(expected.description(), description)) {
+                            connection.rollback();
+                            return true;
+                        }
+                        if (!store.updateDescription(company.id(), expected.id(), expected.description(), description)) {
+                            connection.rollback();
+                            return false;
+                        }
+                        connection.commit();
+                        committed = true;
+                        return true;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) {
+                        throw new SQLException(
+                                "Periodic series description saved but connection close failed; do not retry", failure);
+                    }
+                    throw failure;
+                }
+            }
+        }
+
         /** Lists due candidates in this lease's company; this is not generation authorization. */
         public List<NormalizedPeriodicInvoiceStore.Pending> pendingPeriodicInvoices(LocalDate through)
                 throws SQLException {
