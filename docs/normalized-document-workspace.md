@@ -170,3 +170,16 @@ VAT aggregation uses explicit row account numbers, not legacy account/validity g
 No settlement, filing, currency conversion, new tab, schema/CLI command or default cutover.
 See [normalized-vat-report-view.md](normalized-vat-report-view.md) for exact rules and bounds.
 This does not complete G2/G3 or issue #75 technical requirements; startup guard stays enabled.
+
+## Guarded periodic invoice generation
+
+In **Periodic invoices**, enter an explicit issue date within the selected accounting
+calendar and load due installments. Nothing is selected automatically. Choose an installment
+by its series SQL ID and stored ordinal, then review the stored customer, scheduled date,
+terms and rows. **Create unbooked invoice** confirms only that review. Date or selection changes
+invalidate it. After creation the customer invoice list refreshes; posting remains separate.
+
+The owner compares the stored snapshot again, assigns the next invoice number, and commits
+one invoice and both added flags together. A stale preview requires a fresh review. If the
+commit outcome is unknown, the workspace is blocked; reopen and check before retrying.
+This tab does not edit schedules/templates, regenerate installments or change normal startup.
