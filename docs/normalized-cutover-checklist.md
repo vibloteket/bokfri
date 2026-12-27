@@ -631,6 +631,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   previewed, restored and normalized the v1.0.1 and v1.3.0 full backups without changing
   either archive. The reopened v1.3.0 copy matched the release's ledger, balance sheet
   and income statement. This covers the named fixtures, not all historical archives.
+- [x] Add an explicit format-3-only CLI restore to a new directory using the same
+  staged restore as the guarded GUI. The CLI test previews without creating files,
+  reopens the copy and compares ledger rows from a migrated v1.0.1 database, and
+  verifies that the archive and source ledger are unchanged. Historical archives are
+  refused before deserialization and even an empty existing destination is rejected.
 - [ ] Verify the normal GUI and CLI restore paths for normalized backups without
   legacy domain deserialization at cutover.
 - [ ] Pass full headless and GUI-enabled tests, assembled-JAR smoke, fresh-install,
