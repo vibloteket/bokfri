@@ -140,10 +140,10 @@ public class LiveDatabaseBackupServiceTest {
     }
 
     @Test public void liveSnapshotOfCurrentDesktopFormatKeepsLegacyMetadata() throws Exception {
-        DataFormatManager.recordCurrentVersion(connection);
+        DataFormatManager.recordVersion(connection, DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
         new LiveDatabaseBackupService(connection).create(output);
         var verification = new BackupService(temporary).verify(output);
-        assertEquals(DataFormatManager.CURRENT_DATA_FORMAT_VERSION, verification.dataFormatVersion());
+        assertEquals(DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION, verification.dataFormatVersion());
         assertTrue(verification.entries().contains("backup.info"));
         assertRestored(output, 1, false);
     }

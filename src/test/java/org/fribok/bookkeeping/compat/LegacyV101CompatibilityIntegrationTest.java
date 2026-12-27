@@ -91,7 +91,7 @@ class LegacyV101CompatibilityIntegrationTest {
         try (var connection = java.sql.DriverManager.getConnection(
                 "jdbc:hsqldb:file:" + database, "sa", "")) {
             assertThat(DataFormatManager.detect(connection))
-                    .isEqualTo(DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+                    .isEqualTo(DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
             connection.createStatement().execute("SHUTDOWN");
         }
     }

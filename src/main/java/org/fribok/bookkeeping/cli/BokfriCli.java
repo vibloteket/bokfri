@@ -517,10 +517,10 @@ public class BokfriCli implements Runnable {
                 java.nio.file.Path backup = DataMigrationService.migrate(data);
                 DataFormatManager.DataFormatStatus after = DataFormatManager.inspect(data);
                 if (after.migrationRequired()
-                        || after.format() != DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {
+                        || after.format() != DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION) {
                     throw new CliException("DATABASE_MIGRATION_FAILED",
                             "Database migration did not produce format "
-                                    + DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+                                    + DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
                 }
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("migrated", true);
@@ -1835,11 +1835,14 @@ public class BokfriCli implements Runnable {
     static class BackupVerify implements Callable<Integer> {
         @CliMetadata.ParentCommand BackupCommand command;
         @Option(names = "--file", required = true) java.nio.file.Path file;
+        @Option(names = "--normalized-only", description = "Accept only format 3 without reading legacy metadata")
+        boolean normalizedOnly;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
             try {
-                BackupVerification verification = new BackupService(context.dataDir()).verify(file);
+                var service = new BackupService(context.dataDir());
+                BackupVerification verification = normalizedOnly ? service.verifyNormalized(file) : service.verify(file);
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("valid", true);
                 result.put("path", verification.path().toString());
@@ -2710,52 +2713,16 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime r = root.openRuntime(c.dataDir())) {
                 SSNewCompany co = r.selectCompany(c.companyId());
                 SSNewAccountingYear y = r.selectYear(co, c.yearId());
-                if (!r.isNormalized()) {
-                    r.database().init(false);
-                }
-                SSSupplierInvoice original = r.findSupplierInvoice(input.getSupplierInvoiceNumber())
-                        .orElseThrow(() -> new CliException("SUPPLIER_INVOICE_NOT_FOUND",
-                                "No supplier invoice has number "
-                                        + input.getSupplierInvoiceNumber()));
-                if (!original.isEntered()) {
-                    throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
-                            "Original supplier invoice must be entered before crediting");
-                }
-                java.math.BigDecimal balance = r.supplierInvoiceBalance(original);
-                if (balance.signum() <= 0) {
-                    throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
-                            "Original supplier invoice has no remaining balance to credit");
-                }
-                if (input.getAmount() != null && (input.getAmount().signum() <= 0
-                        || input.getAmount().compareTo(balance) > 0)) {
-                    throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
-                            "Credit amount must be positive and not exceed supplier invoice balance");
-                }
-                SSSupplierCreditInvoice credit = new SSSupplierCreditInvoice(original);
-                credit.setNumber(r.nextSupplierCreditInvoiceNumber());
-                credit.setEntered(false);
-                credit.setLocalDate(input.getDate() == null
-                        ? java.time.LocalDate.now() : input.getDate());
-                if (input.getAmount() != null) {
-                    java.math.BigDecimal total =
-                            se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath
-                                    .getTotalSum(original);
-                    java.math.BigDecimal factor = input.getAmount().divide(total, 12,
-                            java.math.RoundingMode.HALF_UP);
-                    for (SSSupplierInvoiceRow row : credit.getRows()) {
-                        row.setUnitprice(row.getUnitprice().multiply(factor));
+                SSSupplierCreditInvoice credit;
+                if (r.isNormalized()) {
+                    try {
+                        credit = r.normalizedSupplierCredit(input.getSupplierInvoiceNumber(), input.getDate(),
+                                input.getAmount(), persist());
+                    } catch (IllegalArgumentException invalid) {
+                        throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID", invalid.getMessage(), invalid);
                     }
-                    credit.setTaxSum(original.getTaxSum().multiply(factor));
-                    credit.setRoundingSum(original.getRoundingSum().multiply(factor));
-                }
-                // The booked voucher snapshot is generated by the journal flow; the
-                // singleton-backed generation path is unavailable in normalized mode.
-                if (!r.isNormalized()) {
-                    credit.generateVoucher();
-                }
-                if (persist()) {
-                    credit.setNumber(null);
-                    r.addSupplierCreditInvoice(credit);
+                } else {
+                    credit = legacyCredit(r, input);
                 }
                 Map<String, Object> x = supplierCreditInvoiceDetails(credit, r);
                 x.put("created", persist());
@@ -2770,6 +2737,52 @@ public class BokfriCli implements Runnable {
             } catch (Exception e) {
                 throw databaseFailure(e);
             }
+        }
+
+        private SSSupplierCreditInvoice legacyCredit(BokfriRuntime r, SupplierCreditInvoiceInput input)
+                throws java.sql.SQLException {
+            r.database().init(false);
+            SSSupplierInvoice original = r.findSupplierInvoice(input.getSupplierInvoiceNumber())
+                    .orElseThrow(() -> new CliException("SUPPLIER_INVOICE_NOT_FOUND",
+                            "No supplier invoice has number "
+                                    + input.getSupplierInvoiceNumber()));
+            if (!original.isEntered()) {
+                throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
+                        "Original supplier invoice must be entered before crediting");
+            }
+            java.math.BigDecimal balance = r.supplierInvoiceBalance(original);
+            if (balance.signum() <= 0) {
+                throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
+                        "Original supplier invoice has no remaining balance to credit");
+            }
+            if (input.getAmount() != null && (input.getAmount().signum() <= 0
+                    || input.getAmount().compareTo(balance) > 0)) {
+                throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
+                        "Credit amount must be positive and not exceed supplier invoice balance");
+            }
+            SSSupplierCreditInvoice credit = new SSSupplierCreditInvoice(original);
+            credit.setNumber(r.nextSupplierCreditInvoiceNumber());
+            credit.setEntered(false);
+            credit.setLocalDate(input.getDate() == null
+                    ? java.time.LocalDate.now() : input.getDate());
+            if (input.getAmount() != null) {
+                java.math.BigDecimal total =
+                        se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath
+                                .getTotalSum(original);
+                java.math.BigDecimal factor = input.getAmount().divide(total, 12,
+                        java.math.RoundingMode.HALF_UP);
+                for (SSSupplierInvoiceRow row : credit.getRows()) {
+                    row.setUnitprice(row.getUnitprice().multiply(factor));
+                }
+                credit.setTaxSum(original.getTaxSum().multiply(factor));
+                credit.setRoundingSum(original.getRoundingSum().multiply(factor));
+            }
+            credit.generateVoucher();
+            if (persist()) {
+                credit.setNumber(null);
+                r.addSupplierCreditInvoice(credit);
+            }
+            return credit;
         }
     }
 

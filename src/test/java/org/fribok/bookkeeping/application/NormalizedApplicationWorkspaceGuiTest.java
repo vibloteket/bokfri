@@ -7,6 +7,7 @@ import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter;
 import org.fribok.bookkeeping.dataformat.NormalizedInpaymentStore;
+import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore.Metadata;
 import org.fribok.bookkeeping.dataformat.NormalizedOutpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
@@ -87,6 +88,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                                             .toString()
                                             .startsWith("71 : \"<html>"));
                             assertNotNull(find(ui.workspace, "workspace-supplier-contacts"));
+                            assertNotNull(find(ui.workspace, "workspace-periodic-invoices"));
                             assertNotNull(find(ui.workspace, "workspace-manual-voucher"));
                             assertNotNull(find(ui.workspace, "workspace-voucher-register"));
                             assertNotNull(find(ui.workspace, "workspace-voucher-reversal"));
@@ -154,6 +156,97 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void createsOnePeriodicInvoiceAfterAStalePreviewAndReopensTheCatalog(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("periodic");
+        String when = "2026-06-02";
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var f = new NormalizedApplicationOwnerTest.Fixture(url)) {
+                NormalizedApplicationOwnerTest.seedPeriodic(f.anchor);
+                var before = f.snapshot();
+                try (var ui = new Host(f)) {
+                    ready(ui);
+                    apply(ui, 71, 11);
+                    loaded(ui, 71, 1);
+                    edt(() -> {
+                        var tabs = (JTabbedPane) find(ui.workspace, "workspace-documents");
+                        tabs.setSelectedComponent(find(ui.workspace, "workspace-periodic-invoices"));
+                        assertFalse(find(ui.workspace, "periodic-load").isEnabled());
+                        return null;
+                    });
+                    previewPeriodic(ui, when);
+                    assertEquals(before, f.snapshot());
+                    edt(() -> {
+                        assertTrue(periodicStatus(ui).contains("Service"));
+                        assertTrue(periodicStatus(ui).contains("125"));
+                        assertTrue(periodicStatus(ui).contains("2147483719 / 0"));
+                        text(ui.workspace, "periodic-issue-date", "2026-06-03");
+                        assertFalse(find(ui.workspace, "periodic-create").isEnabled());
+                        assertEquals(0, periodicPending(ui).getItemCount());
+                        return null;
+                    });
+                    previewPeriodic(ui, when);
+                    try (var update = f.anchor.createStatement()) {
+                        assertEquals(1, update.executeUpdate("""
+                                UPDATE periodic_invoice_instance_row SET description='Changed service'
+                                WHERE periodic_invoice_id=2147483719
+                                """));
+                    }
+                    f.anchor.commit();
+                    edt(() -> { click(ui.workspace, "periodic-create"); return null; });
+                    waitFor(() -> edt(() -> periodicStatus(ui).contains("PERIODIC_INSTALLMENT_STALE")));
+                    assertFalse(edt(() -> find(ui.workspace, "periodic-create").isEnabled()));
+                    assertEquals("1", f.value("SELECT COUNT(*) FROM customer_invoice"));
+                    previewPeriodic(ui, when);
+                    assertTrue(edt(() -> periodicStatus(ui).contains("Changed service")));
+                    edt(() -> { click(ui.workspace, "periodic-create"); return null; });
+                    waitFor(() -> edt(() -> periodicStatus(ui).equals("Created unbooked invoice 2")));
+                    waitFor(() -> edt(() -> table(ui, "normalized-invoices").getRowCount() == 2));
+                    assertFalse(edt(() -> find(ui.workspace, "periodic-create").isEnabled()));
+                    apply(ui, 72, 12);
+                    loaded(ui, 72, 0);
+                    assertEquals(0, edt(() -> periodicPending(ui).getItemCount()));
+                    previewPeriodic(ui, when);
+                    assertTrue(edt(() -> periodicStatus(ui).contains("2147483720 / 0")));
+                }
+            }
+            assertFalse(java.nio.file.Files.exists(temp.resolve("periodic.lck")));
+            String existing = url + ";ifexists=true;shutdown=true";
+            try (var owner = new NormalizedApplicationOwner(
+                    () -> DriverManager.getConnection(existing, "SA", ""), NormalizedApplicationOwnerTest.CLOCK);
+                    var db = DriverManager.getConnection(existing, "SA", "")) {
+                var date = LocalDate.parse(when);
+                assertTrue(owner.select(71, 11).pendingPeriodicInvoices(date).isEmpty());
+                assertEquals(1, owner.select(72, 12).pendingPeriodicInvoices(date).size());
+                try (var query = db.createStatement(); var rows = query.executeQuery("""
+                        SELECT i.added,s.added FROM periodic_invoice_instance i
+                        JOIN periodic_invoice_added_state s ON s.periodic_invoice_id=i.periodic_invoice_id
+                            AND s.invoice_number=i.invoice_number ORDER BY i.periodic_invoice_id
+                        """)) {
+                    assertTrue(rows.next());
+                    assertTrue(rows.getBoolean(1));
+                    assertTrue(rows.getBoolean(2));
+                    assertTrue(rows.next());
+                    assertFalse(rows.getBoolean(1));
+                    assertFalse(rows.getBoolean(2));
+                    assertFalse(rows.next());
+                }
+                try (var query = db.createStatement(); var rows = query.executeQuery("""
+                        SELECT i.id FROM customer_invoice i JOIN company c ON c.id=i.company_id
+                        WHERE c.legacy_id=71 AND i.number=2
+                        """)) {
+                    assertTrue(rows.next());
+                    var invoice = new NormalizedInvoiceStore(db).findInvoice(71, rows.getLong(1)).orElseThrow().document();
+                    assertFalse(rows.next());
+                    assertEquals(date, invoice.getLocalDate());
+                    assertFalse(invoice.isEntered());
+                    assertEquals("Changed service", invoice.getRows().getFirst().getDescription());
+                    assertEquals(0, new BigDecimal("125.00").compareTo(invoice.getRows().getFirst().getUnitprice()));
+                }
+            }
+        }
+    }
+
+    @Test
     void supplierContactUncertaintyRetiresWorkspaceBeforeEnablingReload() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture();
                 var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
@@ -205,6 +298,58 @@ class NormalizedApplicationWorkspaceGuiTest {
     private static boolean supplierContactStatus(Host ui, String key) {
         return ((JTextArea) find(ui.workspace, "supplier-contact-status")).getText().equals(
                 se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.suppliercontacts." + key));
+    }
+
+    @Test
+    void periodicCommitUncertaintyDisablesTheWorkspaceWithoutRetry() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            NormalizedApplicationOwnerTest.seedPeriodic(f.anchor);
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                        .setSelectedComponent(find(ui.workspace, "workspace-periodic-invoices"));
+                return null;
+            });
+            previewPeriodic(ui, "2026-06-02");
+            f.failure.set("after");
+            edt(() -> { click(ui.workspace, "periodic-create"); return null; });
+            waitFor(() -> edt(() -> ui.workspace.isBlocked()));
+            edt(() -> {
+                assertFalse(find(ui.workspace, "periodic-create").isEnabled());
+                assertFalse(button(ui, "reload").isEnabled());
+                return null;
+            });
+            assertEquals("2", f.value("SELECT COUNT(*) FROM customer_invoice"));
+        }
+    }
+
+    private static void previewPeriodic(Host ui, String when) throws Exception {
+        edt(() -> {
+            text(ui.workspace, "periodic-issue-date", when);
+            click(ui.workspace, "periodic-load");
+            return null;
+        });
+        waitFor(() -> edt(() -> periodicPending(ui).isEnabled()));
+        edt(() -> {
+            assertEquals(1, periodicPending(ui).getItemCount());
+            assertEquals(-1, periodicPending(ui).getSelectedIndex());
+            assertFalse(find(ui.workspace, "periodic-review").isEnabled());
+            periodicPending(ui).setSelectedIndex(0);
+            click(ui.workspace, "periodic-review");
+            return null;
+        });
+        waitFor(() -> edt(() -> find(ui.workspace, "periodic-create").isEnabled()));
+    }
+
+    private static JComboBox<?> periodicPending(Host ui) {
+        return (JComboBox<?>) find(ui.workspace, "periodic-pending");
+    }
+
+    private static String periodicStatus(Host ui) {
+        return ((JTextArea) find(ui.workspace, "periodic-status")).getText();
     }
 
     @Test

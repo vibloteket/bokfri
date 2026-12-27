@@ -1,0 +1,281 @@
+package org.fribok.bookkeeping.gui.application;
+
+import java.awt.BorderLayout;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
+
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SwingWorker;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+
+import org.fribok.bookkeeping.application.NormalizedApplicationOwner.PeriodicGenerationPreview;
+import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
+import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore.Pending;
+
+import se.swedsoft.bookkeeping.gui.util.SSBundle;
+
+/** Review and issue one stored installment; never edits a series or books a voucher. */
+final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseable {
+    private record Choice(Pending installment) {
+        @Override public String toString() {
+            var p = installment;
+            return p.scheduledDate() + " | " + p.periodicId() + " / " + p.ordinal() + " | "
+                    + p.installmentNumber() + " | " + value(p.customerNumber()) + " " + value(p.customerName());
+        }
+    }
+
+    private final JTextField date = new JTextField(10);
+    private final JComboBox<Choice> pending = new JComboBox<>();
+    private final JButton load = new JButton(text("load"));
+    private final JButton review = new JButton(text("review"));
+    private final JButton create = new JButton(text("create"));
+    private final JTextArea status = new JTextArea(12, 65);
+    private final Consumer<Selection> onCreated;
+    private Selection selection;
+    private PeriodicGenerationPreview token;
+    private long revision;
+    private long inputs;
+    private boolean changingList;
+    private boolean hostAvailable = true;
+    private boolean busy;
+    private boolean closed;
+
+    NormalizedPeriodicInvoicePanel(Consumer<Selection> onCreated) {
+        super(new BorderLayout(8, 8));
+        this.onCreated = Objects.requireNonNull(onCreated);
+        setName("workspace-periodic-invoices");
+        date.setName("periodic-issue-date");
+        pending.setName("periodic-pending");
+        load.setName("periodic-load");
+        review.setName("periodic-review");
+        create.setName("periodic-create");
+        status.setName("periodic-status");
+        status.setEditable(false);
+        var dateLabel = new JLabel(text("date"));
+        dateLabel.setLabelFor(date);
+        var pendingLabel = new JLabel(text("pending"));
+        pendingLabel.setLabelFor(pending);
+        var actions = new JPanel();
+        actions.add(dateLabel);
+        actions.add(date);
+        actions.add(load);
+        actions.add(review);
+        actions.add(create);
+        var choices = new JPanel(new BorderLayout(8, 8));
+        choices.add(pendingLabel, BorderLayout.WEST);
+        choices.add(pending, BorderLayout.CENTER);
+        var header = new JPanel(new BorderLayout(8, 8));
+        header.add(actions, BorderLayout.NORTH);
+        header.add(choices, BorderLayout.CENTER);
+        add(header, BorderLayout.NORTH);
+        add(new JScrollPane(status));
+        date.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent event) { dateChanged(); }
+            @Override public void removeUpdate(DocumentEvent event) { dateChanged(); }
+            @Override public void changedUpdate(DocumentEvent event) { dateChanged(); }
+        });
+        pending.addActionListener(event -> {
+            if (!changingList) {
+                inputs++;
+                token = null;
+                status.setText(text("instructions"));
+                controls();
+            }
+        });
+        load.addActionListener(event -> load());
+        review.addActionListener(event -> review());
+        create.addActionListener(event -> create());
+        status.setText(text("instructions"));
+        controls();
+    }
+
+    void replaceSelection(Selection lease) {
+        revision++;
+        selection = lease;
+        date.setText("");
+        dateChanged();
+        setBusy(false);
+        controls();
+    }
+
+    void setHostAvailable(boolean available) {
+        hostAvailable = available;
+        controls();
+    }
+
+    boolean isBusy() { return busy; }
+
+    private void dateChanged() {
+        inputs++;
+        token = null;
+        clearList();
+        status.setText(text("instructions"));
+        controls();
+    }
+
+    private void clearList() {
+        changingList = true;
+        try {
+            pending.removeAllItems();
+        } finally {
+            changingList = false;
+        }
+    }
+
+    private LocalDate issueDate() {
+        try {
+            var value = LocalDate.parse(date.getText().strip());
+            var year = selection.year();
+            if (year.from() != null && year.to() != null
+                    && !value.isBefore(year.from()) && !value.isAfter(year.to())) return value;
+        } catch (DateTimeParseException ignored) {
+            // Do not guess a date or use the system clock.
+        }
+        status.setText(text("invaliddate"));
+        return null;
+    }
+
+    private void load() {
+        if (!available()) return;
+        var lease = selection;
+        token = null;
+        clearList();
+        var through = issueDate();
+        if (through == null) {
+            controls();
+            return;
+        }
+        run(() -> lease.pendingPeriodicInvoices(through), list -> {
+            changingList = true;
+            try {
+                list.forEach(installment -> pending.addItem(new Choice(installment)));
+                pending.setSelectedIndex(-1);
+            } finally {
+                changingList = false;
+            }
+            status.setText(text(list.isEmpty() ? "empty" : "choose"));
+        }, true);
+    }
+
+    private void review() {
+        if (!available() || !(pending.getSelectedItem() instanceof Choice choice)) return;
+        var lease = selection;
+        var when = issueDate();
+        if (when == null) return;
+        var p = choice.installment();
+        run(() -> lease.previewPeriodicInvoice(p.periodicId(), p.ordinal(), when), preview -> {
+            token = preview;
+            var snapshot = preview.snapshot();
+            var details = snapshot.details();
+            var summary = new StringBuilder(text("unbooked")).append('\n')
+                    .append(lease.company().id()).append(" / ").append(lease.year().id()).append('\n')
+                    .append(text("date")).append(' ').append(preview.issueDate()).append('\n')
+                    .append(new Choice(snapshot.installment())).append('\n')
+                    .append(value(details.currency())).append(" | ").append(value(details.paymentTerm())).append('\n')
+                    .append(value(details.text())).append('\n').append(text("lines")).append('\n');
+            for (var line : snapshot.lines()) {
+                summary.append(value(line.description())).append(" | ").append(value(line.productNumber()))
+                        .append(" | ").append(value(line.quantity())).append(" | ").append(value(line.unitPrice()))
+                        .append(" | ").append(value(line.discount())).append(" | ").append(value(line.taxCode()))
+                        .append(" | ").append(value(line.account())).append(" | ").append(value(line.project()))
+                        .append(" | ").append(value(line.resultUnit())).append('\n');
+            }
+            status.setText(summary.toString());
+            status.setCaretPosition(0);
+        }, true);
+    }
+
+    private void create() {
+        if (!available() || token == null) return;
+        var accepted = token;
+        var lease = selection;
+        clearList();
+        run(() -> lease.generatePeriodicInvoice(accepted), saved -> {
+            status.setText(text("created") + " " + saved.number());
+            onCreated.accept(lease);
+        }, false);
+    }
+
+    private <T> void run(Callable<T> action, Consumer<T> success, boolean readOnly) {
+        token = null;
+        var lease = selection;
+        long request = ++revision;
+        long capturedInputs = inputs;
+        setBusy(true);
+        status.setText(text("working"));
+        new SwingWorker<T, Void>() {
+            @Override protected T doInBackground() throws Exception { return action.call(); }
+            @Override protected void done() {
+                if (closed || request != revision) return;
+                setBusy(false);
+                if (closed || request != revision) return;
+                try {
+                    var result = get();
+                    if (available() && (!readOnly || inputs == capturedInputs)) success.accept(result);
+                } catch (InterruptedException failure) {
+                    Thread.currentThread().interrupt();
+                    if (inputs == capturedInputs) status.setText(text("failed"));
+                } catch (ExecutionException failure) {
+                    if (lease.isBlocked()) status.setText(text("uncertain"));
+                    else if (!readOnly || inputs == capturedInputs) {
+                        status.setText(text("failed") + " " + failure.getCause().getMessage());
+                    }
+                }
+                controls();
+            }
+        }.execute();
+    }
+
+    private void setBusy(boolean value) {
+        boolean before = busy;
+        busy = value;
+        controls();
+        firePropertyChange("busy", before, value);
+    }
+
+    private boolean available() {
+        return !closed && !busy && hostAvailable && selection != null
+                && selection.isActive() && !selection.isBlocked();
+    }
+
+    private void controls() {
+        boolean active = available();
+        date.setEnabled(active);
+        load.setEnabled(active && !date.getText().isBlank());
+        pending.setEnabled(active && pending.getItemCount() > 0);
+        review.setEnabled(active && pending.getSelectedItem() != null);
+        create.setEnabled(active && token != null);
+    }
+
+    /** Retires the preview and suppresses late worker results without interrupting an accepted commit. */
+    @Override public void close() {
+        closed = true;
+        revision++;
+        selection = null;
+        token = null;
+        clearList();
+        setBusy(false);
+    }
+
+    private static String text(String key) {
+        return SSBundle.getBundle().getString("normalized.periodic." + key);
+    }
+
+    private static String value(Object value) {
+        if (value == null) return "";
+        if (value instanceof BigDecimal number) return number.stripTrailingZeros().toPlainString();
+        return value.toString().replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]", " ");
+    }
+}

@@ -30,9 +30,9 @@ class DataFormatManagerTest {
         try (Connection connection = connection()) {
             int version = DataFormatManager.checkAndInitialize(connection, false);
 
-            assertThat(version).isEqualTo(DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+            assertThat(version).isEqualTo(DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
             assertThat(DataFormatManager.detect(connection))
-                    .isEqualTo(DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+                    .isEqualTo(DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
         }
     }
 
@@ -40,7 +40,7 @@ class DataFormatManagerTest {
     void rejectsANewerDataFormatBeforeNormalStartup() throws Exception {
         try (Connection connection = connection()) {
             DataFormatManager.writeForTesting(connection,
-                    DataFormatManager.CURRENT_DATA_FORMAT_VERSION + 1);
+                    DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION + 1);
 
             assertThatThrownBy(() -> DataFormatManager.checkAndInitialize(connection, true))
                     .isInstanceOf(DataFormatException.class)

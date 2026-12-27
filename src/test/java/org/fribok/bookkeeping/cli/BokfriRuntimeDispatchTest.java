@@ -38,7 +38,7 @@ class BokfriRuntimeDispatchTest {
 
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
             assertThat(runtime.isNormalized()).isFalse();
-            assertThat(runtime.dataFormat()).isEqualTo(DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+            assertThat(runtime.dataFormat()).isEqualTo(DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
             assertThat(runtime.database()).isNotNull();
             assertThatThrownBy(runtime::normalizedStore)
                     .isInstanceOf(CliException.class)
