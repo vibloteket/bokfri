@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.service.backup;
 
+import org.fribok.bookkeeping.dataformat.DataFormatManager;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +28,7 @@ public final class LiveDatabaseBackupService {
         try {
             Path database = Files.createDirectory(staging.resolve("db"));
             String destination = database.toAbsolutePath() + java.io.File.separator;
+            int format;
             try (Statement statement = connection.createStatement()) {
                 // BACKUP is a committing HSQLDB command. Never commit an unfinished
                 // application write as a side effect of the user requesting a backup.
@@ -36,12 +39,16 @@ public final class LiveDatabaseBackupService {
                         throw new IOException("Cannot back up while database writes are uncommitted");
                     }
                 }
+                format = DataFormatManager.detect(connection);
+                if (format > DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
+                    throw new IOException("Cannot back up unsupported data format " + format);
+                }
                 statement.execute("BACKUP DATABASE TO '" + destination.replace("'", "''")
                         + "' BLOCKING AS FILES");
             } catch (SQLException exception) {
                 throw new IOException("Could not create a consistent database snapshot", exception);
             }
-            return new BackupService(staging).create(output, true);
+            return new BackupService(staging).create(output, true, format);
         } finally {
             try (var paths = Files.walk(staging)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {

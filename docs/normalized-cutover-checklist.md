@@ -155,7 +155,10 @@ source/fixture evidence and an acceptance test.
   the combined desktop flow and CLI adapter remain open. After Ubuntu native GUI CI
   timed out waiting for hover in `CompanyRoundingGuiTest`, the shared test-helper fix
   from #370 was applied here too. At font scale 2, all 18 focused Linux/Xvfb tests passed
-  (4 rounding GUI, 11 workspace GUI, 3 native helper).
+  (4 rounding GUI, 11 workspace GUI, 3 native helper). After retargeting #372 to
+  `main` and merging #370, both GUI flows and their resource strings were retained.
+  The combined Linux/Xvfb suite passed at font scale 2 (31 unit and 29 integration
+  tests), including invoice creation, supplier credit posting, rounding and native SRU input.
 - [x] Add bounded supplier invoice/credit stable-ID snapshot replacement and deletion, with
   atomic inserts, updates, deletes and booking primitives. Require caller-owned transactions;
   preserve header identities/legacy IDs, raw nullable accounts/totals, ordered rows, main/manual
@@ -173,7 +176,7 @@ source/fixture evidence and an acceptance test.
   service test traps legacy JDBC, rejects a foreign year and unknown cost account,
   rolls back a failed row insert, then posts and verifies the supplier, reference and
   exact payable, cost and VAT entries after reopening. 20 focused Linux tests passed.
-  Desktop creation and the combined payment/credit flow are not covered by this test.
+  This service test does not cover the combined desktop payment/credit flow.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
@@ -184,8 +187,21 @@ source/fixture evidence and an acceptance test.
   service test creates and journals an invoice without legacy JDBC, rejects a foreign
   accounting year, retries after a forced row insert failure, and verifies the selected
   customer and exact receivable, sales and rounding entries after reopen. 32 focused
-  Linux tests passed across customer document, journal and credit services. The creation
-  service is not yet wired to desktop controls.
+  Linux tests passed across customer document, journal and credit services.
+- [x] The guarded workspace creates unbooked customer and supplier invoices with manual
+  rows. A real-display test saves both, reopens the workspace, checks amounts and party
+  identities, and verifies that the other company has neither invoice. On main
+  `c40a2e2b` plus the GUI change, 46 Linux/Xvfb tests passed (25 journal service,
+  21 GUI). Ubuntu native GUI CI timed out waiting for a hover event in `Ink2ReviewGuiTest`
+  despite a focused button and correct pointer location. The test helper now checks the
+  pointer and hit target directly, still requiring a single native press on the exact button.
+  The affected native tests and workspace GUI tests passed on Linux/Xvfb at font scales
+  1, 1.5 and 2 (22 integration and 3 unit tests per scale). A later Ubuntu CI run
+  reached the hit target but did not deliver the press; its screenshot showed the
+  modal chooser without its main window. The factory GUI test now shows the owner
+  before opening the chooser. The same 25 tests passed locally at each scale again;
+  CI still needs to confirm the change. Full create-to-credit reconciliation after
+  database restart remains open.
 - [x] Payment stores expose company-scoped SQL identities for booking. Both directions
   reject ambiguous business numbers, cross-company identities and already-booked rows;
   a late failure writing the difference snapshot rolls back the main snapshot and entered
@@ -483,6 +499,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   and commit reject a missing account for each payment direction without changing the
   ledger, entered flag or journal counter. Restoring the account permits normal posting.
   Five focused CLI and payment-store tests passed locally.
+- [x] Both normalized CLI payment commands reject journal periods crossing the selected
+  accounting year, in preview and commit mode. Two migrated-fixture CLI tests passed on
+  Linux, comparing the voucher list, payment state and valid journal preview before and
+  after rejection. This carries forward the regression coverage from #355 without
+  duplicating the year guard now owned by the shared journal service.
 - [x] Force the final ledger insert to fail after normalized CLI payment journal writes.
   In both directions, reopening shows the same payment snapshot, voucher list and journal
   preview/counter as before the attempt. Removing the test constraint permits posting and
@@ -500,7 +521,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   accounting-core fingerprint matches the migration source. The active catalog, retained
   source and ZIP remain unchanged. Linux: all 4 migration-service tests passed. This is
   offline validation of a rollback copy, not an in-place replacement or GUI restore.
-- [ ] Exercise the GUI backup/restore paths, not only CLI physical ZIP helpers.
+- [x] Engine-coordinated live snapshots use the catalog's actual format rather than
+  the desktop default. A format-3 snapshot has a JSON manifest and no serialized
+  `backup.info`; staged restore and reopen preserve committed rows and binary data.
+  Format 2 still emits legacy metadata, and refusal of a newer format leaves an
+  existing archive untouched. All 19 focused Linux backup tests passed.
+- [ ] Exercise the normalized GUI backup/restore paths, not only physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.
 - [ ] Restore old supported backups through the documented migration boundary and
