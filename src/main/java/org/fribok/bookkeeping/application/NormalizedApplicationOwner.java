@@ -7,14 +7,18 @@ import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
+import org.fribok.bookkeeping.service.backup.BackupService;
+import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -817,6 +821,24 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
     public NormalizedApplicationOwner(Connections connections, Clock clock) {
         this.connections = Objects.requireNonNull(connections, "connections");
         this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /** Snapshots committed storage from a fresh session without replacing an archive. */
+    public Path backup(Path archive) throws IOException, SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            try (var connection = openValidated()) {
+                return new LiveDatabaseBackupService(connection).create(archive, false).path();
+            }
+        }
+    }
+
+    /** Restores separately; the current catalog and its leases are not replaced. */
+    public Path restoreCopy(Path archive, Path target) throws IOException, SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            return new BackupService(target).restoreNormalizedCopy(archive, target).targetDataDirectory();
+        }
     }
 
     /** Returns immutable company/year choices from one read-only normalized transaction. */

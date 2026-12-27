@@ -59,6 +59,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton reload = new JButton(text("reload"));
     private final JButton apply = new JButton(text("apply"));
     private final JButton createInvoice = new JButton(NormalizedInvoiceCreationDialog.text("open"));
+    private final JButton backup = new JButton(NormalizedBackupDialog.text("backup"));
+    private final JButton restoreCopy = new JButton(NormalizedBackupDialog.text("restore"));
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
@@ -127,7 +129,15 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         header.add(choices, BorderLayout.NORTH);
         var selectedContext = new JPanel(new BorderLayout());
         selectedContext.add(context);
-        selectedContext.add(createInvoice, BorderLayout.EAST);
+        var actions = new JPanel();
+        actions.add(createInvoice);
+        actions.add(backup);
+        actions.add(restoreCopy);
+        selectedContext.add(actions, BorderLayout.EAST);
+        backup.setName("workspace-backup");
+        restoreCopy.setName("workspace-restore-copy");
+        backup.addActionListener(event -> showBackup(false));
+        restoreCopy.addActionListener(event -> showBackup(true));
         header.add(selectedContext);
         header.add(status, BorderLayout.SOUTH);
         add(header, BorderLayout.NORTH);
@@ -294,6 +304,10 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         }.execute();
     }
 
+    private void showBackup(boolean restore) {
+        if (available()) new NormalizedBackupDialog(frame, application, restore).setVisible(true);
+    }
+
     private void createInvoice() {
         var lease = selected;
         if (!available() || lease == null || !lease.isActive()) return;
@@ -419,6 +433,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         companies.setEnabled(active);
         years.setEnabled(active);
         reload.setEnabled(active);
+        backup.setEnabled(active);
+        restoreCopy.setEnabled(active);
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
         var company = (CompanyChoice) companies.getSelectedItem();

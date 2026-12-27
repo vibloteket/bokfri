@@ -598,9 +598,15 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   directory. Linux: 21 backup tests passed, including reopening a restored copy with
   committed rows and binary data intact while the source stays open, and rejecting
   an incomplete catalog without creating the destination.
-- [ ] Exercise the normalized GUI backup/restore paths, not only physical ZIP helpers.
-  `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
-  compatibility from serialized domain payloads and isolate historical readers.
+- [x] The opt-in normalized workspace creates a live ZIP and restores it into a new
+  data directory without replacing the active catalog or an existing archive or target.
+  A real-display test on a migrated v1.0.1 fixture reopens the copy in a separate
+  workspace and compares its complete ledger, balance sheet and income statement with
+  the pre-backup state. It verifies the active source retains a later posting and the
+  archive is byte-identical after refusal to overwrite. The same dialog refuses the real
+  v1.0.1 backup, points to migration, and leaves the archive, target and active selection
+  unchanged. Legacy singleton JDBC is trapped. This does not wire production startup
+  or historical restoration; `SSBackup`/`SSBackupDatabase` still use object streams.
 - [x] Document the [separate-directory historical restore](historical-backup-restore.md)
   through the explicit CLI migration boundary. On Linux, an assembled JAR verified,
   previewed, restored and normalized the v1.0.1 and v1.3.0 full backups without changing
