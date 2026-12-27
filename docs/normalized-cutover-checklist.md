@@ -714,6 +714,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   template fingerprints before marking it format 3. File tests verify the marker,
   exact ordered templates and lookups, no legacy tables, triggers or object columns,
   and refusal to modify an existing destination. No demo company is created here.
+- [x] Install a verified fresh catalog for an exclusive, explicit caller. The move
+  refuses an existing `db` directory and leaves other data-directory files alone.
+  Reopen at the installed path and recheck the marker, schema history and fingerprints
+  before allowing startup. An injected post-move change leaves the recovery marker
+  and blocks ordinary opening. This is a service only, not a startup change.
 - [x] Open a file catalog produced by the real fresh initializer in the guarded workspace.
   Create the first company with the bundled SEK lookup and the first year from the bundled
   BAS Aktiebolag plan, explicitly apply the context, and post voucher 1 through its owner.
