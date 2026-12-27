@@ -18,9 +18,15 @@ import java.util.Objects;
  */
 public final class NormalizedMigrationService {
     private final Clock clock;
+    private final NormalizedActivationService activation;
 
     public NormalizedMigrationService(Clock clock) {
+        this(clock, new NormalizedActivationService(clock));
+    }
+
+    NormalizedMigrationService(Clock clock, NormalizedActivationService activation) {
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.activation = Objects.requireNonNull(activation, "activation");
     }
 
     public MigrationResult migrate(Path dataDirectory) throws IOException, SQLException {
@@ -50,12 +56,12 @@ public final class NormalizedMigrationService {
         }
 
         NormalizedActivationService.ActivationResult activated =
-                new NormalizedActivationService(clock).activate(data, staged.stagingDirectory(),
+                activation.activate(data, staged.stagingDirectory(),
                         () -> verifyActivatedCatalog(database, staged));
         return new MigrationResult(staged, activated, clock.instant());
     }
 
-    private static void verifyActivatedCatalog(Path database,
+    private void verifyActivatedCatalog(Path database,
             AccountingCoreStagingCatalogService.StagingCatalogResult staged) throws IOException {
         try (Connection normalized = DriverManager.getConnection(
                 "jdbc:hsqldb:file:" + database + ";ifexists=true;shutdown=true", "sa", "")) {
@@ -63,22 +69,56 @@ public final class NormalizedMigrationService {
             if (DataFormatManager.detect(normalized) != DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION) {
                 throw new IOException("Activated catalog is missing the normalized format marker");
             }
-            SemanticFingerprint reopened =
-                    new AccountingCoreStagingConverter().fingerprintNormalized(normalized);
-            var differences = staged.conversion().destinationFingerprint().differences(reopened);
-            if (!differences.isEmpty()) {
-                throw new IOException("Activated catalog fingerprint mismatch: "
-                        + String.join("; ", differences));
+            var migrations = NormalizedSchemaMigrations.load();
+            if (new SchemaMigrationRunner(clock).validateInstalled(normalized, migrations).size() != migrations.size()) {
+                throw new IOException("Activated catalog is missing part of the normalized schema history");
             }
-            SemanticFingerprint reopenedCatalog = new AccountPlanCatalogStagingConverter()
-                    .fingerprintNormalized(normalized);
-            var catalogDifferences = staged.accountPlanCatalog().destinationFingerprint().differences(reopenedCatalog);
-            if (!catalogDifferences.isEmpty()) {
-                throw new IOException("Activated account-plan catalogue fingerprint mismatch: "
-                        + String.join("; ", catalogDifferences));
-            }
+            verifyFingerprint(staged.durableFingerprint(),
+                    new AccountingCoreStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableCompanyDetailsFingerprint(),
+                    new CompanyDetailsStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableAccountingDimensionsFingerprint(),
+                    new AccountingDimensionsStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableAccountingTemplatesFingerprint(),
+                    new AccountingTemplatesStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableCustomerRegisterFingerprint(),
+                    new CustomerRegisterStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableSupplierRegisterFingerprint(),
+                    new SupplierRegisterStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableProductRegisterFingerprint(),
+                    new ProductRegisterStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableCustomerInvoiceFingerprint(),
+                    new CustomerInvoiceStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableCustomerCreditInvoiceFingerprint(),
+                    new CustomerCreditInvoiceStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durablePeriodicInvoiceFingerprint(),
+                    new PeriodicInvoiceStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durablePaymentFingerprint(),
+                    new PaymentStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableSupplierInvoiceFingerprint(),
+                    new SupplierInvoiceStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableSupplierCreditInvoiceFingerprint(),
+                    new SupplierCreditInvoiceStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableSaleDocumentFingerprint(),
+                    new SaleDocumentStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durablePurchaseOrderFingerprint(),
+                    new PurchaseOrderStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableStockDocumentFingerprint(),
+                    new StockDocumentStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableOwnReportFingerprint(),
+                    new OwnReportStagingConverter().fingerprintNormalized(normalized));
+            verifyFingerprint(staged.durableAccountPlanCatalogFingerprint(),
+                    new AccountPlanCatalogStagingConverter().fingerprintNormalized(normalized));
         } catch (SQLException failure) {
             throw new IOException("Could not read the activated catalog", failure);
+        }
+    }
+
+    private static void verifyFingerprint(SemanticFingerprint verified, SemanticFingerprint reopened)
+            throws IOException {
+        var differences = verified.differences(reopened);
+        if (!differences.isEmpty()) {
+            throw new IOException("Activated catalog fingerprint mismatch: " + String.join("; ", differences));
         }
     }
 
