@@ -605,14 +605,17 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   activation, refuses retry and reopens the retained legacy and staged/active normalized
   catalogs with matching accounting-core fingerprints. Linux: 11 activation/recovery tests passed.
 - [ ] Make supported legacy activation an explicit verified staging operation;
-  preserve original sources and rollback archives, including failure recovery. Post-swap
-  verification failure and operator recovery still require coverage.
+  preserve original sources and rollback archives, including failure recovery.
+  Operator recovery and the production integration still require verification.
 - [ ] Remove legacy domain persistence from normal GUI/CLI runtime; retain the
   historical reader only in the migration/restore compatibility boundary.
 - [x] Keep the staging recovery signal until the reopened active catalog passes verification.
   An injected post-swap verification failure preserves the active files, retained source and
   rollback ZIP, reports their paths and blocks migration retry. The successful v1.0.1 path
-  still removes staging. Linux: 7 focused activation and migration tests passed.
+  still removes staging. The reopened active catalog must now also pass the packaged
+  schema-history check and match every domain fingerprint already verified in staging.
+  On the real v1.0.1 fixture an injected post-swap company-detail change blocks opening
+  and leaves the retained source and extracted rollback ZIP contents byte-identical.
 - [ ] Audit packaged resources and normal runtime paths for domain object SQL and
   serialized domain payloads; keep `bookkeeping.config` GUI preferences out of
   scope as specified by the design, not as an accidental blocker.
