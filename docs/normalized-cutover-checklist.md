@@ -695,6 +695,11 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   template fingerprints before marking it format 3. File tests verify the marker,
   exact ordered templates and lookups, no legacy tables, triggers or object columns,
   and refusal to modify an existing destination. No demo company is created here.
+- [x] Install a verified fresh catalog for an exclusive, explicit caller. The move
+  refuses an existing `db` directory and leaves other data-directory files alone.
+  Reopen at the installed path and recheck the marker, schema history and fingerprints
+  before allowing startup. An injected post-move change leaves the recovery marker
+  and blocks ordinary opening. This is a service only, not a startup change.
 - [ ] Use the verified fresh-catalog initializer in normal startup at the coordinated
   cutover. Packaged new-install and first-run company/year workflows still need evidence.
 - [x] Reject future application data formats in CLI dispatch before selecting either
