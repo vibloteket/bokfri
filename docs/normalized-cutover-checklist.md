@@ -369,6 +369,13 @@ JSON/PDF parity checks. SQL is rolled back, pending reads interlock the host, an
 balancing entries or export UI are added. These bounded views do not complete legacy report parity,
 production integration, accounting gates or G2/G3.
 
+- [x] Bind own-report listing and capture to the existing company/year report lease.
+  The same rollback-only read boundary checks current year bounds and scopes stable
+  report IDs to the selected company. The date interval can still span that company's
+  years. Tests verify exact figures, selection replacement, refusal after an uncertain
+  commit, and rendering the detached snapshot after close with legacy JDBC trapped.
+  This is owner API coverage, not an installed GUI action or report editing.
+
 The opt-in workspace also supports [explicit empty-year creation](normalized-year-creation.md)
 for an existing selected company/year, with preview/confirmation and shared uncertainty
 blocking. An existing company with zero years can also use the guarded
