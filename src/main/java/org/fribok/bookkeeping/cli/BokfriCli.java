@@ -1864,13 +1864,20 @@ public class BokfriCli implements Runnable {
         @Option(names = "--file", required = true) java.nio.file.Path file;
         @Option(names = "--target-data-dir", required = true) java.nio.file.Path targetDataDirectory;
         @Option(names = "--overwrite", description = "Replace an existing target database") boolean overwrite;
+        @Option(names = "--normalized-only", description = "Accept only format 3 and require a new target directory")
+        boolean normalizedOnly;
         @Option(names = "--commit", description = "Perform the restore") boolean commit;
         @Override public Integer call() {
             BokfriCli root = command.parent;
+            if (normalizedOnly && overwrite) {
+                throw new CliException("BACKUP_RESTORE_FAILED", "--normalized-only cannot be combined with --overwrite");
+            }
             ResolvedContext context = root.resolveContext(false, false);
             try {
-                BackupRestorePlan plan = new BackupService(context.dataDir()).restore(file,
-                        targetDataDirectory, overwrite, commit);
+                var service = new BackupService(context.dataDir());
+                BackupRestorePlan plan = normalizedOnly
+                        ? service.restoreNormalizedCopy(file, targetDataDirectory, commit)
+                        : service.restore(file, targetDataDirectory, overwrite, commit);
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("archive", plan.archive().toString());
                 result.put("targetDataDirectory", plan.targetDataDirectory().toString());
@@ -1882,8 +1889,9 @@ public class BokfriCli implements Runnable {
                         : "Backup restore preview; no changes written");
                 return 0;
             } catch (java.nio.file.FileAlreadyExistsException exception) {
-                throw new CliException("BACKUP_RESTORE_TARGET_EXISTS",
-                        "Target database already exists; use --overwrite to replace it", exception);
+                throw new CliException("BACKUP_RESTORE_TARGET_EXISTS", normalizedOnly
+                        ? "Target directory already exists; choose a new directory"
+                        : "Target database already exists; use --overwrite to replace it", exception);
             } catch (Exception exception) {
                 throw new CliException("BACKUP_RESTORE_FAILED", exception.getMessage(), exception);
             }
