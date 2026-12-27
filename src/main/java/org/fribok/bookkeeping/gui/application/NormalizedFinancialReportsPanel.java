@@ -2,14 +2,20 @@ package org.fribok.bookkeeping.gui.application;
 
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.application.NormalizedFinancialReports;
+import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.service.report.FinancialReportSnapshotPdf;
+import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.GridLayout;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Map;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -29,7 +35,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 
 /**
- * Explicit read-only trial balance and account ledger. Background JDBC, EDT UI, no report defaults.
+ * Explicit read-only financial reports. Background JDBC, EDT UI, no report defaults.
  */
 public final class NormalizedFinancialReportsPanel extends JPanel implements AutoCloseable {
     private enum Kind {
@@ -39,7 +45,8 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         INCOME,
         VAT,
         VAT_DECLARATION,
-        VAT_SETTLEMENT_PREVIEW
+        VAT_SETTLEMENT_PREVIEW,
+        OWN
     }
 
     private record KindChoice(Kind value) {
@@ -55,6 +62,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                 case VAT -> "vatcompat";
                                 case VAT_DECLARATION -> "vatdeclaration";
                                 case VAT_SETTLEMENT_PREVIEW -> "vatsettlementpreview";
+                                case OWN -> "own";
                             });
         }
     }
@@ -67,8 +75,20 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         }
     }
 
+    private record OwnReportChoice(NormalizedOwnReportStore.Summary value) {
+        public String toString() {
+            return value == null
+                    ? text("chooseown")
+                    : text("ownid") + " " + value.id() + " : " + raw(value.name());
+        }
+    }
+
     private final JComboBox<KindChoice> kind = new JComboBox<>();
     private final JComboBox<AccountChoice> account = new JComboBox<>();
+    private final JComboBox<OwnReportChoice> ownReport = new JComboBox<>();
+    private final JLabel choiceLabel = new JLabel();
+    private final CardLayout choiceLayout = new CardLayout();
+    private final JPanel choiceField = new JPanel(choiceLayout);
     private final JTextField from = new JTextField();
     private final JTextField to = new JTextField();
     private final JButton load = new JButton(text("load"));
@@ -133,6 +153,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         setName("workspace-financial-reports");
         kind.setName("financial-report-kind");
         account.setName("financial-report-account");
+        ownReport.setName("financial-report-own-report");
         from.setName("financial-report-from");
         to.setName("financial-report-to");
         load.setName("financial-report-load");
@@ -150,7 +171,9 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         kind.addItem(new KindChoice(Kind.VAT));
         kind.addItem(new KindChoice(Kind.VAT_DECLARATION));
         kind.addItem(new KindChoice(Kind.VAT_SETTLEMENT_PREVIEW));
+        kind.addItem(new KindChoice(Kind.OWN));
         account.addItem(new AccountChoice(null));
+        ownReport.addItem(new OwnReportChoice(null));
         header.setEditable(false);
         status.setEditable(false);
         header.setLineWrap(true);
@@ -158,11 +181,14 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         status.setLineWrap(true);
         status.setWrapStyleWord(true);
         JPanel fields = new JPanel(new GridLayout(2, 4, 8, 8));
-        for (String key : new String[] {"kind", "account", "from", "to"}) {
-            fields.add(new JLabel(text(key)));
-        }
+        fields.add(new JLabel(text("kind")));
+        fields.add(choiceLabel);
+        fields.add(new JLabel(text("from")));
+        fields.add(new JLabel(text("to")));
         fields.add(kind);
-        fields.add(account);
+        choiceField.add(account, "account");
+        choiceField.add(ownReport, "own");
+        fields.add(choiceField);
         fields.add(from);
         fields.add(to);
         JPanel top = new JPanel(new BorderLayout());
@@ -181,6 +207,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         add(footer, BorderLayout.SOUTH);
         kind.addActionListener(e -> invalidateReport());
         account.addActionListener(e -> invalidateReport());
+        ownReport.addActionListener(e -> invalidateReport());
         DocumentListener edits =
                 new DocumentListener() {
                     public void insertUpdate(DocumentEvent e) {
@@ -261,6 +288,8 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         kind.setSelectedIndex(0);
         account.removeAllItems();
         account.addItem(new AccountChoice(null));
+        ownReport.removeAllItems();
+        ownReport.addItem(new OwnReportChoice(null));
         from.setText("");
         to.setText("");
     }
@@ -273,16 +302,27 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     }
 
     private void load() {
-        if (!available() || selectedKind() != Kind.LEDGER) return;
+        if (!available()) return;
         var reports = selection.reports();
-        run(
-                reports::accounts,
-                values -> {
-                    account.removeAllItems();
-                    account.addItem(new AccountChoice(null));
-                    for (var value : values) account.addItem(new AccountChoice(value));
-                    status.setText(text("loaded") + " " + values.size());
-                });
+        if (selectedKind() == Kind.LEDGER) {
+            run(
+                    reports::accounts,
+                    values -> {
+                        account.removeAllItems();
+                        account.addItem(new AccountChoice(null));
+                        for (var value : values) account.addItem(new AccountChoice(value));
+                        status.setText(text("loaded") + " " + values.size());
+                    });
+        } else if (selectedKind() == Kind.OWN) {
+            ownReport.removeAllItems();
+            ownReport.addItem(new OwnReportChoice(null));
+            run(
+                    reports::ownReports,
+                    values -> {
+                        for (var value : values) ownReport.addItem(new OwnReportChoice(value));
+                        status.setText(text("ownloaded") + " " + values.size());
+                    });
+        }
     }
 
     private void generate() {
@@ -393,6 +433,21 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                             + " "
                                             + report.result());
                             status.setText(text("generated"));
+                        });
+            } else if (selectedKind() == Kind.OWN) {
+                var choice = (OwnReportChoice) ownReport.getSelectedItem();
+                if (choice == null || choice.value() == null) {
+                    throw new IllegalArgumentException(text("chooseown"));
+                }
+                long id = choice.value().id();
+                if (last.isBefore(first)) {
+                    throw new IllegalArgumentException(text("owninvaliddates"));
+                }
+                run(
+                        () -> reports.ownReport(id, first, last),
+                        value -> {
+                            if (value.isPresent()) showOwnReport(value.orElseThrow());
+                            else status.setText(text("ownmissing"));
                         });
             } else if (selectedKind() == Kind.VAT_SETTLEMENT_PREVIEW) {
                 run(
@@ -529,6 +584,27 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
             status.setText(text("failed") + " " + failure.getMessage());
             controls();
         }
+    }
+
+    private void showOwnReport(NormalizedOwnReportPdf.Snapshot snapshot) {
+        var figures = snapshot.figures();
+        var summary = figures.definition().summary();
+        model.setColumnIdentifiers(new String[] {text("account"), text("ownbudget"),
+            text("ownactual"), text("owndeviation")});
+        for (int number : new TreeSet<>(figures.deviation().keySet())) {
+            model.addRow(new Object[] {number, ownAmount(figures.budget(), number),
+                ownAmount(figures.actual(), number), ownAmount(figures.deviation(), number)});
+        }
+        header.setText(text("ownid") + " " + summary.id() + " : " + raw(summary.name()) + "\n"
+                + text("context") + " : " + selection.company().id() + " / " + selection.year().id()
+                + " / " + raw(snapshot.company()) + "\n"
+                + text("period") + " : " + figures.from() + " - " + figures.to() + "\n"
+                + text("ownmeaning"));
+        status.setText(text("generated") + " " + model.getRowCount());
+    }
+
+    private static String ownAmount(Map<Integer, BigDecimal> amounts, int account) {
+        return amounts.getOrDefault(account, BigDecimal.ZERO).stripTrailingZeros().toPlainString();
     }
 
     private static String settlementAmounts(java.util.List<VatSettlementAmounts.Finding> findings) {
@@ -754,14 +830,22 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         from.setEnabled(enabled && selectedKind() != Kind.BALANCE);
         to.setEnabled(enabled);
         account.setEnabled(enabled && selected == Kind.LEDGER);
-        load.setEnabled(enabled && selected == Kind.LEDGER);
+        ownReport.setEnabled(enabled && selected == Kind.OWN);
+        String choiceKey = selected == Kind.OWN ? "own" : "account";
+        choiceLabel.setText(text(choiceKey));
+        choiceLabel.setLabelFor(selected == Kind.OWN ? ownReport : account);
+        choiceLayout.show(choiceField, choiceKey);
+        load.setEnabled(enabled && (selected == Kind.LEDGER || selected == Kind.OWN));
+        load.setText(text(selected == Kind.OWN ? "ownload" : "load"));
         var choice = (AccountChoice) account.getSelectedItem();
+        var reportChoice = (OwnReportChoice) ownReport.getSelectedItem();
         generate.setEnabled(
                 enabled
                         && selected != null
                         && (selectedKind() == Kind.BALANCE || !from.getText().isBlank())
                         && !to.getText().isBlank()
-                        && (selected != Kind.LEDGER || (choice != null && choice.value() != null)));
+                        && (selected != Kind.LEDGER || (choice != null && choice.value() != null))
+                        && (selected != Kind.OWN || (reportChoice != null && reportChoice.value() != null)));
         rows.setEnabled(enabled);
     }
 
