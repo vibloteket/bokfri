@@ -159,6 +159,24 @@ source/fixture evidence and an acceptance test.
   `main` and merging #370, both GUI flows and their resource strings were retained.
   The combined Linux/Xvfb suite passed at font scale 2 (31 unit and 29 integration
   tests), including invoice creation, supplier credit posting, rounding and native SRU input.
+- [x] In the opt-in workspace, create and journal a 125.00 supplier invoice, register
+  and journal a 25.00 outpayment, and issue and journal the remaining 100.00 credit.
+  Close the workspace, execute HSQLDB `SHUTDOWN`, verify the file lock is gone and
+  reopen the existing file with the legacy singleton JDBC trapped. The reopened GUI
+  shows the booked source and credit link and zero invoice balance. The selected
+  year's three vouchers have exact 2440/1930/4010/2641 movements; the payment allocation,
+  journal counters and empty second-company registers/ledger are verified. The focused
+  Linux/Xvfb suite passed (14 integration and 13 unit tests) against the combined
+  invoice and supplier-credit GUI branches. This uses a fresh format-3 fixture; it is
+  not packaged-build evidence.
+- [x] The same restart test now covers the customer GUI: book a 125.00 invoice, a
+  25.00 inpayment and a 100.00 credit. Reopen after explicit HSQLDB shutdown and
+  verify zero customer balance, booked credit and payment links, journal counters,
+  company isolation and exact 1510/1930/3010/2611 movements. The credit voucher also
+  preserves a zero-value row without an account. Both directions now seed a prior year
+  in the same company and verify its only voucher, including date and account movements,
+  survives unchanged. The suite on `a2c7bfd2` plus these tests passed under Linux/Xvfb
+  (16 integration and 13 unit tests), including the separate v1.0.1 migration test.
 - [x] Add bounded supplier invoice/credit stable-ID snapshot replacement and deletion, with
   atomic inserts, updates, deletes and booking primitives. Require caller-owned transactions;
   preserve header identities/legacy IDs, raw nullable accounts/totals, ordered rows, main/manual
