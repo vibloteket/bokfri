@@ -39,16 +39,25 @@ function Invoke-Msi {
     param([string]$Operation, [string[]]$Arguments)
 
     $log = Join-Path $testRoot "$Operation.log"
+    Write-Host "MSI: starting $Operation (log: $log)"
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new('msiexec.exe')
     $startInfo.UseShellExecute = $false
     foreach ($argument in ($Arguments + @('/qn', '/norestart', '/l*v', $log))) {
         $startInfo.ArgumentList.Add($argument)
     }
     $process = [System.Diagnostics.Process]::Start($startInfo)
-    $process.WaitForExit()
-    if ($process.ExitCode -notin @(0, 3010)) {
-        throw "$Operation failed with msiexec exit code $($process.ExitCode)"
+    try {
+        if (-not $process.WaitForExit(180000)) {
+            # This is the client started by the test, not the Windows Installer service.
+            if (-not $process.HasExited) { $process.Kill() }
+            throw "$Operation timed out waiting for msiexec (log: $log)"
+        }
+        if ($process.ExitCode -notin @(0, 3010)) {
+            throw "$Operation failed with msiexec exit code $($process.ExitCode) (log: $log)"
+        }
+        Write-Host "MSI: $Operation exited with code $($process.ExitCode)"
     }
+    finally { $process.Dispose() }
 }
 
 function Get-MsiValue {
@@ -120,6 +129,7 @@ function Assert-Installed {
     if ($resolved.Source -ne $command) {
         throw "$CliCommand resolved to $($resolved.Source), expected $command"
     }
+    Write-Host "MSI: checking installed command $($resolved.Source)"
     $versionOutput = & $resolved.Source --format json version 2>&1
     if ($LASTEXITCODE -ne 0 -or ($versionOutput | Out-String | ConvertFrom-Json).title -ne 'Bokfri') {
         throw "Installed CLI version command failed: $versionOutput"
@@ -151,12 +161,14 @@ Set-Content -LiteralPath $customMarker -Value 'Unrelated files must survive upgr
 $installedMsi = $null
 $passed = $false
 try {
+    Write-Host 'MSI: checking the directory chooser'
     Assert-DirectoryChooser
 
     Invoke-Msi default-install @('/i', $msiPath)
     $installedMsi = $msiPath
     Assert-Installed $defaultRoot
     if ($PortableZip) {
+        Write-Host 'MSI: checking the Portable ZIP against the installed package'
         & "$PSScriptRoot/TestWindowsPortable.ps1" -Zip $PortableZip -InstalledRoot $defaultRoot `
             -AppName $AppName -CliName $CliName -AppSubdir $AppSubdir
     }
