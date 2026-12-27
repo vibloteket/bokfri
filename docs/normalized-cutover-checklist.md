@@ -364,7 +364,14 @@ production integration, accounting gates or G2/G3.
   report IDs to the selected company. The date interval can still span that company's
   years. Tests verify exact figures, selection replacement, refusal after an uncertain
   commit, and rendering the detached snapshot after close with legacy JDBC trapped.
-  This is owner API coverage, not an installed GUI action or report editing.
+  This owner API does not write report definitions.
+- [x] In the [guarded financial-report tab](normalized-financial-reports.md#guarded-own-report-figures),
+  explicitly load and choose a company-scoped own-report ID and both dates. Show
+  exact budget, actual and deviation. A real-display test verifies that changing
+  dates during a pending read discards its result, replacing the company clears
+  old choices, and the database is unchanged with legacy JDBC trapped.
+  The table can use the existing displayed-snapshot PDF export; rendering the
+  legacy layout from the GUI and report editing remain separate.
 
 The opt-in workspace also supports [explicit empty-year creation](normalized-year-creation.md)
 for an existing selected company/year, with preview/confirmation and shared uncertainty

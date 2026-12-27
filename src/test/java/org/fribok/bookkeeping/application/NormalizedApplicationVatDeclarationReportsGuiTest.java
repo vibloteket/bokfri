@@ -57,7 +57,7 @@ class NormalizedApplicationVatDeclarationReportsGuiTest {
             try (var h = new Host(owner.select(71, 11), dir.resolve("vat.pdf"));
                     var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
                 assertEquals(0, edt(() -> h.kind().getSelectedIndex()));
-                assertEquals(8, edt(() -> h.kind().getItemCount()));
+                assertEquals(text("own"), edt(() -> h.kind().getItemAt(8).toString()));
                 assertEquals(
                         text("vatsettlementpreview"), edt(() -> h.kind().getItemAt(7).toString()));
                 assertEquals(text("vatcompat"), edt(() -> h.kind().getItemAt(5).toString()));
