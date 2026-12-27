@@ -231,8 +231,9 @@ source/fixture evidence and an acceptance test.
   reached the hit target but did not deliver the press; its screenshot showed the
   modal chooser without its main window. The factory GUI test now shows the owner
   before opening the chooser. The same 25 tests passed locally at each scale again;
-  CI still needs to confirm the change. Full create-to-credit reconciliation after
-  database restart remains open.
+  Later, #375 passed CI on Linux, Windows and macOS and verified both guarded flows
+  from invoice creation and posting through partial payment and credit after a full
+  file shutdown/reopen. This does not cover standard GUI startup.
 - [x] Payment stores expose company-scoped SQL identities for booking. Both directions
   reject ambiguous business numbers, cross-company identities and already-booked rows;
   a late failure writing the difference snapshot rolls back the main snapshot and entered
@@ -566,8 +567,13 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
 - [ ] Exercise the normalized GUI backup/restore paths, not only physical ZIP helpers.
   `SSBackup`/`SSBackupDatabase` still use object streams: distinguish metadata
   compatibility from serialized domain payloads and isolate historical readers.
-- [ ] Restore old supported backups through the documented migration boundary and
-  restore new normalized backups without legacy domain deserialization.
+- [x] Document the [separate-directory historical restore](historical-backup-restore.md)
+  through the explicit CLI migration boundary. On Linux, an assembled JAR verified,
+  previewed, restored and normalized the v1.0.1 and v1.3.0 full backups without changing
+  either archive. The reopened v1.3.0 copy matched the release's ledger, balance sheet
+  and income statement. This covers the named fixtures, not all historical archives.
+- [ ] Verify the normal GUI and CLI restore paths for normalized backups without
+  legacy domain deserialization at cutover.
 - [ ] Pass full headless and GUI-enabled tests, assembled-JAR smoke, fresh-install,
   upgrade, rollback/interruption and reopen checks on Linux, Windows and macOS.
   Current headless success with GUI skips does not satisfy this gate.
@@ -581,8 +587,14 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   30-decimal ledger/opening balances. All 32 focused Linux schema tests passed.
   This covers the SQL runner, not historical Java migration or production upgrades.
 
-- [ ] Initialize genuinely new databases with normalized schema/defaults only;
-  no domain `OTHER` columns and no legacy trigger/table bootstrap.
+- [x] Prepare an explicitly requested new format-3 staging directory with the
+  complete packaged schema history, six BAS 2026 templates and typed shared
+  lookups. The service reopens the file database and verifies core/lookup and
+  template fingerprints before marking it format 3. File tests verify the marker,
+  exact ordered templates and lookups, no legacy tables, triggers or object columns,
+  and refusal to modify an existing destination. No demo company is created here.
+- [ ] Use the verified fresh-catalog initializer in normal startup at the coordinated
+  cutover. Packaged new-install and first-run company/year workflows still need evidence.
 - [x] Reject future application data formats in CLI dispatch before selecting either
   persistence implementation. A file-backed format-4 fixture retains its marker,
   schema and data after refusal. Format-2 initialization and migrated format-3 reads
