@@ -1,9 +1,11 @@
 package org.fribok.bookkeeping.application;
 
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader.History;
 import org.fribok.bookkeeping.service.report.FinancialReportService;
+import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
 import org.fribok.bookkeeping.service.vat.VatSettlementDiagnostics;
 import org.fribok.bookkeeping.service.vat.VatSettlementDimensionDiagnostics;
@@ -19,6 +21,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /** Lease-owned read-only financial calculations with explicit selected-year account resolution. */
 public final class NormalizedFinancialReports implements AutoCloseable {
@@ -332,6 +335,46 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         this.gate = gate;
         this.clock = clock;
         this.selection = selection;
+    }
+
+    /** Lists immutable own-report summaries for the selected company. Run off EDT. */
+    public List<NormalizedOwnReportStore.Summary> ownReports() throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            return new NormalizedOwnReportStore(connection).list(selection.company().id());
+        });
+    }
+
+    /**
+     * Captures a detached own report for a stable SQL ID in the selected company. Account
+     * eligibility uses the selected year; the explicit date interval may span years of that
+     * company. Returns empty for a missing or foreign ID. Run off EDT and render after return.
+     */
+    public Optional<NormalizedOwnReportPdf.Snapshot> ownReport(long id, LocalDate from, LocalDate to)
+            throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            return NormalizedOwnReportPdf.capture(
+                    connection, selection.company().id(), selection.year().id(), id, from, to);
+        });
+    }
+
+    private void requireOwnReportYear(Connection connection) throws SQLException {
+        var year = selection.year();
+        try (var query = connection.prepareStatement("""
+                SELECT y.starts_on,y.ends_on FROM accounting_year y
+                JOIN company c ON c.id=y.company_id WHERE c.legacy_id=? AND y.legacy_id=?
+                """)) {
+            query.setInt(1, selection.company().id());
+            query.setInt(2, year.id());
+            try (var row = query.executeQuery()) {
+                if (!row.next()
+                        || !Objects.equals(year.from(), row.getObject(1, LocalDate.class))
+                        || !Objects.equals(year.to(), row.getObject(2, LocalDate.class))) {
+                    throw new SQLException("Selected own-report year changed or no longer belongs to company");
+                }
+            }
+        }
     }
 
     /** Explicit account catalogue read; inactive accounts remain reportable. Run off EDT. */
