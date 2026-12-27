@@ -189,6 +189,11 @@ byggprocessen.
 
 För att kontrollera en äldre Bokfri-backup utan att ersätta din aktiva databas,
 se [återställning till en separat katalog](docs/historical-backup-restore.md).
+För en backup i format 3, använd `bokfri backup restore --normalized-only --file kopia.zip
+--target-data-dir ny-katalog`. Målkatalogen får inte finnas, men dess överordnade katalog
+måste finnas. Utan `--commit` förhandsgranskas arkivet och målet. Med `--commit` valideras
+schemat i en tillfällig katalog innan kopian installeras. Äldre arkiv avvisas utan
+att Java-serialiserade metadata läses; `--overwrite` kan inte användas med detta alternativ.
 
 Direkt migrering från det mycket gamla databasformatet `bookkeeper.db` från
 tiden före HSQLDB stöds inte. Sådana data måste först flyttas med en historisk
