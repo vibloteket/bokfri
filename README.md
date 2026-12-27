@@ -95,6 +95,9 @@ bokfri own-report show --id 1 --from 2026-01-01 --to 2026-12-31 --format json
 ```
 
 Kommandona läser databasen utan att uppgradera den eller ändra det sparade valet.
+Lägg till `--output rapport.pdf` för att även spara rapporten som PDF. Exporten
+skriver inte över befintliga filer och kräver en målmapp på ett filsystem med
+stöd för hårda länkar.
 
 Skrivande arbetsflöden kan normalt valideras eller förhandsgranskas med
 `validate`, `--dry-run` eller genom att utelämna `--commit`. Läs den
