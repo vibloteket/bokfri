@@ -8,6 +8,7 @@ import se.swedsoft.bookkeeping.data.SSInvoice;
 import se.swedsoft.bookkeeping.data.SSPeriodicInvoice;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 import se.swedsoft.bookkeeping.data.SSVoucherRow;
+import se.swedsoft.bookkeeping.data.base.SSSaleRow;
 import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 
@@ -119,6 +120,99 @@ class PeriodicInvoiceSnapshotPreservationTest {
             assertThat(new PeriodicInvoiceStagingConverter().fingerprintNormalized(normalized))
                     .isEqualTo(expected);
         }
+    }
+
+    @Test
+    void readsDetachedPendingInvoiceGraphAfterFileReopenWithoutApplyingDefaults() throws Exception {
+        String url = "jdbc:hsqldb:file:" + directory.resolve("pending-graph") + ";shutdown=true";
+        LocalDate scheduled = LocalDate.of(2026, 4, 1);
+        BigDecimal exact = new BigDecimal("123.456789012345678901234567890123");
+        var converter = new PeriodicInvoiceStagingConverter();
+        SemanticFingerprint original;
+        try (var legacy = legacy(); var normalized = DriverManager.getConnection(url, "sa", "");
+                var ignored = new LegacyState()) {
+            initialize(normalized, 20);
+            var series = fixture(true);
+            addInstallment(series, 6, scheduled, false);
+            var invoice = series.getInvoices().getLast();
+            invoice.setText("Stored installment text ");
+            invoice.setLocalDueDate(scheduled.plusDays(29));
+            invoice.setDelayInterest(exact);
+            invoice.setOrderNumbers("44,45");
+            var row = new SSSaleRow();
+            row.setDescription("First line");
+            row.setUnitprice(exact);
+            row.setQuantity(new BigDecimal("2.5"));
+            row.setProjectNr("STORED");
+            invoice.getRows().add(row);
+            var secondRow = new SSSaleRow();
+            secondRow.setDescription("Second line");
+            invoice.getRows().add(secondRow);
+            var address = new SSAddress();
+            address.setName("Stored delivery");
+            invoice.setDeliveryAddress(address);
+            invoice.getDefaultAccounts().put(SSDefaultAccount.Sales, 3020);
+            invoice.getDefaultAccounts().put(SSDefaultAccount.CustomerClaim, null);
+            var voucher = series.getStoredTemplate().getStoredVoucher();
+            invoice.setVoucher(voucher);
+            addInstallment(series, 7, scheduled, false);
+            seed(legacy, 11, 71, series);
+            seed(legacy, 12, 72, series);
+            original = converter.convert(legacy, normalized).sourceFingerprint();
+        }
+        NormalizedPeriodicInvoiceStore.PendingSnapshot captured;
+        try (var normalized = DriverManager.getConnection(url + ";ifexists=true", "sa", "");
+                var ignored = new LegacyState()) {
+            var store = new NormalizedPeriodicInvoiceStore(normalized);
+            long id = store.list(71).getFirst().id();
+            assertThatThrownBy(() -> store.pendingSnapshot(71, id, 2, scheduled))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("caller-owned serializable");
+            normalized.setAutoCommit(false);
+            assertThatThrownBy(() -> store.pendingSnapshot(71, id, 2, scheduled))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("caller-owned serializable");
+            normalized.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+            assertThat(store.pendingSnapshot(72, id, 2, scheduled)).isEmpty();
+            assertThat(store.pendingSnapshot(71, id, 2, scheduled.minusDays(1))).isEmpty();
+            assertThat(store.pendingSnapshot(71, id, 0, scheduled)).isEmpty();
+            assertThat(store.pendingSnapshot(71, id, -1, scheduled)).isEmpty();
+            var bare = store.pendingSnapshot(71, id, 3, scheduled).orElseThrow();
+            assertThat(bare.voucher()).isEmpty();
+            assertThat(bare.addresses()).isEmpty();
+            assertThat(bare.defaultAccounts()).isEmpty();
+            captured = store.pendingSnapshot(71, id, 2, scheduled).orElseThrow();
+            assertThat(converter.fingerprintNormalized(normalized)).isEqualTo(original);
+            try (var update = normalized.prepareStatement("""
+                    UPDATE periodic_invoice_added_state SET added=NULL WHERE periodic_invoice_id=? AND invoice_number=6
+                    """)) {
+                update.setLong(1, id);
+                assertThat(update.executeUpdate()).isEqualTo(1);
+            }
+            assertThat(store.pendingSnapshot(71, id, 2, scheduled)).isEmpty();
+            normalized.rollback();
+        }
+        assertThat(captured.installment().installmentNumber()).isEqualTo(6);
+        assertThat(captured.installment().scheduledDate()).isEqualTo(scheduled);
+        assertThat(captured.details().dueDate()).isEqualTo(scheduled.plusDays(29));
+        assertThat(captured.details().text()).isEqualTo("Stored installment text ");
+        assertThat(captured.details().delayInterest()).isEqualByComparingTo(exact);
+        assertThat(captured.details().orderNumbers()).isEqualTo("44,45");
+        assertThat(captured.lines()).extracting(NormalizedPeriodicInvoiceStore.Line::description)
+                .containsExactly("First line", "Second line");
+        assertThat(captured.lines().getFirst().unitPrice()).isEqualByComparingTo(exact);
+        assertThat(captured.lines().getFirst().project()).isEqualTo("STORED");
+        assertThat(captured.lines().getLast().unitPrice()).isNull();
+        assertThat(captured.addresses()).containsExactly(new NormalizedPeriodicInvoiceStore.Address(
+                "delivery", "Stored delivery", "", "", "", "", ""));
+        assertThat(captured.defaultAccounts()).containsExactly(
+                new NormalizedPeriodicInvoiceStore.DefaultAccount("CustomerClaim", null),
+                new NormalizedPeriodicInvoiceStore.DefaultAccount("Sales", 3020));
+        var voucher = captured.voucher().orElseThrow();
+        assertThat(voucher.number()).isEqualTo(41);
+        assertThat(voucher.lines()).hasSize(2);
+        assertThat(voucher.lines().getFirst().debit()).isEqualByComparingTo("123.4567");
+        assertThat(voucher.lines().getFirst().editedAt().getNano()).isEqualTo(123456789);
+        assertThat(voucher.lines().getLast().debit()).isNull();
+        assertThatThrownBy(() -> captured.lines().clear()).isInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test
