@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.fribok.bookkeeping.application.NormalizedApplicationYearCreationTest.Fixture;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Draft;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Row;
+import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.*;
@@ -166,6 +167,59 @@ class NormalizedApplicationFinancialReportsTest {
     }
 
     @Test
+    void ownReportWritesAreScopedAndRejectStaleDefinitionsAndRetiredLeases() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var before = f.snapshot();
+            var draft = new NormalizedOwnReportStore.Draft("Sales", null, null, List.of(
+                    new NormalizedOwnReportStore.Heading(0, "HEADING1", "Revenue", List.of())));
+            var first = owner.select(71, 11).reports();
+            var saved = first.createOwnReport(draft);
+            long id = saved.summary().id();
+            assertEquals(Optional.of(saved), first.ownReportDefinition(id));
+            var other = owner.select(72, 12).reports();
+            int opens = f.opens.get();
+            assertThrows(SQLException.class, () -> first.createOwnReport(draft));
+            assertEquals(opens, f.opens.get());
+            assertTrue(other.ownReportDefinition(id).isEmpty());
+            assertThrows(SQLException.class, () -> other.replaceOwnReport(saved, draft));
+            assertThrows(SQLException.class, () -> other.deleteOwnReport(saved));
+            assertTrue(other.ownReports().isEmpty());
+            var current = owner.select(71, 11).reports();
+            var replacement = current.replaceOwnReport(saved,
+                    new NormalizedOwnReportStore.Draft("Sales corrected", null, null, saved.headings()));
+            assertEquals(id, replacement.summary().id());
+            assertThrows(SQLException.class, () -> current.deleteOwnReport(saved));
+            assertEquals(Optional.of(replacement), current.ownReportDefinition(id));
+            current.deleteOwnReport(replacement);
+            assertTrue(current.ownReportDefinition(id).isEmpty());
+            assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
+    void uncertainOwnReportCommitBlocksAllActionsBeforeAndAfterDurability() throws Exception {
+        var draft = new NormalizedOwnReportStore.Draft("Sales", null, null, List.of());
+        for (String failure : List.of("before", "after")) {
+            try (var f = new Fixture(); var owner = f.owner()) {
+                var selected = owner.select(71, 11);
+                f.failure = failure;
+                assertThrows(SQLException.class, () -> selected.reports().createOwnReport(draft));
+                assertTrue(owner.isBlocked());
+                int opens = f.opens.get();
+                assertThrows(SQLException.class, () -> selected.reports().createOwnReport(draft));
+                assertThrows(SQLException.class, selected.customers()::documents);
+                assertEquals(opens, f.opens.get());
+                try (var c = f.open()) {
+                    var store = new NormalizedOwnReportStore(c);
+                    assertEquals(failure.equals("after") ? 1 : 0, store.list(71).size());
+                    assertTrue(store.list(72).isEmpty());
+                }
+            }
+        }
+    }
+
+    @Test
     void changedSelectedYearMakesOwnReportReadsFailWithoutRetargeting() throws Exception {
         try (var f = new Fixture(); var owner = f.owner()) {
             var reports = owner.select(71, 11).reports();
@@ -174,6 +228,8 @@ class NormalizedApplicationFinancialReportsTest {
             }
             assertThrows(SQLException.class, reports::ownReports);
             assertThrows(SQLException.class, () -> reports.ownReport(0, FROM, TO));
+            var draft = new NormalizedOwnReportStore.Draft("Refused", null, null, List.of());
+            assertThrows(SQLException.class, () -> reports.createOwnReport(draft));
             assertFalse(owner.isBlocked());
             assertTrue(owner.select(71, 11).reports().ownReports().isEmpty());
         }

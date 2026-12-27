@@ -353,7 +353,12 @@ production integration, accounting gates or G2/G3.
   report IDs to the selected company. The date interval can still span that company's
   years. Tests verify exact figures, selection replacement, refusal after an uncertain
   commit, and rendering the detached snapshot after close with legacy JDBC trapped.
-  This is owner API coverage, not an installed GUI action or report editing.
+  This is owner read API coverage, not an installed GUI action.
+- [x] Load, create, replace and delete own-report definitions through the selected
+  company/year lease. Writes use the shared gate and a serializable transaction;
+  replace/delete recheck the full definition. Focused Linux tests cover foreign and
+  retired leases, changed year bounds, stale definitions and lost commit acknowledgements
+  on both sides of durability. No GUI or CLI editor is wired here.
 
 The opt-in workspace also supports [explicit empty-year creation](normalized-year-creation.md)
 for an existing selected company/year, with preview/confirmation and shared uncertainty
