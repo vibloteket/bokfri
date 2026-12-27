@@ -3203,8 +3203,9 @@ public class BokfriCli implements Runnable {
                     runtime.database().init(false);
                 }
                 SSInvoice invoice = toInvoice(input, runtime);
-                InvoiceValidationResult validation =
-                        InvoiceValidator.validate(invoice, runtime.getAccounts());
+                InvoiceValidationResult validation = runtime.isNormalized()
+                        ? InvoiceValidator.validateWithProducts(invoice, runtime.getAccounts(), runtime.getProducts())
+                        : InvoiceValidator.validate(invoice, runtime.getAccounts());
                 if (!validation.valid()) {
                     throw invoiceValidationFailure(validation);
                 }

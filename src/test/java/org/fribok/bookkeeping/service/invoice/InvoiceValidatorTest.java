@@ -69,6 +69,42 @@ class InvoiceValidatorTest {
     }
 
     @Test
+    void explicitCatalogueValidatesStockWithoutReadingOrMutatingTheRowProductCache() {
+        SSInvoice invoice = validInvoice();
+        var line = new SSSaleRow(invoice.getRows().getFirst()) {
+            @Override
+            public SSProduct getProduct() {
+                throw new AssertionError("Ambient product lookup");
+            }
+
+            @Override
+            public SSProduct getProduct(List<SSProduct> products) {
+                throw new AssertionError("Mutable product resolver");
+            }
+        };
+        line.setProductNr("ITEM");
+        line.setQuantity(new BigDecimal("0.5"));
+        invoice.setRows(List.of(line));
+        var stock = SSProduct.forPersistence();
+        stock.setNumber("ITEM");
+        stock.setStockProduct(true);
+        var service = SSProduct.forPersistence();
+        service.setNumber("ITEM");
+        var accounts = List.of(new SSAccount(3001));
+
+        assertThat(InvoiceValidator.validateWithProducts(invoice, accounts, List.of(stock)).issues())
+                .extracting(InvoiceValidationIssue::code)
+                .containsExactly("INVOICE_ROW_STOCK_QUANTITY_FRACTIONAL");
+        assertThat(InvoiceValidator.validateWithProducts(invoice, accounts, List.of(service)).valid())
+                .isTrue();
+        assertThat(InvoiceValidator.validateWithProducts(invoice, accounts, List.of(service, stock)).valid())
+                .isTrue();
+        assertThat(line.getQuantity()).isEqualByComparingTo("0.5");
+        line.setProductNr(null);
+        assertThat(InvoiceValidator.validateWithProducts(invoice, accounts, List.of()).valid()).isTrue();
+    }
+
+    @Test
     void acceptsUpToSixQuantityDecimals() {
         SSInvoice invoice = validInvoice();
         invoice.getRows().get(0).setQuantity(new BigDecimal("0.123456"));
