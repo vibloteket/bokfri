@@ -188,6 +188,7 @@ public class BokfriCli implements Runnable {
         new CliCommandTree.Entry("trial-balance", BokfriCli.TrialBalanceCommand.class),
         new CliCommandTree.Entry("balance-sheet", BokfriCli.BalanceSheetCommand.class),
         new CliCommandTree.Entry("income-statement", BokfriCli.IncomeStatementCommand.class),
+        new CliCommandTree.Entry("own-report", OwnReportCommand.class),
         new CliCommandTree.Entry("general-ledger", BokfriCli.GeneralLedgerCommand.class),
         new CliCommandTree.Entry("accounts-receivable", BokfriCli.AccountsReceivableCommand.class),
         new CliCommandTree.Entry("customer-claims", BokfriCli.CustomerClaimsCommand.class),
@@ -3202,8 +3203,9 @@ public class BokfriCli implements Runnable {
                     runtime.database().init(false);
                 }
                 SSInvoice invoice = toInvoice(input, runtime);
-                InvoiceValidationResult validation =
-                        InvoiceValidator.validate(invoice, runtime.getAccounts());
+                InvoiceValidationResult validation = runtime.isNormalized()
+                        ? InvoiceValidator.validateWithProducts(invoice, runtime.getAccounts(), runtime.getProducts())
+                        : InvoiceValidator.validate(invoice, runtime.getAccounts());
                 if (!validation.valid()) {
                     throw invoiceValidationFailure(validation);
                 }
@@ -5524,7 +5526,7 @@ public class BokfriCli implements Runnable {
         return new CliException("VOUCHER_INVALID", first.message(), details);
     }
 
-    private static CliException databaseFailure(Exception exception) {
+    static CliException databaseFailure(Exception exception) {
         if (exception instanceof CliException cliException) {
             return cliException;
         }

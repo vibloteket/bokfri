@@ -24,6 +24,10 @@ public final class LiveDatabaseBackupService {
      * copying whichever live files happen to exist cannot provide this guarantee.
      */
     public BackupDetails create(Path output) throws IOException {
+        return create(output, true);
+    }
+
+    public BackupDetails create(Path output, boolean overwrite) throws IOException {
         Path staging = Files.createTempDirectory("bokfri-snapshot-");
         try {
             Path database = Files.createDirectory(staging.resolve("db"));
@@ -48,7 +52,7 @@ public final class LiveDatabaseBackupService {
             } catch (SQLException exception) {
                 throw new IOException("Could not create a consistent database snapshot", exception);
             }
-            return new BackupService(staging).create(output, true, format);
+            return new BackupService(staging).create(output, overwrite, format);
         } finally {
             try (var paths = Files.walk(staging)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {

@@ -2,11 +2,14 @@ package org.fribok.bookkeeping.service.invoice;
 
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSInvoice;
+import se.swedsoft.bookkeeping.data.SSProduct;
 import se.swedsoft.bookkeeping.data.base.SSSaleRow;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.function.Predicate;
 
 /** UI-independent customer invoice validation. */
 public final class InvoiceValidator {
@@ -17,6 +20,26 @@ public final class InvoiceValidator {
     }
 
     public static InvoiceValidationResult validate(SSInvoice invoice, List<SSAccount> accounts) {
+        return validate(invoice, accounts, row -> {
+            var product = row.getProduct();
+            return product != null && product.isStockProduct();
+        });
+    }
+
+    /** Validates against the caller's company catalogue, without resolving ambient products. */
+    public static InvoiceValidationResult validateWithProducts(
+            SSInvoice invoice, List<SSAccount> accounts, List<SSProduct> products) {
+        var stockByNumber = new HashMap<String, Boolean>();
+        for (var product : products) {
+            if (product.getNumber() != null) {
+                stockByNumber.putIfAbsent(product.getNumber(), product.isStockProduct());
+            }
+        }
+        return validate(invoice, accounts, row -> stockByNumber.getOrDefault(row.getProductNr(), false));
+    }
+
+    private static InvoiceValidationResult validate(
+            SSInvoice invoice, List<SSAccount> accounts, Predicate<SSSaleRow> stockProduct) {
         List<InvoiceValidationIssue> issues = new ArrayList<>();
         if (invoice == null) {
             issues.add(issue("INVOICE_REQUIRED", null, null, "Fakturan saknas."));
@@ -50,8 +73,7 @@ public final class InvoiceValidator {
                     || row.getQuantity().stripTrailingZeros().scale() > 6) {
                 issues.add(issue("INVOICE_ROW_QUANTITY_INVALID", "quantity", rowNumber,
                         "Fakturaradens antal måste vara positivt och ha högst sex decimaler."));
-            } else if (row.getProduct() != null && row.getProduct().isStockProduct()
-                    && row.getQuantity().stripTrailingZeros().scale() > 0) {
+            } else if (stockProduct.test(row) && row.getQuantity().stripTrailingZeros().scale() > 0) {
                 issues.add(issue("INVOICE_ROW_STOCK_QUANTITY_FRACTIONAL", "quantity", rowNumber,
                         "Antalet för en lagerförd produkt måste vara ett heltal."));
             }
