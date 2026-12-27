@@ -247,7 +247,13 @@ source/fixture evidence and an acceptance test.
   catalog with valid schema history (V18+). A file-backed test checks 64-bit report IDs,
   company/year isolation, exact amounts in JSON and text, and unchanged selection/files
   with legacy JDBC trapped. Older schema, legacy and future formats are refused without
-  automatic upgrade. PDF rendering, editing and GUI ownership remain open.
+  automatic upgrade. This CLI does not edit report definitions or export to PDF.
+- [x] Create, replace and delete typed own-report definitions in a caller-owned
+  serializable transaction. Replacement and deletion compare the full scoped snapshot
+  and retain existing report identities on edits. File reopen verifies company isolation,
+  ordered snapshots, nullable fields and exact budgets. Late child insert and parent
+  delete failures roll back only the attempted operation; retry is verified.
+  GUI/CLI editing and write ownership remain open.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
