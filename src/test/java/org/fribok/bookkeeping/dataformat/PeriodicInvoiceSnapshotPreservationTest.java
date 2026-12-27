@@ -74,6 +74,64 @@ class PeriodicInvoiceSnapshotPreservationTest {
     }
 
     @Test
+    void listsOnlyUnambiguousDueInstallmentsForTheSelectedCompanyAfterReopen() throws Exception {
+        String url = "jdbc:hsqldb:file:" + directory.resolve("pending") + ";shutdown=true";
+        LocalDate cutoff = LocalDate.of(2026, 4, 1);
+        SemanticFingerprint expected;
+        try (var legacy = legacy(); var normalized = DriverManager.getConnection(url, "sa", "");
+                var ignored = new LegacyState()) {
+            initialize(normalized, 20);
+            var series = periodic();
+            addInstallment(series, 1, cutoff, false);
+            addInstallment(series, 2, cutoff.plusDays(1), false);
+            addInstallment(series, 3, cutoff.minusDays(1), true);
+            addInstallment(series, 4, cutoff, null);
+            addInstallment(series, 5, cutoff, false);
+            addInstallment(series, 5, cutoff, false);
+            addInstallment(series, null, cutoff, false);
+            addInstallment(series, 6, null, false);
+            addInstallment(series, 7, cutoff, false);
+            series.getStoredAdded().remove(7);
+            seed(legacy, 11, 71, series);
+            var other = periodic();
+            addInstallment(other, 1, cutoff, false);
+            seed(legacy, 12, 72, other);
+            expected = new PeriodicInvoiceStagingConverter().convert(legacy, normalized).sourceFingerprint();
+        }
+        try (var normalized = DriverManager.getConnection(url + ";ifexists=true", "sa", "");
+                var ignored = new LegacyState()) {
+            var store = new NormalizedPeriodicInvoiceStore(normalized);
+            var pending = store.pending(71, cutoff);
+            assertThat(pending).hasSize(1);
+            var row = pending.getFirst();
+            assertThat(row.ordinal()).isZero();
+            assertThat(row.installmentNumber()).isEqualTo(1);
+            assertThat(row.seriesNumber()).isEqualTo(1);
+            assertThat(row.scheduledDate()).isEqualTo(cutoff);
+            assertThat(row.customerNumber()).isEqualTo("C1");
+            assertThat(row.customerName()).isEqualTo("Stored customer");
+            assertThat(store.pending(71, cutoff.plusDays(1)))
+                    .extracting(NormalizedPeriodicInvoiceStore.Pending::installmentNumber)
+                    .containsExactly(1, 2);
+            assertThat(store.pending(72, cutoff)).hasSize(1);
+            assertThat(store.pending(72, cutoff).getFirst().periodicId()).isNotEqualTo(row.periodicId());
+            assertThat(store.pending(99, cutoff)).isEmpty();
+            assertThat(new PeriodicInvoiceStagingConverter().fingerprintNormalized(normalized))
+                    .isEqualTo(expected);
+        }
+    }
+
+    private static void addInstallment(SSPeriodicInvoice series, Integer number, LocalDate date, Boolean added) {
+        var invoice = SSInvoice.forPersistence();
+        invoice.setNumber(number);
+        invoice.setLocalDate(date);
+        invoice.setCustomerNr("C1");
+        invoice.setCustomerName("Stored customer");
+        series.getInvoices().add(invoice);
+        series.getStoredAdded().put(number, added);
+    }
+
+    @Test
     void everyNewDomainDetectsTamperingBeyondTheOldFlatProjection() throws Exception {
         Map<String, String> changes = new LinkedHashMap<>();
         changes.put("address", "UPDATE periodic_invoice_address SET name='Changed'");
@@ -333,6 +391,8 @@ class PeriodicInvoiceSnapshotPreservationTest {
 
     private static void assertRecoveryRequired(Connection connection) {
         assertThatThrownBy(() -> new PeriodicInvoiceStagingConverter().fingerprintNormalized(connection))
+                .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_RECOVERY_REQUIRED");
+        assertThatThrownBy(() -> new NormalizedPeriodicInvoiceStore(connection).pending(71, LocalDate.of(2026, 4, 1)))
                 .isInstanceOf(SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_RECOVERY_REQUIRED");
     }
 

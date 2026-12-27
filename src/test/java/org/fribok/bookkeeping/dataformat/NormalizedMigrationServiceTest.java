@@ -10,8 +10,6 @@ import se.swedsoft.bookkeeping.data.SSInvoice;
 import se.swedsoft.bookkeeping.data.SSPeriodicInvoice;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 
-import java.util.function.Consumer;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
@@ -23,6 +21,9 @@ import java.sql.DriverManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -82,6 +83,45 @@ class NormalizedMigrationServiceTest {
             }
             try (var statement = connection.createStatement()) { statement.execute("SHUTDOWN"); }
         }
+    }
+
+    @Test
+    void changedCompanyDetailsAfterSwapKeepRecoveryArtifactsAndBlockOpen(@TempDir Path data) throws Exception {
+        extractFixture(data.resolve("db"));
+        var clock = Clock.fixed(Instant.parse("2026-09-27T08:30:00Z"), ZoneOffset.UTC);
+        Path active = data.toAbsolutePath().normalize().resolve("db");
+        var sourceHashes = new AtomicReference<Map<String, String>>();
+        var activation = new NormalizedActivationService(clock, (from, to) -> {
+            if (from.equals(active)) {
+                sourceHashes.set(NormalizedCatalogRecoveryService.catalogHashes(from));
+            }
+            Files.move(from, to);
+            if (to.equals(active)) {
+                try (var connection = DriverManager.getConnection("jdbc:hsqldb:file:" + active.resolve("JFSDB")
+                        + ";ifexists=true;shutdown=true", "sa", ""); var sql = connection.createStatement()) {
+                    sql.executeUpdate("UPDATE company SET email='post-swap-change@example.invalid'");
+                } catch (java.sql.SQLException failure) {
+                    throw new IOException("Could not inject a company-details mismatch", failure);
+                }
+            }
+        });
+        assertThatThrownBy(() -> new NormalizedMigrationService(clock, activation).migrate(data))
+                .isInstanceOf(IOException.class).hasMessageContaining("Activated catalog verification failed")
+                .hasCauseInstanceOf(IOException.class)
+                .satisfies(failure -> assertThat(failure.getCause()).hasMessageContaining("company-details"));
+        var recovery = MigrationRecoveryInspector.inspect(data);
+        assertThat(recovery.stagingDirectories()).hasSize(1);
+        assertThat(recovery.retainedSourceDirectories()).hasSize(1);
+        assertThat(recovery.activeDatabaseExists()).isTrue();
+        assertThatThrownBy(() -> MigrationRecoveryInspector.requireOpenable(data))
+                .hasMessageContaining("ACTIVE_DATABASE_WITH_LEFTOVERS");
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(recovery.retainedSourceDirectories().getFirst()))
+                .isEqualTo(sourceHashes.get());
+        Path archive = data.resolve("backups/bokfri-before-normalized-20260927-083000-000.zip");
+        Path rollback = data.resolve("rollback-test-copy");
+        NormalizedCatalogRecoveryService.extractCatalog(archive, rollback);
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(rollback)).isEqualTo(sourceHashes.get());
+        assertThat(active.resolve("JFSDB.lck")).doesNotExist();
     }
 
     @Test
