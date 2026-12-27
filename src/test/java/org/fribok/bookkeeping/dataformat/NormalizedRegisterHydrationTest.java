@@ -1,6 +1,7 @@
 package org.fribok.bookkeeping.dataformat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAddress;
 import se.swedsoft.bookkeeping.data.SSCustomer;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
@@ -15,6 +16,8 @@ import se.swedsoft.bookkeeping.data.system.SSDB;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Clock;
@@ -93,8 +96,12 @@ class NormalizedRegisterHydrationTest {
     }
 
     @Test
-    void populatedLookupsAddressesAndProductChildrenStayCompanyScopedWithLegacyJdbcBlocked() throws Exception {
-        try (Connection connection = database(); LegacyState ignored = new LegacyState(true)) {
+    void populatedRegistersAndLookupsStayCompanyScopedAfterFileRestart(@TempDir Path directory) throws Exception {
+        Path catalog = directory.resolve("registers");
+        String url = "jdbc:hsqldb:file:" + catalog.toAbsolutePath();
+        try (LegacyState ignored = new LegacyState(true);
+             Connection connection = DriverManager.getConnection(url, "sa", "")) {
+            initialize(connection);
             try (var sql = connection.createStatement()) {
                 sql.executeUpdate("INSERT INTO currency (code,description,exchange_rate) VALUES ('EUR','Euro',2)");
                 sql.executeUpdate("INSERT INTO unit_definition (name,description) VALUES ('st','Styck')");
@@ -102,10 +109,10 @@ class NormalizedRegisterHydrationTest {
                 sql.executeUpdate("INSERT INTO delivery_term (name,description) VALUES ('FOB','FOB')");
                 sql.executeUpdate("INSERT INTO delivery_way (name,description) VALUES ('Post','Post')");
                 sql.executeUpdate("INSERT INTO project (company_id,number,name,concluded) "
-                        + "SELECT id,'P1',CASE WHEN legacy_id=71 THEN 'Selected project' ELSE 'Other project' END,"
+                        + "SELECT id,'P1',CASE WHEN legacy_id=71 THEN CAST('Selected project' AS VARCHAR(255)) ELSE 'Other project' END,"
                         + "false FROM company");
                 sql.executeUpdate("INSERT INTO result_unit (company_id,number,name) "
-                        + "SELECT id,'U1',CASE WHEN legacy_id=71 THEN 'Selected unit' ELSE 'Other unit' END "
+                        + "SELECT id,'U1',CASE WHEN legacy_id=71 THEN CAST('Selected unit' AS VARCHAR(255)) ELSE 'Other unit' END "
                         + "FROM company");
             }
             NormalizedRegisterStore store = new NormalizedRegisterStore(connection);
@@ -148,6 +155,15 @@ class NormalizedRegisterHydrationTest {
                 store.addProduct(company, product);
             }
             connection.commit();
+            try (var sql = connection.createStatement()) {
+                sql.execute("SHUTDOWN");
+            }
+        }
+        assertThat(Files.exists(Path.of(catalog + ".lck"))).isFalse();
+
+        try (LegacyState ignored = new LegacyState(true);
+             Connection connection = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "")) {
+            NormalizedRegisterStore store = new NormalizedRegisterStore(connection);
             SSCustomer customer = store.getCustomers(71).get(0);
             assertThat(customer.getName()).isEqualTo("Selected");
             assertThat(customer.getInvoiceAddress().getName()).isEqualTo("Selected address");
@@ -173,10 +189,26 @@ class NormalizedRegisterHydrationTest {
             assertThat(product.getParcelRows().get(0).getDescription()).isEqualTo("Selected component");
             assertThat(product.getProject().getName()).isEqualTo("Selected project");
             assertThat(product.getResultUnit().getName()).isEqualTo("Selected unit");
-            assertThat(store.getCustomers(72).get(0).getName()).isEqualTo("Other");
-            assertThat(store.getSuppliers(72).get(0).getName()).isEqualTo("Other");
-            assertThat(store.getProducts(72).get(0).getDescription()).isEqualTo("Other");
+            assertThat(store.getCustomers(72)).singleElement().satisfies(other -> {
+                assertThat(other.getNumber()).isEqualTo(customer.getNumber());
+                assertThat(other.getName()).isEqualTo("Other");
+                assertThat(other.getInvoiceAddress().getName()).isEqualTo("Other address");
+            });
+            assertThat(store.getSuppliers(72)).singleElement().satisfies(other -> {
+                assertThat(other.getNumber()).isEqualTo(supplier.getNumber());
+                assertThat(other.getName()).isEqualTo("Other");
+                assertThat(other.getAddress().getName()).isEqualTo("Other address");
+            });
+            assertThat(store.getProducts(72)).singleElement().satisfies(other -> {
+                assertThat(other.getNumber()).isEqualTo(product.getNumber());
+                assertThat(other.getDescription()).isEqualTo("Other");
+                assertThat(other.getProject().getName()).isEqualTo("Other project");
+                assertThat(other.getResultUnit().getName()).isEqualTo("Other unit");
+                assertThat(other.getParcelRows()).singleElement().satisfies(component ->
+                        assertThat(component.getDescription()).isEqualTo("Other component"));
+            });
         }
+        assertThat(Files.exists(Path.of(catalog + ".lck"))).isFalse();
     }
 
     @Test
@@ -240,6 +272,20 @@ class NormalizedRegisterHydrationTest {
     private static Connection database() throws Exception {
         Connection connection = DriverManager.getConnection(
                 "jdbc:hsqldb:mem:register_hydration_" + UUID.randomUUID(), "sa", "");
+        try {
+            initialize(connection);
+            return connection;
+        } catch (Exception failure) {
+            try {
+                connection.close();
+            } catch (Exception closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private static void initialize(Connection connection) throws Exception {
         connection.setAutoCommit(false);
         Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
         new SchemaMigrationRunner(clock).migrate(connection, NormalizedSchemaMigrations.load());
@@ -249,7 +295,6 @@ class NormalizedRegisterHydrationTest {
             new NormalizedAccountingWriter(clock).addCompany(connection, company);
         }
         connection.commit();
-        return connection;
     }
 
     private static final class LegacyState implements AutoCloseable {

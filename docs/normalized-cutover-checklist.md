@@ -54,7 +54,7 @@ private conversion helpers and demo-only inserts do not establish editing suppor
 | Orders and quotations | `NormalizedSaleDocumentStore`: list/find/add/update/delete with stable SQL identities and savepoints | GUI adapters, numbering/copy/conversion-to-invoice behavior and transaction tests |
 | Purchase orders | `NormalizedPurchaseOrderStore`: list/find/add/update/delete with savepoints | GUI adapters, numbering, copy and conversion workflows |
 | Inventory and in/out deliveries | `NormalizedStockDocumentStore`: list/find/add/update/delete; `NormalizedStockStore`: totals projection | GUI adapters, numbering and stock effects across complete workflows |
-| Own reports | V18 schema/converter/fingerprint | Typed report load/create/edit/delete and rendering integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
+| Own reports | V18 schema/converter/fingerprint; `NormalizedOwnReportStore` lists and loads stored definitions by company and stable SQL identity | Typed create/edit/delete, calculation and rendering integration; `SSOwnReportDialog` and `SSOwnReportFrame` still call `SSDB` |
 
 The store inventory is in `src/main/java/org/fribok/bookkeeping/dataformat/`.
 `NormalizedSaleValuesStore` and `NormalizedStockStore` are projections, not editable
@@ -187,6 +187,13 @@ source/fixture evidence and an acceptance test.
   voucher timestamps to nine fractional digits; upgrade-value preservation, nanosecond
   round-trip, rollback/retry, stock effects and two real file reopens are tested. This is G1
   repository coverage, not supplier GUI integration or whole-journal transaction ownership.
+- [x] Read due periodic installments from complete V20+ snapshots using company scope
+  and stable series/row identities. Only uniquely numbered installments explicitly
+  marked as not added qualify. Missing or null dates/state and duplicate numbers
+  are not treated as authorization to generate invoices. A converted file fixture
+  retains its fingerprint after reopening and listing both companies; incomplete
+  snapshots still require recovery. All 22 focused Linux periodic tests passed.
+  This is a read projection, not generation, editing or GUI parity.
 - [ ] Implement remaining typed operations, including unsupported direct booked
   financial/correction graphs, payment/register edit/delete, periodic generation/
   editing, own reports and helper/lookup/budget workflows from the action inventory.
@@ -195,6 +202,12 @@ source/fixture evidence and an acceptance test.
   rolls back a failed row insert, then posts and verifies the supplier, reference and
   exact payable, cost and VAT entries after reopening. 20 focused Linux tests passed.
   This service test does not cover the combined desktop payment/credit flow.
+- [x] List and load own-report definitions without legacy JDBC. A file-backed test
+  shuts down HSQLDB, reopens the existing catalog and checks company isolation, stable
+  identities despite duplicate/null numbers, ordered headings, detached account
+  snapshots and exact monthly budgets (including null and zero). The fingerprint is
+  unchanged. Seven focused Linux tests passed (store, staging and schema). This is
+  read-only definition coverage, not report calculation, editing or GUI parity.
 - [ ] For each write prove company/year isolation, identity/counter semantics,
   late-failure rollback, retry, detached/null snapshot preservation and reopen.
 - [x] Shared normalized customer invoice/credit journal planning and posting:
@@ -509,6 +522,12 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   to the original payable ledger balance. Both customer and supplier workflows passed locally.
   This does not establish normalized GUI payment parity.
 
+- [x] Reopen populated customer, supplier and product registers after explicit file HSQLDB
+  shutdown with legacy singleton JDBC trapped. The same keys in two companies retain
+  distinct addresses, project/result-unit links and product components; lookups, translations,
+  null defaults and stored prices are checked. Linux: 39 focused store tests passed,
+  including existing file-reopen coverage for orders, quotations, purchase orders and
+  stock documents. This is repository coverage, not register editing or GUI parity.
 - [ ] Run normalized GUI workflows for company/year selection, register editing,
   voucher posting/correction, invoices/credits/payments, periodic generation,
   purchasing, stock and custom reports. Cover copy/convert/import/export actions.
@@ -554,6 +573,13 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   Current headless success with GUI skips does not satisfy this gate.
 
 ### G4 — Default cutover and legacy retirement
+
+- [x] Exercise every packaged normalized schema prefix (V1–V22) in a separate
+  HSQLDB file catalog. Close and reopen before upgrading, validate the installed
+  history and checksums, and apply only the missing scripts. After a second reopen,
+  verify scoped account and voucher links, row order, null amounts and exact
+  30-decimal ledger/opening balances. All 32 focused Linux schema tests passed.
+  This covers the SQL runner, not historical Java migration or production upgrades.
 
 - [ ] Initialize genuinely new databases with normalized schema/defaults only;
   no domain `OTHER` columns and no legacy trigger/table bootstrap.
