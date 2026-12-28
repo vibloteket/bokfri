@@ -221,6 +221,87 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void editsSupplierProfileOnlyAfterFreshReviewAndReopensFile(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("supplier-profile");
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var f = new NormalizedApplicationOwnerTest.Fixture(url); var ui = new Host(f)) {
+                seedContactRows(f);
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("UPDATE supplier SET bankgiro='123-4567',outpayment_number=40 WHERE legacy_id=71");
+                    sql.executeUpdate("UPDATE supplier_invoice SET supplier_number='DUP' WHERE id=" + f.supplier);
+                    sql.executeUpdate("""
+                            INSERT INTO supplier_address(supplier_id,company_id,name,city)
+                            SELECT id,company_id,'Existing recipient','Old town ' FROM supplier WHERE legacy_id=71
+                            """);
+                }
+                f.anchor.commit();
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                openSupplierProfile(ui);
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("UPDATE supplier_address SET city='Old town' WHERE supplier_id=2147483719");
+                }
+                f.anchor.commit();
+                edt(() -> {
+                    setSupplierProfileField(ui, "name", "Updated supplier");
+                    click(ui.workspace, "supplier-profile-save");
+                    return null;
+                });
+                waitFor(() -> edt(() -> supplierContactStatus(ui, "stale")));
+                assertEquals("Company 71", f.value("SELECT name FROM supplier WHERE legacy_id=71"));
+                openSupplierProfile(ui);
+                edt(() -> {
+                    setSupplierProfileField(ui, "name", "Updated supplier");
+                    setSupplierProfileField(ui, "person", "Anna");
+                    setSupplierProfileField(ui, "line1", "Storgatan 1");
+                    setSupplierProfileField(ui, "line2", "");
+                    click(ui.workspace, "supplier-profile-save");
+                    return null;
+                });
+                waitFor(() -> edt(() -> supplierContactStatus(ui, "profile-saved")));
+                assertEquals("Stored supplier", f.value("SELECT supplier_name FROM supplier_invoice WHERE id=" + f.supplier));
+            }
+            assertFalse(java.nio.file.Files.exists(temp.resolve("supplier-profile.lck")));
+            try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "")) {
+                var store = new NormalizedRegisterStore(db);
+                var supplier = store.getSuppliers(71).getFirst();
+                assertEquals("DUP", supplier.getNumber());
+                assertEquals("Updated supplier", supplier.getName());
+                assertEquals("Anna", supplier.getYourContact());
+                assertEquals("Old  ", supplier.getPhone1());
+                assertEquals("123-4567", supplier.getBankgiro());
+                assertEquals(40, supplier.getOutpaymentNumber());
+                assertEquals("Existing recipient", supplier.getAddress().getName());
+                assertEquals("Storgatan 1", supplier.getAddress().getAddress1());
+                assertEquals("", supplier.getAddress().getAddress2());
+                assertEquals("Old town", supplier.getAddress().getCity());
+                assertNull(supplier.getAddress().getCountry());
+                assertEquals("Company 72", store.getSuppliers(72).getFirst().getName());
+                assertNull(store.getSuppliers(72).getFirst().getAddress());
+            }
+        }
+    }
+
+    private static void openSupplierProfile(Host ui) throws Exception {
+        loadSupplierContacts(ui);
+        edt(() -> {
+            ((JComboBox<?>) find(ui.workspace, "supplier-contact-choice")).setSelectedIndex(1);
+            click(ui.workspace, "supplier-profile-edit");
+            return null;
+        });
+        waitFor(() -> edt(() -> find(ui.workspace, "supplier-profile-save").isEnabled()));
+    }
+
+    private static void setSupplierProfileField(Host ui, String key, String value) {
+        String name = "supplier-contact-profile-" + key;
+        if (((JCheckBox) find(ui.workspace, name + "-missing")).isSelected()) {
+            click(ui.workspace, name + "-missing");
+        }
+        ((JTextArea) find(ui.workspace, name)).setText(value);
+    }
+
+    @Test
     void uncertainSupplierCreationRetiresTheWorkspaceWithoutReenablingSubmitOrReload() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture();
                 var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {

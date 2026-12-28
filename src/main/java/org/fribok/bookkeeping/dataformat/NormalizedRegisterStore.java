@@ -191,10 +191,6 @@ public final class NormalizedRegisterStore {
             return !number.isEmpty() && !name.isEmpty() && number.length() <= 255 && name.length() <= 255
                     && fits(phone, 255) && fits(phone2, 255) && fits(email, 1024);
         }
-
-        private static boolean fits(String value, int limit) {
-            return value == null || value.length() <= limit;
-        }
     }
 
     /**
@@ -323,6 +319,106 @@ public final class NormalizedRegisterStore {
             update.setInt(5, companyLegacyId);
             return update.executeUpdate() == 1;
         }
+    }
+
+    /** A null address denotes an absent row, not a row with blank or null fields. */
+    public record SupplierAddress(String recipient, String line1, String line2,
+            String postalCode, String city, String country) {
+        public boolean valid() {
+            return fits(recipient, 255) && fits(line1, 1024) && fits(line2, 1024)
+                    && fits(postalCode, 64) && fits(city, 255) && fits(country, 255);
+        }
+
+        public boolean allMissing() {
+            return recipient == null && line1 == null && line2 == null && postalCode == null
+                    && city == null && country == null;
+        }
+    }
+
+    /** Detached, exact profile fields; excludes banking, number and defaults. */
+    public record SupplierProfileDetails(String name, String contactPerson, SupplierAddress address) {
+        public boolean valid() {
+            return name != null && !name.isBlank() && fits(name, 255) && fits(contactPerson, 255)
+                    && (address == null || address.valid());
+        }
+    }
+
+    /** Reviewed profile, identified by stable SQL ID within the selected company. */
+    public record SupplierProfile(long id, String number, SupplierProfileDetails details) {}
+
+    private static boolean fits(String value, int limit) {
+        return value == null || value.length() <= limit;
+    }
+
+    /** Loads one scoped profile, preserving the presence of the address row and exact strings. */
+    public Optional<SupplierProfile> supplierProfile(int companyLegacyId, long id) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                SELECT s.number,s.name,s.supplier_contact_person,a.supplier_id,
+                       a.name,a.address_line_1,a.address_line_2,a.postal_code,a.city,a.country
+                FROM supplier s JOIN company c ON c.id=s.company_id
+                LEFT JOIN supplier_address a ON a.supplier_id=s.id AND a.company_id=s.company_id
+                WHERE c.legacy_id=? AND s.id=?
+                """)) {
+            query.setInt(1, companyLegacyId);
+            query.setLong(2, id);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) return Optional.empty();
+                row.getLong(4);
+                var address = row.wasNull() ? null : new SupplierAddress(row.getString(5),
+                        row.getString(6), row.getString(7), row.getString(8), row.getString(9), row.getString(10));
+                return Optional.of(new SupplierProfile(id, row.getString(1),
+                        new SupplierProfileDetails(row.getString(2), row.getString(3), address)));
+            }
+        }
+    }
+
+    /** Updates only the exact reviewed profile in a caller-owned serializable transaction. */
+    public boolean updateSupplierProfile(int companyLegacyId, SupplierProfile expected,
+            SupplierProfileDetails details) throws SQLException {
+        Objects.requireNonNull(expected);
+        if (!details.valid()) throw new IllegalArgumentException("Invalid supplier profile fields");
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Supplier profile editing requires a caller-owned serializable transaction");
+        }
+        if (supplierProfile(companyLegacyId, expected.id()).filter(expected::equals).isEmpty()) return false;
+        var before = expected.details();
+        if (details.address() == null && before.address() != null) {
+            throw new IllegalArgumentException("Removing a stored address row is not supported");
+        }
+        if (!Objects.equals(before.name(), details.name()) || !Objects.equals(before.contactPerson(), details.contactPerson())) {
+            try (var update = connection.prepareStatement("""
+                    UPDATE supplier SET name=?,supplier_contact_person=?
+                    WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                    """)) {
+                update.setString(1, details.name());
+                update.setString(2, details.contactPerson());
+                update.setLong(3, expected.id());
+                update.setInt(4, companyLegacyId);
+                if (update.executeUpdate() != 1) throw new SQLException("Supplier profile not updated");
+            }
+        }
+        var address = details.address();
+        if (!Objects.equals(before.address(), address)) {
+            String sql = before.address() == null ? """
+                    INSERT INTO supplier_address(name,address_line_1,address_line_2,postal_code,city,country,
+                        supplier_id,company_id) SELECT ?,?,?,?,?,?,?,id FROM company WHERE legacy_id=?
+                    """ : """
+                    UPDATE supplier_address SET name=?,address_line_1=?,address_line_2=?,postal_code=?,city=?,country=?
+                    WHERE supplier_id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                    """;
+            try (var write = connection.prepareStatement(sql)) {
+                write.setString(1, address.recipient());
+                write.setString(2, address.line1());
+                write.setString(3, address.line2());
+                write.setString(4, address.postalCode());
+                write.setString(5, address.city());
+                write.setString(6, address.country());
+                write.setLong(7, expected.id());
+                write.setInt(8, companyLegacyId);
+                if (write.executeUpdate() != 1) throw new SQLException("Supplier address not written");
+            }
+        }
+        return true;
     }
 
     public List<SSSupplier> getSuppliers(int companyLegacyId) throws SQLException {
