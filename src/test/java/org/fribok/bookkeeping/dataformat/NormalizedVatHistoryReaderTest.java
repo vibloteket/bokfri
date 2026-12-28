@@ -94,10 +94,11 @@ class NormalizedVatHistoryReaderTest {
             insert(c, "INSERT INTO voucher(accounting_year_id,number,voucher_date,description) VALUES(?,?,?,?)",
                     year, 1, FIRST, "VAT settlement period July - not authoritative metadata");
             c.commit();
-            assertEquals(List.of(22), new SchemaMigrationRunner(Clock.systemUTC())
-                    .migrate(c, NormalizedSchemaMigrations.load()));
-            assertTrue(new SchemaMigrationRunner(Clock.systemUTC())
-                    .migrate(c, NormalizedSchemaMigrations.load()).isEmpty());
+            var throughV22 = NormalizedSchemaMigrations.load().stream()
+                    .filter(migration -> migration.version() <= 22).toList();
+            var runner = new SchemaMigrationRunner(Clock.systemUTC());
+            assertEquals(List.of(22), runner.migrate(c, throughV22));
+            assertTrue(runner.migrate(c, throughV22).isEmpty());
             var history = reader.read(c, 0, 0);
             assertTrue(history.evidence().isEmpty());
             assertEquals(company, history.companyRow());
