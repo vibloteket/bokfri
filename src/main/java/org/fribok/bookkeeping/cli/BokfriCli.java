@@ -1794,12 +1794,18 @@ public class BokfriCli implements Runnable {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
             try {
+                BackupDetails backup;
                 int dataFormat;
                 try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                     dataFormat = runtime.dataFormat();
-                    // A clean shutdown makes the on-disk HSQLDB snapshot self-contained.
+                    backup = runtime.isNormalized()
+                            ? runtime.backupNormalized(output, overwrite, context.dataDir())
+                            : null;
                 }
-                BackupDetails backup = new BackupService(context.dataDir()).create(output, overwrite, dataFormat);
+                if (backup == null) {
+                    // Preserve the legacy clean-shutdown backup path.
+                    backup = new BackupService(context.dataDir()).create(output, overwrite, dataFormat);
+                }
                 root.output(backupDetails(backup), "Created backup " + backup.path()
                         + " (" + backup.size() + " bytes)");
                 return 0;

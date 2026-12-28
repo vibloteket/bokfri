@@ -55,6 +55,12 @@ public final class BackupService {
 
     /** Creates a backup carrying the supplied, already detected database format version. */
     public BackupDetails create(Path output, boolean overwrite, int dataFormatVersion) throws IOException {
+        return createFrom(dataDirectory.resolve("db"), output, overwrite, dataFormatVersion);
+    }
+
+    /** Publishes files from a detached engine snapshot and keeps history in this service's data root. */
+    BackupDetails createFrom(Path databaseDirectory, Path output, boolean overwrite, int dataFormatVersion)
+            throws IOException {
         Path target = output.toAbsolutePath().normalize();
         if (Files.exists(target) && !overwrite) {
             throw new FileAlreadyExistsException(target.toString());
@@ -66,7 +72,7 @@ public final class BackupService {
         Path temporary = Files.createTempFile(target.getParent(), ".bokfri-backup-", ".zip");
         LocalDateTime createdAt = LocalDateTime.now();
         try {
-            writeArchive(temporary, target, createdAt, dataFormatVersion);
+            writeArchive(databaseDirectory, temporary, target, createdAt, dataFormatVersion);
             moveIntoPlace(temporary, target, overwrite);
         } finally {
             Files.deleteIfExists(temporary);
@@ -348,9 +354,9 @@ public final class BackupService {
         return List.copyOf(backups);
     }
 
-    private void writeArchive(Path temporary, Path target, LocalDateTime createdAt,
+    private void writeArchive(Path databaseDirectory, Path temporary, Path target, LocalDateTime createdAt,
             int dataFormatVersion) throws IOException {
-        Path database = dataDirectory.resolve("db").resolve("JFSDB");
+        Path database = databaseDirectory.resolve("JFSDB");
         List<Path> files = DATABASE_SUFFIXES.stream().map(suffix -> Path.of(database + suffix))
                 .filter(Files::isRegularFile).toList();
         if (files.stream().noneMatch(path -> path.getFileName().toString().equals("JFSDB.properties"))

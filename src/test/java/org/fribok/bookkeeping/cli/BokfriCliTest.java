@@ -397,8 +397,23 @@ class BokfriCliTest {
         Result before = execute(concat(concat(ctx, selection), ledger));
         assertThat(before.exitCode()).as(before.stderr()).isZero();
         assertThat(before.stdout()).contains("Backup round trip");
+        var inCatalog = execute(concat(ctx, "backup", "create", "--overwrite", "--output",
+                source.resolve("db/JFSDB.script").toString()));
+        assertThat(inCatalog.exitCode()).isEqualTo(1);
+        assertThat(inCatalog.stderr()).contains("BACKUP_CREATE_FAILED", "outside the active database directory");
+        assertThat(execute(concat(concat(ctx, selection), ledger)).stdout()).isEqualTo(before.stdout());
+        assertThat(checkedJson(ctx, "backup", "list").required("count").asInt()).isZero();
         Result created = execute(concat(ctx, "backup", "create", "--output", backup.toString()));
         assertThat(created.exitCode()).as(created.stderr()).isZero();
+        var history = checkedJson(ctx, "backup", "list").required("backups");
+        assertThat(history.size()).isEqualTo(1);
+        assertThat(history.get(0).required("path").asText()).isEqualTo(backup.toString());
+        byte[] firstArchive = Files.readAllBytes(backup);
+        var occupiedOutput = execute(concat(ctx, "backup", "create", "--output", backup.toString()));
+        assertThat(occupiedOutput.exitCode()).isEqualTo(1);
+        assertThat(occupiedOutput.stderr()).contains("OUTPUT_EXISTS");
+        assertThat(Files.readAllBytes(backup)).isEqualTo(firstArchive);
+        assertThat(checkedJson(ctx, "backup", "list").required("backups")).isEqualTo(history);
         Result verify = execute(concat(ctx, "backup", "verify", "--file", backup.toString()));
         assertThat(verify.exitCode()).as(verify.stderr()).isZero();
         JsonNode metadata = mapper.readTree(verify.stdout());

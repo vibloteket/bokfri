@@ -28,6 +28,11 @@ public final class LiveDatabaseBackupService {
     }
 
     public BackupDetails create(Path output, boolean overwrite) throws IOException {
+        return create(output, overwrite, null);
+    }
+
+    /** Publishes a live snapshot and records it in the supplied data directory's backup history. */
+    public BackupDetails create(Path output, boolean overwrite, Path historyDataDirectory) throws IOException {
         Path staging = Files.createTempDirectory("bokfri-snapshot-");
         try {
             Path database = Files.createDirectory(staging.resolve("db"));
@@ -52,7 +57,8 @@ public final class LiveDatabaseBackupService {
             } catch (SQLException exception) {
                 throw new IOException("Could not create a consistent database snapshot", exception);
             }
-            return new BackupService(staging).create(output, overwrite, format);
+            var publisher = new BackupService(historyDataDirectory == null ? staging : historyDataDirectory);
+            return publisher.createFrom(database, output, overwrite, format);
         } finally {
             try (var paths = Files.walk(staging)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {

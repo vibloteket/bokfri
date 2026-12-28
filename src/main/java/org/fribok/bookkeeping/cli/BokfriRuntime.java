@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.cli;
 
+import org.fribok.bookkeeping.service.backup.BackupDetails;
+import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierCreditCreation;
@@ -147,6 +149,23 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Returns whether this runtime serves the normalized schema (data format 3). */
     public boolean isNormalized() {
         return normalizedStore != null;
+    }
+
+    /** Captures committed format-3 data without releasing the engine lock before the snapshot. */
+    BackupDetails backupNormalized(Path output, boolean overwrite, Path historyDirectory) throws IOException {
+        if (!isNormalized()) throw new IllegalStateException("Normalized backup requires format 3");
+        Path target = output.toAbsolutePath().normalize();
+        Path databaseDirectory = historyDirectory.resolve("db").toRealPath();
+        // Check the existing ancestor too, so a symbolic link cannot route output into the catalog.
+        Path ancestor = target.getParent();
+        while (ancestor != null && !Files.exists(ancestor, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            ancestor = ancestor.getParent();
+        }
+        if (target.startsWith(historyDirectory.toAbsolutePath().normalize().resolve("db"))
+                || (ancestor != null && ancestor.toRealPath().startsWith(databaseDirectory))) {
+            throw new IOException("Backup output must be outside the active database directory");
+        }
+        return new LiveDatabaseBackupService(connection).create(target, overwrite, historyDirectory);
     }
 
     /** Returns the detected data format version of the opened database. */

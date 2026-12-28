@@ -668,6 +668,9 @@ under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lin
   The v1.0.1 migration fixture test posts a voucher, backs up, restores into a new directory,
   reopens and compares ledger rows. A mislabeled overwrite is rejected without changing the
   restored ledger. Linux: 20 focused CLI, backup and legacy-compatibility tests passed.
+  Format-3 CLI creation now uses the same blocking HSQLDB snapshot as the guarded GUI,
+  instead of copying the source after releasing the engine lock. The round-trip test
+  also checks CLI history, no overwrite by default and refusal of output under `db`.
 - [x] Reopen the physical activation rollback ZIP from the v1.0.1 fixture in an isolated
   data directory. Extracted catalog files match the retained source; the reopened legacy
   accounting-core fingerprint matches the migration source. The active catalog, retained
