@@ -82,22 +82,15 @@ jobs:
         test -n "$CLI_JAR"
         java scripts/CliSmokeTest.java "$CLI_JAR"
 
-    - name: Test normalized credit GUI boundaries
+    - name: Run normalized and customer GUI regression tests
       shell: bash
       run: |
+        # Select display-dependent tests only; headless tests already ran above.
+        tests='CustomerCredit*GuiTest,CustomerDocument*GuiTest,CustomerJournal*GuiTest,CustomerFinancial*GuiTest,NormalizedApplication*GuiTest,SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest,ContinuousReportPreviewTest#rendersOnlyVisibleAndNearbyPagesOffTheEventThread'
         if [ "$RUNNER_OS" = "Linux" ]; then
-          xvfb-run -a mvn -B test -Dawt.headless=false '-Dtest=CustomerCredit*Test,CustomerDocument*Test,CustomerJournal*Test,CustomerFinancial*Test,NormalizedApplication*Test'
+          xvfb-run -a mvn -B test -Dawt.headless=false "-Dtest=$tests"
         else
-          mvn -B test -Dawt.headless=false '-Dtest=CustomerCredit*Test,CustomerDocument*Test,CustomerJournal*Test,CustomerFinancial*Test,NormalizedApplication*Test'
-        fi
-
-    - name: Run backup, voucher and report preview GUI regression tests
-      shell: bash
-      run: |
-        if [ "$RUNNER_OS" = "Linux" ]; then
-          xvfb-run -a mvn -B test -Dawt.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest,ContinuousReportPreviewTest
-        else
-          mvn -B test -Dawt.headless=false -Dtest=SSBackupDialogIntegrationTest,SSVoucherGuiRefreshIntegrationTest,ContinuousReportPreviewTest
+          mvn -B test -Dawt.headless=false "-Dtest=$tests"
         fi
 
     - name: Generate and compare PDF gallery
