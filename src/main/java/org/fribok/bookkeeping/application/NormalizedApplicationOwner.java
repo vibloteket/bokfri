@@ -20,6 +20,7 @@ import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneratio
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
+import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.io.IOException;
@@ -191,7 +192,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     throw new IllegalArgumentException("Periodic invoice confirmation is no longer valid");
                 }
                 token.used = true;
-                return createInvoice(true,
+                return writeSelection(true,
                         connection -> new NormalizedPeriodicInvoiceGeneration(connection)
                                 .generate(company.id(), year.id(), token.issueDate, token.snapshot));
             }
@@ -338,10 +339,10 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         private <T> T createInvoice(LeaseOperation<T> insert) throws SQLException {
-            return createInvoice(false, insert);
+            return writeSelection(false, insert);
         }
 
-        private <T> T createInvoice(boolean serializable, LeaseOperation<T> insert) throws SQLException {
+        private <T> T writeSelection(boolean serializable, LeaseOperation<T> insert) throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {
@@ -357,23 +358,58 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         throw failure;
                     }
                 } catch (SQLException failure) {
-                    if (committed) throw new SQLException("Invoice saved but connection close failed; do not retry", failure);
+                    if (committed) throw new SQLException("Changes committed but connection close failed; do not retry", failure);
                     throw failure;
                 }
             }
         }
 
+        /** Lists open orders from the guarded purchasing workflow. Run off EDT. */
+        public List<NormalizedPurchaseReceipt.Pending> pendingPurchases() throws SQLException {
+            return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).pending());
+        }
+
+        /** Reads the selected company's all-time stock projection for one article. Run off EDT. */
+        public NormalizedPurchaseReceipt.Stock purchaseStock(String product) throws SQLException {
+            return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).stock(product));
+        }
+
+        /** Creates an order with one stock line. Run off EDT. */
+        public NormalizedPurchaseReceipt.Pending createPurchase(NormalizedPurchaseReceipt.OrderDraft draft)
+                throws SQLException {
+            return writeSelection(true, connection -> {
+                requirePurchaseDate(connection, draft.date());
+                return new NormalizedPurchaseReceipt(connection, company.id()).create(draft);
+            });
+        }
+
+        /** Receives the exact order that was shown by the selected company. Run off EDT. */
+        public NormalizedPurchaseReceipt.Receipt receivePurchase(NormalizedPurchaseReceipt.Pending expected,
+                LocalDate date) throws SQLException {
+            return writeSelection(true, connection -> {
+                requirePurchaseDate(connection, date);
+                return new NormalizedPurchaseReceipt(connection, company.id()).receive(expected, date);
+            });
+        }
+
+        private void requirePurchaseDate(Connection connection, LocalDate date) throws SQLException {
+            yearAccounting(connection, this, company.id());
+            if (date == null || year.from() == null || year.to() == null || date.isBefore(year.from()) || date.isAfter(year.to())) {
+                throw new IllegalArgumentException("Datumet måste ligga i valt räkenskapsår.");
+            }
+        }
+
         /** Lists this company's supplier contacts in a rollback-only read. Run off the EDT. */
         public List<SupplierContact> supplierContacts() throws SQLException {
-            return readSupplierRegister(connection -> new NormalizedRegisterStore(connection).supplierContacts(company.id()));
+            return readSelection(connection -> new NormalizedRegisterStore(connection).supplierContacts(company.id()));
         }
 
         /** Reads the reviewed profile for the selected company. Run off the EDT. */
         public Optional<SupplierProfile> supplierProfile(long id) throws SQLException {
-            return readSupplierRegister(connection -> new NormalizedRegisterStore(connection).supplierProfile(company.id(), id));
+            return readSelection(connection -> new NormalizedRegisterStore(connection).supplierProfile(company.id(), id));
         }
 
-        private <T> T readSupplierRegister(LeaseOperation<T> read) throws SQLException {
+        private <T> T readSelection(LeaseOperation<T> read) throws SQLException {
             synchronized (gate) {
                 try (var connection = openLease(this)) {
                     connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);

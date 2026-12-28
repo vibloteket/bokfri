@@ -511,6 +511,101 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void purchaseReceiptIsScopedRejectsStaleAndRollsBackOnLinkFailure() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            var selected = owner.select(71, 11);
+            assertTrue(selected.pendingPurchases().isEmpty(), "Historical order is not eligible");
+            var order = selected.createPurchase(purchaseDraft());
+            var date = order.date().plusDays(1);
+            assertEquals(41, order.number());
+            var second = owner.select(72, 12);
+            assertThrows(IllegalArgumentException.class, () -> second.receivePurchase(order, date));
+            assertThrows(SQLException.class, () -> selected.receivePurchase(order, date));
+            var active = owner.select(71, 11);
+            assertThrows(IllegalArgumentException.class, () -> active.receivePurchase(order, date.plusYears(1)));
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE purchase_receipt ADD CONSTRAINT test_link CHECK(indelivery_id IS NULL)");
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            assertThrows(SQLException.class, () -> active.receivePurchase(order, date));
+            assertEquals(before, f.snapshot());
+            assertFalse(owner.isBlocked());
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE purchase_receipt DROP CONSTRAINT test_link");
+                sql.executeUpdate("UPDATE purchase_order_row SET quantity=6 WHERE purchase_order_id=" + order.id());
+            }
+            f.anchor.commit();
+            assertThrows(IllegalArgumentException.class, () -> active.receivePurchase(order, date));
+            var current = active.pendingPurchases().getFirst();
+            var receipt = active.receivePurchase(current, date);
+            assertEquals(2, receipt.number());
+            assertEquals(8, receipt.stock().onHand());
+            assertEquals(3, receipt.stock().ordered());
+            assertThrows(IllegalArgumentException.class, () -> active.receivePurchase(current, date));
+            assertEquals("2", f.value("SELECT COUNT(*) FROM indelivery"));
+            assertNull(f.value("SELECT invoice_number FROM purchase_order WHERE id=" + order.id()));
+            var after = f.snapshot();
+            for (var table : List.of("VOUCHER", "VOUCHER_ROW", "SUPPLIER_INVOICE", "COMPANY_AUTO_INCREMENT")) {
+                assertEquals(before.get(table), after.get(table), table);
+            }
+        }
+    }
+
+    @Test
+    void unknownReceiptCommitBlocksRetriesAndKeepsStockAndOrderTogether() throws Exception {
+        for (String failure : List.of("before", "after")) {
+            try (var f = new Fixture(); var guard = new LegacyGuard();
+                    var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPurchases(f);
+                var selected = owner.select(71, 11);
+                var order = selected.createPurchase(purchaseDraft());
+                var date = order.date().plusDays(1);
+                f.failure.set(failure);
+                assertThrows(SQLException.class, () -> selected.receivePurchase(order, date));
+                assertTrue(owner.isBlocked());
+                assertThrows(SQLException.class, () -> selected.receivePurchase(order, date));
+                assertThrows(SQLException.class, selected.customers()::documents);
+                assertEquals(failure.equals("after") ? "2" : "1", f.value("SELECT COUNT(*) FROM indelivery"));
+                assertEquals(failure.equals("after") ? "1" : "0",
+                        f.value("SELECT COUNT(*) FROM purchase_receipt WHERE indelivery_id IS NOT NULL"));
+                assertEquals(failure.equals("after") ? "0" : "1", f.value(
+                        "SELECT COUNT(*) FROM purchase_order WHERE stock_influencing AND id=" + order.id()));
+            }
+        }
+    }
+
+    private static org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft purchaseDraft() {
+        return new org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft(
+                "SUP", "ITEM", LocalDate.of(2026, 3, 1), 5, new BigDecimal("10.50"));
+    }
+
+    static void seedPurchases(Fixture f) throws SQLException {
+        try (var sql = f.anchor.createStatement()) {
+            sql.executeUpdate("INSERT INTO supplier(legacy_id,company_id,number,name) SELECT legacy_id,id,'SUP',name FROM company");
+            sql.executeUpdate("""
+                    INSERT INTO product(legacy_id,company_id,number,description,expired,stock_goods)
+                    SELECT legacy_id,id,'ITEM','Stock item',FALSE,TRUE FROM company
+                    """);
+            sql.executeUpdate("""
+                    INSERT INTO purchase_order(legacy_id,company_id,number,order_date,supplier_number,printed,stock_influencing)
+                    SELECT 8,id,12,DATE '2026-01-02','SUP',FALSE,TRUE FROM company WHERE legacy_id=71
+                    """);
+            sql.executeUpdate("INSERT INTO purchase_order_row(purchase_order_id,row_number,product_number,quantity) "
+                    + "SELECT id,0,'ITEM',3 FROM purchase_order WHERE legacy_id=8");
+            sql.executeUpdate("INSERT INTO company_auto_increment(company_id,counter_name,counter_value) "
+                    + "SELECT id,'purchaseorder',40 FROM company WHERE legacy_id=71");
+            sql.executeUpdate("INSERT INTO indelivery(legacy_id,company_id,number,delivery_date) "
+                    + "SELECT 1,id,1,DATE '2026-01-02' FROM company WHERE legacy_id=71");
+            sql.executeUpdate("INSERT INTO indelivery_row(indelivery_id,row_number,product_number,change_quantity) "
+                    + "SELECT id,0,'ITEM',2 FROM indelivery WHERE legacy_id=1");
+        }
+        f.anchor.commit();
+    }
+
     private static void seedSupplierContacts(Fixture fixture) throws SQLException {
         try (var statement = fixture.anchor.createStatement()) {
             statement.executeUpdate("""
