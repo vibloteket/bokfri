@@ -132,6 +132,65 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void periodicDescriptionEditIsScopedAndDoesNotChangeInstallments() throws Exception {
+        var date = LocalDate.of(2026, 6, 2);
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPeriodic(f.anchor);
+            var first = owner.select(71, 11);
+            var original = first.periodicSeries().getFirst();
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE periodic_invoice SET period_months=3 WHERE id=" + original.id());
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            assertFalse(first.updatePeriodicSeriesDescription(original, "Stale schedule"));
+            assertEquals(before, f.snapshot());
+            var current = first.periodicSeries().getFirst();
+            var pending = first.pendingPeriodicInvoices(date);
+            f.failure.set("before");
+            assertTrue(first.updatePeriodicSeriesDescription(current, current.description()));
+            assertEquals("before", f.failure.get(), "An unchanged description must not commit");
+            f.failure.set("");
+            assertTrue(first.updatePeriodicSeriesDescription(current, current.description() + " "));
+            var saved = first.periodicSeries().getFirst();
+            assertEquals(new NormalizedPeriodicInvoiceStore.Series(current.id(), current.number(),
+                    current.startDate(), current.count(), current.periodMonths(), current.description() + " ",
+                    current.templatePresent()), saved);
+            assertFalse(first.updatePeriodicSeriesDescription(current, "Stale"));
+            assertEquals(pending, first.pendingPeriodicInvoices(date));
+            var after = f.snapshot();
+            assertNotEquals(before.remove("PERIODIC_INVOICE"), after.remove("PERIODIC_INVOICE"));
+            assertEquals(before, after);
+            var other = owner.select(72, 12);
+            assertFalse(other.updatePeriodicSeriesDescription(saved, "Foreign"));
+            assertThrows(SQLException.class, () -> first.updatePeriodicSeriesDescription(saved, "Retired"));
+            assertEquals(other.company().name(), other.periodicSeries().getFirst().description());
+        }
+    }
+
+    @Test
+    void uncertainPeriodicDescriptionCommitBlocksAllActions() throws Exception {
+        for (String failure : List.of("before", "after")) {
+            try (var f = new Fixture(); var guard = new LegacyGuard();
+                    var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPeriodic(f.anchor);
+                var chosen = owner.select(71, 11);
+                var series = chosen.periodicSeries().getFirst();
+                f.failure.set(failure);
+                assertThrows(SQLException.class, () -> chosen.updatePeriodicSeriesDescription(series, null));
+                assertTrue(owner.isBlocked());
+                int opens = f.opens.get();
+                assertThrows(SQLException.class, chosen.customers()::documents);
+                assertThrows(SQLException.class, () -> chosen.updatePeriodicSeriesDescription(series, "Retry"));
+                assertEquals(opens, f.opens.get());
+                assertEquals(failure.equals("after") ? null : series.description(), f.value(
+                        "SELECT description FROM periodic_invoice WHERE id=" + series.id()));
+            }
+        }
+    }
+
     static void seedPeriodic(Connection connection) throws SQLException {
         try (var s = connection.createStatement()) {
             s.executeUpdate("""

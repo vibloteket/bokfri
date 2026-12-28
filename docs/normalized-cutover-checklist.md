@@ -232,6 +232,10 @@ source/fixture evidence and an acceptance test.
   The shared transaction gate and a rollback-only serializable read preserve company
   scope. Tests verify stable IDs above 32 bits, refusal of retired leases and incomplete
   snapshots, unchanged data and no legacy JDBC. This does not authorize generation.
+- [x] Bind description-only series edits to the active selection and serializable writer
+  gate. Compare the scoped series header before updating; refuse stale descriptions
+  or schedule headers. Tests verify unchanged installment data and owner fencing on
+  either side of durability. The GUI editor and schedule/template writes remain separate.
 - [x] Bind periodic invoice confirmation to the selected company/year lease. Capture
   the immutable source in a rollback-only read; confirm once through the same writer
   gate and revalidate the source before issuing the invoice. Test both sides of an
