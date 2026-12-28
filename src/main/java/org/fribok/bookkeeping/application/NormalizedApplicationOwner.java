@@ -374,7 +374,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).stock(product));
         }
 
-        /** Creates an order with one stock line. Run off EDT. */
+        /** Creates an order with one or more stock lines. Run off EDT. */
         public NormalizedPurchaseReceipt.Pending createPurchase(NormalizedPurchaseReceipt.OrderDraft draft)
                 throws SQLException {
             return writeSelection(true, connection -> {

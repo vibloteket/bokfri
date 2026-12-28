@@ -383,10 +383,11 @@ fail-closed repository boundaries, not a new claim of complete business validati
   preserve absent addresses on name-only saves, distinguish null and empty
   fields, and leave numbering, payment settings and document snapshots alone.
   This does not enable full register CRUD, imports or normal startup.
-- [x] **Inköp och inleverans** creates a single-line purchase order for a unique,
-  active non-parcel stock product, then receives the full reviewed quantity once.
+- [x] **Inköp och inleverans** creates a purchase order with one or more active
+  non-parcel stock article lines and receives the full reviewed order once.
   V23 links the order and delivery within one company. The transaction verifies
-  the increase in on-hand stock and the matching decrease in ordered stock. Existing
+  the increase in on-hand stock and matching decrease in ordered stock per article.
+  Repeated article numbers are summed for stock checks without merging document rows. Existing
   orders have no receipt tracking and stay untouched. There is no invoice posting,
   partial receipt, cancellation, editing, import, or normal startup integration.
   The guarded workspace requires V23 explicitly; it does not upgrade a V22 catalog

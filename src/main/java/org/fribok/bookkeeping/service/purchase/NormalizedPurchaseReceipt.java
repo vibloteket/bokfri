@@ -16,17 +16,29 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
-/** Single-line purchase orders and full receipts; no accounting or invoice writes. */
+/** Multi-line purchase orders and full receipts; no accounting or invoice writes. */
 public final class NormalizedPurchaseReceipt {
-    public record OrderDraft(String supplier, String product, LocalDate date, int quantity, BigDecimal unitPrice) {}
-    public record Pending(long id, int number, LocalDate date, String supplier, String product, int quantity) {
-        @Override public String toString() { return number + " / " + date + " / " + supplier + " / " + product + " × " + quantity; }
+    public record Line(String product, int quantity, BigDecimal unitPrice) {
+        public Line {
+            if (unitPrice != null) unitPrice = unitPrice.stripTrailingZeros();
+        }
+    }
+    public record OrderDraft(String supplier, LocalDate date, List<Line> lines) {
+        public OrderDraft { lines = List.copyOf(lines); }
+    }
+    public record Pending(long id, int number, LocalDate date, String supplier, List<Line> lines) {
+        public Pending { lines = List.copyOf(lines); }
+        @Override public String toString() { return number + " / " + date + " / " + supplier; }
     }
     public record Stock(String product, int onHand, int ordered) {}
-    public record Receipt(int number, Stock stock) {}
+    public record Receipt(int number, List<Stock> stock) {
+        public Receipt { stock = List.copyOf(stock); }
+    }
 
     private final Connection sql;
     private final int company;
@@ -38,25 +50,42 @@ public final class NormalizedPurchaseReceipt {
         registers = new NormalizedRegisterStore(sql);
     }
 
-    /** Shows only active single-line workflow orders. Historical orders aren't inferred to be unreceived. */
+    /** Shows only active orders from this workflow, never inferred historical orders. */
     public List<Pending> pending() throws SQLException {
+        return pending(null);
+    }
+
+    private List<Pending> pending(Long id) throws SQLException {
         var result = new ArrayList<Pending>();
-        try (var query = sql.prepareStatement("""
-                SELECT o.id,o.number,o.order_date,o.supplier_number,r.product_number,r.quantity
+        String sqlText = """
+                SELECT o.id,o.number,o.order_date,o.supplier_number,r.product_number,r.quantity,r.unit_price
                 FROM purchase_receipt p JOIN purchase_order o ON o.id=p.purchase_order_id
                 JOIN company c ON c.id=p.company_id
                 JOIN purchase_order_row r ON r.purchase_order_id=o.id
                 WHERE c.legacy_id=? AND p.indelivery_id IS NULL AND o.invoice_number IS NULL
                   AND o.stock_influencing AND o.number>0 AND o.order_date IS NOT NULL
-                  AND o.supplier_number IS NOT NULL AND r.product_number IS NOT NULL AND r.quantity>0
-                  AND NOT EXISTS (SELECT 1 FROM purchase_order_row extra
-                                  WHERE extra.purchase_order_id=o.id AND extra.row_number<>r.row_number)
-                ORDER BY o.id
-                """)) {
+                  AND o.supplier_number IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM purchase_order_row invalid WHERE invalid.purchase_order_id=o.id
+                    AND (invalid.product_number IS NULL OR TRIM(invalid.product_number)='' OR invalid.quantity IS NULL
+                         OR invalid.quantity<=0 OR invalid.unit_price IS NULL OR invalid.unit_price<0))
+                """ + (id == null ? "" : " AND o.id=?") + " ORDER BY o.id,r.row_number";
+        try (var query = sql.prepareStatement(sqlText)) {
             query.setInt(1, company);
+            if (id != null) query.setLong(2, id);
             try (var row = query.executeQuery()) {
-                while (row.next()) result.add(new Pending(row.getLong(1), row.getInt(2), row.getObject(3, LocalDate.class),
-                        row.getString(4), row.getString(5), row.getInt(6)));
+                boolean hasRow = row.next();
+                while (hasRow) {
+                    long orderId = row.getLong(1);
+                    int number = row.getInt(2);
+                    var date = row.getObject(3, LocalDate.class);
+                    String supplier = row.getString(4);
+                    var lines = new ArrayList<Line>();
+                    do {
+                        lines.add(new Line(row.getString(5), row.getInt(6), row.getBigDecimal(7)));
+                        hasRow = row.next();
+                    } while (hasRow && row.getLong(1) == orderId);
+                    result.add(new Pending(orderId, number, date, supplier, lines));
+                }
             }
         }
         return List.copyOf(result);
@@ -77,15 +106,14 @@ public final class NormalizedPurchaseReceipt {
     /** Creates one order and opts it into the receipt workflow in the same transaction. */
     public Pending create(OrderDraft draft) throws SQLException {
         requireTransaction();
-        if (draft.quantity() <= 0 || draft.unitPrice() == null || draft.unitPrice().signum() < 0
-                || draft.unitPrice().stripTrailingZeros().scale() > 30
-                || (long) draft.unitPrice().precision() - draft.unitPrice().scale() > 70) {
-            throw new IllegalArgumentException("Ange ett positivt heltalsantal och ett giltigt styckpris.");
-        }
+        var quantities = quantities(draft.lines());
         var products = registers.getProducts(company);
-        var product = product(products, draft.product());
-        var stock = stock(products, product);
-        Math.addExact(stock.ordered(), draft.quantity());
+        var selected = new LinkedHashMap<String, SSProduct>();
+        for (String number : quantities.keySet()) selected.put(number, product(products, number));
+        var totals = new NormalizedStockStore(sql).read(company, products);
+        for (var entry : quantities.entrySet()) {
+            checkedSum(totals.getOrdered(selected.get(entry.getKey())), entry.getValue());
+        }
         var suppliers = registers.getSuppliers(company).stream().filter(s -> Objects.equals(s.getNumber(), draft.supplier())).toList();
         if (draft.supplier() == null || draft.supplier().isBlank() || suppliers.size() != 1) {
             throw new IllegalArgumentException("Leverantörsnumret saknas eller är inte unikt i företaget.");
@@ -105,40 +133,54 @@ public final class NormalizedPurchaseReceipt {
         order.setDeliveryTerm(supplier.getDeliveryTerm());
         order.setDeliveryWay(supplier.getDeliveryWay());
         order.setStockInfluencing(true);
-        var row = new SSPurchaseOrderRow();
-        row.setProductNr(product.getNumber());
-        row.setDescription(product.getDescription());
-        row.setUnit(product.getUnit());
-        row.setQuantity(draft.quantity());
-        row.setUnitPrice(draft.unitPrice());
-        order.getRows().add(row);
+        for (var line : draft.lines()) {
+            var product = selected.get(line.product());
+            var row = new SSPurchaseOrderRow();
+            row.setProductNr(product.getNumber());
+            row.setDescription(product.getDescription());
+            row.setUnit(product.getUnit());
+            row.setQuantity(line.quantity());
+            row.setUnitPrice(line.unitPrice());
+            order.getRows().add(row);
+        }
         long id = new NormalizedPurchaseOrderStore(sql).addPurchaseOrder(company, order);
         try (var insert = sql.prepareStatement("INSERT INTO purchase_receipt(purchase_order_id,company_id) "
                 + "SELECT id,company_id FROM purchase_order WHERE id=?")) {
             insert.setLong(1, id);
             if (insert.executeUpdate() != 1) throw new SQLException("Inköpsordern kunde inte registreras för inleverans.");
         }
-        return new Pending(id, order.getNumber(), draft.date(), supplier.getNumber(), product.getNumber(), draft.quantity());
+        return new Pending(id, order.getNumber(), draft.date(), supplier.getNumber(), draft.lines());
     }
 
     /** Receives the full reviewed quantity exactly once and verifies the resulting stock projection. */
     public Receipt receive(Pending expected, LocalDate date) throws SQLException {
         requireTransaction();
-        if (!pending().contains(expected)) {
+        if (!pending(expected.id()).contains(expected)) {
             throw new IllegalArgumentException("Ordern har ändrats eller är redan inlevererad. Läs in igen.");
         }
         if (date.isBefore(expected.date())) throw new IllegalArgumentException("Inleveransdatum får inte vara före orderdatum.");
-        var before = stock(expected.product());
-        int onHand = Math.addExact(before.onHand(), expected.quantity());
-        int ordered = Math.subtractExact(before.ordered(), expected.quantity());
+        var quantities = quantities(expected.lines());
+        var products = registers.getProducts(company);
+        var selected = new LinkedHashMap<String, SSProduct>();
+        for (String number : quantities.keySet()) selected.put(number, product(products, number));
+        var before = new NormalizedStockStore(sql).read(company, products);
+        var expectedStock = new ArrayList<Stock>();
+        for (var entry : quantities.entrySet()) {
+            var product = selected.get(entry.getKey());
+            int quantity = entry.getValue();
+            expectedStock.add(new Stock(entry.getKey(), checkedSum(before.getQuantity(product), quantity),
+                    checkedSum(before.getOrdered(product), -quantity)));
+        }
         var delivery = SSIndelivery.forPersistence();
         delivery.setNumber(nextNumber("indelivery", null));
         delivery.setLocalDate(date);
         delivery.setText("Inköpsorder " + expected.number());
-        var row = new SSIndeliveryRow();
-        row.setProductNr(expected.product());
-        row.setChange(expected.quantity());
-        delivery.getRows().add(row);
+        for (var line : expected.lines()) {
+            var row = new SSIndeliveryRow();
+            row.setProductNr(line.product());
+            row.setChange(line.quantity());
+            delivery.getRows().add(row);
+        }
         long id = new NormalizedStockDocumentStore(sql).addIndelivery(company, delivery);
         try (var link = sql.prepareStatement("UPDATE purchase_receipt SET indelivery_id=? WHERE purchase_order_id=? "
                     + "AND indelivery_id IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)");
@@ -151,9 +193,36 @@ public final class NormalizedPurchaseReceipt {
             close.setInt(2, company);
             if (link.executeUpdate() != 1 || close.executeUpdate() != 1) throw new SQLException("Ordern kunde inte avslutas.");
         }
-        var after = stock(expected.product());
-        if (after.onHand() != onHand || after.ordered() != ordered) throw new SQLException("Lagersaldot kunde inte verifieras.");
-        return new Receipt(delivery.getNumber(), after);
+        var after = new NormalizedStockStore(sql).read(company, products);
+        for (var stock : expectedStock) {
+            var product = selected.get(stock.product());
+            if (after.getQuantity(product) != stock.onHand() || after.getOrdered(product) != stock.ordered()) {
+                throw new SQLException("Lagersaldot kunde inte verifieras för artikel " + stock.product());
+            }
+        }
+        return new Receipt(delivery.getNumber(), expectedStock);
+    }
+
+    private static Map<String, Integer> quantities(List<Line> lines) {
+        if (lines.isEmpty()) throw new IllegalArgumentException("Lägg till minst en artikelrad.");
+        var quantities = new LinkedHashMap<String, Integer>();
+        for (var line : lines) {
+            var price = line.unitPrice();
+            if (line.quantity() <= 0 || price == null || price.signum() < 0 || price.scale() > 30
+                    || (long) price.precision() - price.scale() > 70) {
+                throw new IllegalArgumentException("Ange ett positivt heltalsantal och ett giltigt styckpris per rad.");
+            }
+            quantities.merge(line.product(), line.quantity(), NormalizedPurchaseReceipt::checkedSum);
+        }
+        return quantities;
+    }
+
+    private static int checkedSum(int first, int second) {
+        try {
+            return Math.addExact(first, second);
+        } catch (ArithmeticException failure) {
+            throw new IllegalArgumentException("Antalet ryms inte i lagersaldot.", failure);
+        }
     }
 
     private static SSProduct product(List<SSProduct> products, String number) {

@@ -237,6 +237,12 @@ class NormalizedApplicationWorkspaceGuiTest {
                     text(ui.workspace, "purchase-order-date", "2026-03-01");
                     text(ui.workspace, "purchase-quantity", "5");
                     text(ui.workspace, "purchase-price", "10,50");
+                    click(ui.workspace, "purchase-add-line");
+                    text(ui.workspace, "purchase-product", "ITEM-2");
+                    text(ui.workspace, "purchase-quantity", "3");
+                    text(ui.workspace, "purchase-price", "9");
+                    click(ui.workspace, "purchase-add-line");
+                    text(ui.workspace, "purchase-product", "ITEM");
                     click(ui.workspace, "purchase-create");
                     return null;
                 });
@@ -246,11 +252,14 @@ class NormalizedApplicationWorkspaceGuiTest {
                 edt(() -> {
                     assertFalse(find(ui.workspace, "purchase-receive").isEnabled());
                     ((JComboBox<?>) find(ui.workspace, "purchase-orders")).setSelectedIndex(0);
+                    var review = ((JTextArea) find(ui.workspace, "purchase-review")).getText();
+                    assertEquals("ITEM × 5 / 10.5\nITEM-2 × 3 / 9", review);
                     text(ui.workspace, "purchase-receipt-date", "2026-03-02");
                     click(ui.workspace, "purchase-receive");
                     return null;
                 });
-                waitFor(() -> edt(() -> purchaseStatus(ui).contains("7 i lager, 3")));
+                waitFor(() -> edt(() -> purchaseStatus(ui).contains("7 i lager, 3")
+                        && purchaseStatus(ui).contains("ITEM-2: 3 i lager, 0")));
                 assertFalse(edt(() -> find(ui.workspace, "purchase-receive").isEnabled()));
             }
             assertFalse(java.nio.file.Files.exists(temp.resolve("purchases.lck")));
@@ -261,9 +270,12 @@ class NormalizedApplicationWorkspaceGuiTest {
                 assertTrue(selected.pendingPurchases().isEmpty());
                 assertEquals(7, selected.purchaseStock("ITEM").onHand());
                 assertEquals(3, selected.purchaseStock("ITEM").ordered());
+                assertEquals(3, selected.purchaseStock("ITEM-2").onHand());
+                assertEquals(0, selected.purchaseStock("ITEM-2").ordered());
                 var second = owner.select(72, 12);
                 assertEquals(0, second.purchaseStock("ITEM").onHand());
                 assertEquals(0, second.purchaseStock("ITEM").ordered());
+                assertEquals(0, second.purchaseStock("ITEM-2").onHand());
             }
         }
     }

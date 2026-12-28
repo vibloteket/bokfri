@@ -6,6 +6,9 @@ import org.fribok.bookkeeping.dataformat.*;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore.Metadata;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentMetadataAdapter;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierDocumentMetadataService.Kind;
+import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Line;
+import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft;
+import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Stock;
 import org.junit.jupiter.api.Test;
 
 import se.swedsoft.bookkeeping.data.*;
@@ -543,8 +546,8 @@ class NormalizedApplicationOwnerTest {
             var current = active.pendingPurchases().getFirst();
             var receipt = active.receivePurchase(current, date);
             assertEquals(2, receipt.number());
-            assertEquals(8, receipt.stock().onHand());
-            assertEquals(3, receipt.stock().ordered());
+            assertEquals(8, receipt.stock().getFirst().onHand());
+            assertEquals(3, receipt.stock().getFirst().ordered());
             assertThrows(IllegalArgumentException.class, () -> active.receivePurchase(current, date));
             assertEquals("2", f.value("SELECT COUNT(*) FROM indelivery"));
             assertNull(f.value("SELECT invoice_number FROM purchase_order WHERE id=" + order.id()));
@@ -578,9 +581,57 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
-    private static org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft purchaseDraft() {
-        return new org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft(
-                "SUP", "ITEM", LocalDate.of(2026, 3, 1), 5, new BigDecimal("10.50"));
+    @Test
+    void multilineReceiptRejectsInvalidOrStaleRowsAndRollsBackWhenSecondDeliveryRowFails() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            var selected = owner.select(71, 11);
+            var date = LocalDate.of(2026, 3, 1);
+            var price = new BigDecimal("10.50");
+            var beforeCreate = f.snapshot();
+            assertThrows(IllegalArgumentException.class, () -> selected.createPurchase(new OrderDraft("SUP", date,
+                    List.of(new Line("ITEM", 5, price), new Line("UNKNOWN", 3, price)))));
+            assertThrows(IllegalArgumentException.class, () -> selected.createPurchase(new OrderDraft("SUP", date,
+                    List.of(new Line("ITEM", Integer.MAX_VALUE, price), new Line("ITEM", 1, price)))));
+            assertEquals(beforeCreate, f.snapshot());
+            var order = selected.createPurchase(new OrderDraft("SUP", date,
+                    List.of(new Line("ITEM", 5, price), new Line("ITEM-2", 3, price), new Line("ITEM", 1, price))));
+            assertEquals(order, selected.pendingPurchases().getFirst());
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE purchase_order_row SET unit_price=11 WHERE row_number=1 AND purchase_order_id="
+                        + order.id());
+                sql.executeUpdate("UPDATE purchase_order_row SET quantity=NULL WHERE row_number=2 AND purchase_order_id="
+                        + order.id());
+            }
+            f.anchor.commit();
+            assertTrue(selected.pendingPurchases().isEmpty(), "Never silently omit an invalid line");
+            assertThrows(IllegalArgumentException.class, () -> selected.receivePurchase(order, date));
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE purchase_order_row SET quantity=1 WHERE row_number=2 AND purchase_order_id="
+                        + order.id());
+                sql.executeUpdate("ALTER TABLE indelivery_row ADD CONSTRAINT test_second_line CHECK(product_number<>'ITEM-2')");
+            }
+            f.anchor.commit();
+            var current = selected.pendingPurchases().getFirst();
+            assertNotEquals(order, current);
+            assertThrows(IllegalArgumentException.class, () -> selected.receivePurchase(order, date));
+            var beforeReceipt = f.snapshot();
+            assertThrows(SQLException.class, () -> selected.receivePurchase(current, date));
+            assertEquals(beforeReceipt, f.snapshot());
+            assertFalse(owner.isBlocked());
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE indelivery_row DROP CONSTRAINT test_second_line");
+            }
+            f.anchor.commit();
+            assertEquals(List.of(new Stock("ITEM", 8, 3), new Stock("ITEM-2", 3, 0)),
+                    selected.receivePurchase(current, date).stock());
+            assertThrows(IllegalArgumentException.class, () -> selected.receivePurchase(current, date));
+        }
+    }
+
+    private static OrderDraft purchaseDraft() {
+        return new OrderDraft("SUP", LocalDate.of(2026, 3, 1), List.of(new Line("ITEM", 5, new BigDecimal("10.50"))));
     }
 
     static void seedPurchases(Fixture f) throws SQLException {
@@ -589,6 +640,10 @@ class NormalizedApplicationOwnerTest {
             sql.executeUpdate("""
                     INSERT INTO product(legacy_id,company_id,number,description,expired,stock_goods)
                     SELECT legacy_id,id,'ITEM','Stock item',FALSE,TRUE FROM company
+                    """);
+            sql.executeUpdate("""
+                    INSERT INTO product(legacy_id,company_id,number,description,expired,stock_goods)
+                    SELECT 100+legacy_id,id,'ITEM-2','Second stock item',FALSE,TRUE FROM company
                     """);
             sql.executeUpdate("""
                     INSERT INTO purchase_order(legacy_id,company_id,number,order_date,supplier_number,printed,stock_influencing)
