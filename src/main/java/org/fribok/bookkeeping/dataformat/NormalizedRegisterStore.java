@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * SSDB-shaped register reads/writes over normalized customer, supplier, and product tables,
@@ -178,6 +179,101 @@ public final class NormalizedRegisterStore {
 
     /** Detached contact details with stable SQL identity, even when supplier numbers are duplicated. */
     public record SupplierContact(long id, String number, String name, String phone, String phone2, String email) {}
+
+    /** Identity and optional contact details for a new supplier; no inherited defaults. */
+    public record SupplierDraft(String number, String name, String phone, String phone2, String email) {
+        public SupplierDraft {
+            number = number == null ? "" : number.strip();
+            name = name == null ? "" : name.strip();
+        }
+
+        public boolean valid() {
+            return !number.isEmpty() && !name.isEmpty() && number.length() <= 255 && name.length() <= 255
+                    && fits(phone, 255) && fits(phone2, 255) && fits(email, 1024);
+        }
+
+        private static boolean fits(String value, int limit) {
+            return value == null || value.length() <= limit;
+        }
+    }
+
+    /**
+     * Creates a supplier in the caller's serializable transaction. Empty means the number is
+     * already in use by the register or a historical document/product in this company.
+     */
+    public Optional<SupplierContact> createSupplier(int companyLegacyId, SupplierDraft draft) throws SQLException {
+        if (!draft.valid()) throw new IllegalArgumentException("Invalid supplier identity or contact fields");
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Supplier creation requires a caller-owned serializable transaction");
+        }
+        long companyId;
+        try (var query = connection.prepareStatement("SELECT id FROM company WHERE legacy_id=?")) {
+            query.setInt(1, companyLegacyId);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) throw new SQLException("No company with legacy id " + companyLegacyId);
+                companyId = row.getLong(1);
+            }
+        }
+        if (supplierNumberInUse(companyId, draft.number())) return Optional.empty();
+        int outpaymentNumber;
+        try (var query = connection.prepareStatement("""
+                SELECT COALESCE(MAX(outpayment_number), 0) FROM supplier
+                WHERE company_id=? AND outpayment_number>0
+                """)) {
+            query.setLong(1, companyId);
+            try (var row = query.executeQuery()) {
+                row.next();
+                int last = row.getInt(1);
+                if (last == Integer.MAX_VALUE) throw new SQLException("No supplier outpayment number available");
+                outpaymentNumber = last + 1;
+            }
+        }
+        long supplierId;
+        try (var insert = connection.prepareStatement("""
+                INSERT INTO supplier(legacy_id,company_id,number,name,phone,phone_2,email,outpayment_number)
+                VALUES (?,?,?,?,?,?,?,?)
+                """, Statement.RETURN_GENERATED_KEYS)) {
+            insert.setInt(1, nextLegacyId("supplier"));
+            insert.setLong(2, companyId);
+            insert.setString(3, draft.number());
+            insert.setString(4, draft.name());
+            insert.setString(5, draft.phone());
+            insert.setString(6, draft.phone2());
+            insert.setString(7, draft.email());
+            insert.setInt(8, outpaymentNumber);
+            if (insert.executeUpdate() != 1) throw new SQLException("Supplier not inserted");
+            supplierId = generatedId(insert);
+        }
+        // As with new legacy suppliers, consumers such as XLSX export expect an address object.
+        var address = new SSAddress();
+        address.setName(draft.name());
+        insertSupplierAddress(supplierId, companyLegacyId, address);
+        return Optional.of(new SupplierContact(supplierId, draft.number(), draft.name(),
+                draft.phone(), draft.phone2(), draft.email()));
+    }
+
+    private boolean supplierNumberInUse(long companyId, String number) throws SQLException {
+        // Number-based lookups must not adopt a dangling reference. Use SQL equality so a
+        // historical value with trailing spaces cannot be made ambiguous by a new entry.
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM company c CROSS JOIN (VALUES CAST(? AS VARCHAR(255))) AS candidate(number)
+                WHERE c.id=? AND (
+                    EXISTS (SELECT 1 FROM supplier s WHERE s.company_id=c.id AND s.number=candidate.number)
+                    OR EXISTS (SELECT 1 FROM supplier_invoice i WHERE i.company_id=c.id
+                        AND i.supplier_number=candidate.number)
+                    OR EXISTS (SELECT 1 FROM supplier_credit_invoice i WHERE i.company_id=c.id
+                        AND i.supplier_number=candidate.number)
+                    OR EXISTS (SELECT 1 FROM purchase_order p WHERE p.company_id=c.id
+                        AND p.supplier_number=candidate.number)
+                    OR EXISTS (SELECT 1 FROM product p WHERE p.company_id=c.id AND p.supplier_number=candidate.number))
+                """)) {
+            query.setString(1, number);
+            query.setLong(2, companyId);
+            try (var row = query.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
 
     /** Lists contact details without resolving defaults, address or payment settings. */
     public List<SupplierContact> supplierContacts(int companyLegacyId) throws SQLException {

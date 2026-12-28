@@ -342,6 +342,103 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void supplierCreationRejectsHistoricalNumbersAndUsesCompanyScopedNumbering() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedSupplierContacts(f);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE supplier SET number='DUP  ', outpayment_number=40 WHERE legacy_id=71");
+                sql.executeUpdate("UPDATE supplier_invoice SET supplier_number='OLD-INVOICE' WHERE id=" + f.supplier);
+                sql.executeUpdate("""
+                        INSERT INTO supplier_credit_invoice(legacy_id,company_id,supplier_number,entered,bgc_entered,
+                            stock_influencing)
+                        SELECT 1,id,'OLD-CREDIT',FALSE,FALSE,FALSE FROM company WHERE legacy_id=71
+                        """);
+                sql.executeUpdate("""
+                        INSERT INTO purchase_order(legacy_id,company_id,supplier_number,printed,stock_influencing)
+                        SELECT 1,id,'OLD-ORDER',FALSE,FALSE FROM company WHERE legacy_id=71
+                        """);
+                sql.executeUpdate("""
+                        INSERT INTO product(legacy_id,company_id,supplier_number,expired,stock_goods)
+                        SELECT 1,id,'OLD-PRODUCT',FALSE,FALSE FROM company WHERE legacy_id=71
+                        """);
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            var first = owner.select(71, 11);
+            assertThrows(IllegalArgumentException.class, () -> first.createSupplier(supplierDraft(" \t")));
+            for (var number : List.of("DUP", "OLD-INVOICE", "OLD-CREDIT", "OLD-ORDER", "OLD-PRODUCT")) {
+                assertTrue(first.createSupplier(supplierDraft(number)).isEmpty(), number);
+            }
+            assertEquals(before, f.snapshot());
+            var created = first.createSupplier(supplierDraft(" NEW ")).orElseThrow();
+            assertEquals("NEW", created.number());
+            assertEquals("41", f.value("SELECT outpayment_number FROM supplier WHERE id=" + created.id()));
+            assertTrue(first.createSupplier(supplierDraft("NEW")).isEmpty());
+            var second = owner.select(72, 12);
+            assertThrows(SQLException.class, () -> first.createSupplier(supplierDraft("RETIRED")));
+            var other = second.createSupplier(supplierDraft("NEW")).orElseThrow();
+            assertNotEquals(created.id(), other.id());
+            assertEquals("1", f.value("SELECT outpayment_number FROM supplier WHERE id=" + other.id()));
+            assertTrue(second.createSupplier(supplierDraft("OLD-INVOICE")).isPresent());
+            var after = f.snapshot();
+            after.put("SUPPLIER", before.get("SUPPLIER"));
+            after.put("SUPPLIER_ADDRESS", before.get("SUPPLIER_ADDRESS"));
+            assertEquals(before, after, "No changes outside the supplier register");
+        }
+    }
+
+    @Test
+    void supplierCreationRollsBackWhenAddressCannotBeWritten() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE supplier_address ADD CONSTRAINT test_address CHECK(name <> 'New supplier')");
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            var selection = owner.select(71, 11);
+            assertThrows(SQLException.class, () -> selection.createSupplier(supplierDraft("NEW")));
+            assertFalse(owner.isBlocked());
+            assertEquals(before, f.snapshot());
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE supplier_address DROP CONSTRAINT test_address");
+            }
+            f.anchor.commit();
+            var created = selection.createSupplier(supplierDraft("NEW")).orElseThrow();
+            assertEquals("1", f.value("SELECT outpayment_number FROM supplier WHERE id=" + created.id()));
+            assertEquals("New supplier", f.value("SELECT name FROM supplier_address WHERE supplier_id=" + created.id()));
+        }
+    }
+
+    @Test
+    void uncertainSupplierCreationCannotBeRetriedBeforeOrAfterDurability() throws Exception {
+        for (String failure : List.of("before", "after")) {
+            try (var f = new Fixture(); var guard = new LegacyGuard();
+                    var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                var selection = owner.select(71, 11);
+                var draft = supplierDraft("NEW");
+                f.failure.set(failure);
+                assertThrows(SQLException.class, () -> selection.createSupplier(draft));
+                assertTrue(owner.isBlocked());
+                int opens = f.opens.get();
+                assertThrows(SQLException.class, () -> selection.createSupplier(draft));
+                assertThrows(SQLException.class, selection::supplierContacts);
+                assertThrows(SQLException.class, selection.customers()::documents);
+                assertThrows(SQLException.class, () -> owner.select(72, 12));
+                assertEquals(opens, f.opens.get());
+                String count = failure.equals("after") ? "1" : "0";
+                assertEquals(count, f.value("SELECT COUNT(*) FROM supplier"));
+                assertEquals(count, f.value("SELECT COUNT(*) FROM supplier_address"));
+            }
+        }
+    }
+
+    private static NormalizedRegisterStore.SupplierDraft supplierDraft(String number) {
+        return new NormalizedRegisterStore.SupplierDraft(number, "New supplier", "0123", null, null);
+    }
+
     private static void seedSupplierContacts(Fixture fixture) throws SQLException {
         try (var statement = fixture.anchor.createStatement()) {
             statement.executeUpdate("""
