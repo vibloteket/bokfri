@@ -14,7 +14,9 @@ import java.math.BigDecimal;
 import java.text.MessageFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 import java.util.concurrent.ExecutionException;
@@ -29,6 +31,8 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JTable;
+import javax.swing.table.DefaultTableModel;
 import javax.swing.SwingWorker;
 
 /** Guarded purchasing tab; every database action uses the active selection off the EDT. */
@@ -43,7 +47,14 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     private final JButton removeLine = button("remove-line");
     private final DefaultListModel<Line> draft = new DefaultListModel<>();
     private final JList<Line> draftView = new JList<>(draft);
-    private final JTextArea review = new JTextArea(3, 64);
+    private final DefaultTableModel receiptRows = new DefaultTableModel(new Object[] {text("product"),
+            text("ordered"), text("already-received"), text("remaining"), text("receive-now"), text("price")}, 0) {
+        @Override public boolean isCellEditable(int row, int column) {
+            return column == 4 && ((Integer) getValueAt(row, 3)) > 0;
+        }
+    };
+    private final JTable review = new JTable(receiptRows);
+    private final JButton fillRemaining = button("fill-remaining");
     private final JButton create = button("create");
     private final JButton load = button("load");
     private final JButton receive = button("receive");
@@ -72,7 +83,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
             }
         });
         review.setName("purchase-review");
-        review.setEditable(false);
+        review.putClientProperty("terminateEditOnFocusLost", true);
         status.setName("purchase-status");
         status.setEditable(false);
         status.setWrapStyleWord(true);
@@ -102,17 +113,29 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         receiptActions.add(orders);
         receiptActions.add(receive);
         addField(receiptActions, "receipt-date", receiptDate);
+        receiptActions.add(fillRemaining);
         receiptPanel.add(receiptActions, BorderLayout.NORTH);
         receiptPanel.add(new JScrollPane(review), BorderLayout.CENTER);
         center.add(receiptPanel);
         add(center, BorderLayout.CENTER);
         add(new JScrollPane(status), BorderLayout.SOUTH);
         orders.addActionListener(event -> {
+            if (review.isEditing()) review.getCellEditor().cancelCellEditing();
+            receiptRows.setRowCount(0);
             var order = (Pending) orders.getSelectedItem();
-            review.setText(order == null ? "" : order.lines().stream()
-                    .map(NormalizedPurchaseReceiptPanel::lineText).collect(Collectors.joining("\n")));
-            review.setCaretPosition(0);
+            if (order != null) {
+                for (var row : order.lines()) {
+                    receiptRows.addRow(new Object[] {row.line().product(), row.line().quantity(), row.received(),
+                            row.remaining(), 0, row.line().unitPrice().toEngineeringString()});
+                }
+            }
             controls();
+        });
+        fillRemaining.addActionListener(event -> {
+            if (!available() || (review.isEditing() && !review.getCellEditor().stopCellEditing())) return;
+            for (int i = 0; i < receiptRows.getRowCount(); i++) {
+                receiptRows.setValueAt(receiptRows.getValueAt(i, 3), i, 4);
+            }
         });
         draftView.addListSelectionListener(event -> controls());
         addLine.addActionListener(event -> addLine());
@@ -186,16 +209,23 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
 
     private void receive() {
         if (!available() || !(orders.getSelectedItem() instanceof Pending order)) return;
+        if (review.isEditing() && !review.getCellEditor().stopCellEditing()) return;
         var lease = selection;
         try {
             var date = LocalDate.parse(receiptDate.getText().strip());
-            run(lease, () -> lease.receivePurchase(order, date), receipt -> {
+            List<Integer> amounts = new ArrayList<>();
+            for (int i = 0; i < receiptRows.getRowCount(); i++) {
+                amounts.add(Integer.parseInt(receiptRows.getValueAt(i, 4).toString().strip()));
+            }
+            run(lease, () -> lease.receivePurchase(order, date, amounts), receipt -> {
                 orders.removeAllItems();
-                status.setText(MessageFormat.format(text("received"), receipt.number()) + "\n" + receipt.stock().stream()
+                if (receipt.remainingOrder() != null) orders.addItem(receipt.remainingOrder());
+                String statusKey = receipt.remainingOrder() == null ? "received" : "received-partial";
+                status.setText(MessageFormat.format(text(statusKey), receipt.number()) + "\n" + receipt.stock().stream()
                         .map(NormalizedPurchaseReceiptPanel::stockText).collect(Collectors.joining("\n")));
                 status.setCaretPosition(0);
             });
-        } catch (DateTimeParseException failure) {
+        } catch (DateTimeParseException | NumberFormatException failure) {
             status.setText(text("invalid"));
         }
     }
@@ -231,7 +261,10 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         create.setEnabled(enabled && !draft.isEmpty());
         removeLine.setEnabled(enabled && draftView.getSelectedIndex() >= 0);
         orders.setEnabled(enabled && orders.getItemCount() > 0);
-        receive.setEnabled(enabled && orders.getSelectedIndex() >= 0);
+        boolean receiving = enabled && orders.getSelectedIndex() >= 0;
+        review.setEnabled(receiving);
+        fillRemaining.setEnabled(receiving);
+        receive.setEnabled(receiving);
     }
 
     private JTextField[] fields() { return new JTextField[] {supplier, product, quantity, price, orderDate, receiptDate}; }

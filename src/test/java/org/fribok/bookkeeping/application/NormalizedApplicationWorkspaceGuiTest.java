@@ -252,21 +252,40 @@ class NormalizedApplicationWorkspaceGuiTest {
                 edt(() -> {
                     assertFalse(find(ui.workspace, "purchase-receive").isEnabled());
                     ((JComboBox<?>) find(ui.workspace, "purchase-orders")).setSelectedIndex(0);
-                    var review = ((JTextArea) find(ui.workspace, "purchase-review")).getText();
-                    assertEquals("ITEM × 5 / 10.5\nITEM-2 × 3 / 9", review);
+                    var review = (JTable) find(ui.workspace, "purchase-review");
+                    assertEquals(2, review.getRowCount());
+                    assertEquals("ITEM", review.getValueAt(0, 0));
+                    assertEquals(5, review.getValueAt(0, 3));
+                    assertEquals("10.5", review.getValueAt(0, 5));
+                    click(ui.workspace, "purchase-fill-remaining");
+                    assertEquals(3, review.getValueAt(1, 4));
+                    review.setValueAt("2", 0, 4);
                     text(ui.workspace, "purchase-receipt-date", "2026-03-02");
                     click(ui.workspace, "purchase-receive");
                     return null;
                 });
-                waitFor(() -> edt(() -> purchaseStatus(ui).contains("7 i lager, 3")
+                waitFor(() -> edt(() -> purchaseStatus(ui).contains("4 i lager, 6")
                         && purchaseStatus(ui).contains("ITEM-2: 3 i lager, 0")));
-                assertFalse(edt(() -> find(ui.workspace, "purchase-receive").isEnabled()));
+                edt(() -> {
+                    var review = (JTable) find(ui.workspace, "purchase-review");
+                    assertEquals(2, review.getValueAt(0, 2));
+                    assertEquals(3, review.getValueAt(0, 3));
+                    assertEquals(0, review.getValueAt(1, 3));
+                    assertFalse(review.isCellEditable(1, 4));
+                    return null;
+                });
             }
             assertFalse(java.nio.file.Files.exists(temp.resolve("purchases.lck")));
             try (var owner = new NormalizedApplicationOwner(
                     () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
                     NormalizedApplicationOwnerTest.CLOCK)) {
                 var selected = owner.select(71, 11);
+                var pending = selected.pendingPurchases().getFirst();
+                assertEquals(List.of(3, 0), pending.remaining());
+                assertEquals(4, selected.purchaseStock("ITEM").onHand());
+                assertEquals(6, selected.purchaseStock("ITEM").ordered());
+                var finalReceipt = selected.receivePurchase(pending, LocalDate.of(2026, 3, 3));
+                assertNull(finalReceipt.remainingOrder());
                 assertTrue(selected.pendingPurchases().isEmpty());
                 assertEquals(7, selected.purchaseStock("ITEM").onHand());
                 assertEquals(3, selected.purchaseStock("ITEM").ordered());

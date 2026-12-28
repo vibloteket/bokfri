@@ -386,9 +386,16 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Receives the exact order that was shown by the selected company. Run off EDT. */
         public NormalizedPurchaseReceipt.Receipt receivePurchase(NormalizedPurchaseReceipt.Pending expected,
                 LocalDate date) throws SQLException {
+            return receivePurchase(expected, date, expected.remaining());
+        }
+
+        /** Receives selected quantities in reviewed row order. Run off EDT. */
+        public NormalizedPurchaseReceipt.Receipt receivePurchase(NormalizedPurchaseReceipt.Pending expected,
+                LocalDate date, List<Integer> amounts) throws SQLException {
+            var reviewedAmounts = List.copyOf(amounts);
             return writeSelection(true, connection -> {
                 requirePurchaseDate(connection, date);
-                return new NormalizedPurchaseReceipt(connection, company.id()).receive(expected, date);
+                return new NormalizedPurchaseReceipt(connection, company.id()).receive(expected, date, reviewedAmounts);
             });
         }
 
