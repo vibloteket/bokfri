@@ -32,7 +32,8 @@ class CustomerFinancialAccountingGuiTest {
                     ref.set(new CustomerDocumentView(frame, session));frame.add(ref.get());
                     frame.setSize(1150,550);frame.setVisible(true);
                 });
-                var view=ref.get();var table=component(view,kind==Kind.INVOICE?"normalized-invoices":"normalized-credits",JTable.class);
+                var view=ref.get();
+                var table=onEdt(()->component(view,kind==Kind.INVOICE?"normalized-invoices":"normalized-credits",JTable.class));
                 waitFor(()->table.getRowCount()==(kind==Kind.INVOICE?2:1));
                 edt(()->{
                     table.getRowSorter().toggleSortOrder(1);
@@ -93,7 +94,7 @@ class CustomerFinancialAccountingGuiTest {
             edt(()->ref.set(new CustomerFinancialEditDialog(null,editor,saved->callbacks.incrementAndGet())));
             var dialog=ref.get();ready(dialog);
             try {
-                var rows=component(dialog,"financial-lines",JTable.class);
+                var rows=onEdt(()->component(dialog,"financial-lines",JTable.class));
                 edt(()->{rows.setValueAt(3999,0,2);component(dialog,"financial-preview",JButton.class).doClick();});
                 waitFor(()->component(dialog,"financial-status",JTextArea.class).getText().contains("Sales account"));
                 edt(()->{
@@ -122,9 +123,24 @@ class CustomerFinancialAccountingGuiTest {
     private static void ready(CustomerFinancialEditDialog d)throws Exception{waitFor(()->component(d,"financial-preview",JButton.class).isEnabled());}
     private static void previewed(CustomerFinancialEditDialog d)throws Exception{waitFor(()->component(d,"financial-confirm",JCheckBox.class).isEnabled());}
     private static void edt(Runnable action)throws Exception{SwingUtilities.invokeAndWait(action);}
+    private static <T> T onEdt(java.util.concurrent.Callable<T> action) throws Exception {
+        var task = new java.util.concurrent.FutureTask<>(action);
+        edt(task);
+        return task.get();
+    }
     private static void waitFor(java.util.function.BooleanSupplier condition)throws Exception{CustomerCreditDialogAdapterTest.waitFor(condition);}
     private static CustomerFinancialEditDialog showing()throws Exception{AtomicReference<CustomerFinancialEditDialog> ref=new AtomicReference<>();waitFor(()->{for(Window w:Window.getWindows())if(w instanceof CustomerFinancialEditDialog d&&d.isShowing())ref.set(d);return ref.get()!=null;});return ref.get();}
-    private static <T extends Component>T component(Container parent,String name,Class<T> type){for(Component child:parent.getComponents()){if(name.equals(child.getName()))return type.cast(child);if(child instanceof Container nested){T result=component(nested,name,type);if(result!=null)return result;}}return null;}
+    private static <T extends Component> T component(Container parent, String name, Class<T> type) {
+        assertTrue(SwingUtilities.isEventDispatchThread(), "Swing component lookup requires EDT");
+        for (Component child : parent.getComponents()) {
+            if (name.equals(child.getName())) return type.cast(child);
+            if (child instanceof Container nested) {
+                T result = component(nested, name, type);
+                if (result != null) return result;
+            }
+        }
+        return null;
+    }
     private static final class LegacyGuard implements AutoCloseable {
         final java.lang.reflect.Field field;final Object db,old;
         LegacyGuard()throws Exception{field=se.swedsoft.bookkeeping.data.system.SSDB.class.getDeclaredField("iConnection");field.setAccessible(true);db=se.swedsoft.bookkeeping.data.system.SSDB.getInstance();old=field.get(db);field.set(db,Proxy.newProxyInstance(Connection.class.getClassLoader(),new Class<?>[]{Connection.class},(p,m,a)->{throw new AssertionError("Legacy JDBC "+m.getName());}));}

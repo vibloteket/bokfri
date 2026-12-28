@@ -33,7 +33,7 @@ class BackupServiceTest {
         assertThat(verification.legacy()).isFalse();
         assertThat(verification.backupFormatVersion()).isEqualTo(1);
         assertThat(verification.dataFormatVersion())
-                .isEqualTo(DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+                .isEqualTo(DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
         assertThat(verification.applicationVersion()).isNotBlank();
         assertThat(verification.createdAt()).isBeforeOrEqualTo(LocalDateTime.now());
         assertThat(verification.entries()).contains("manifest.json", "backup.info");

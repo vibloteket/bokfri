@@ -50,11 +50,17 @@ public final class BackupService {
     }
 
     public BackupDetails create(Path output, boolean overwrite) throws IOException {
-        return create(output, overwrite, DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+        return create(output, overwrite, DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
     }
 
     /** Creates a backup carrying the supplied, already detected database format version. */
     public BackupDetails create(Path output, boolean overwrite, int dataFormatVersion) throws IOException {
+        return createFrom(dataDirectory.resolve("db"), output, overwrite, dataFormatVersion);
+    }
+
+    /** Publishes files from a detached engine snapshot and keeps history in this service's data root. */
+    BackupDetails createFrom(Path databaseDirectory, Path output, boolean overwrite, int dataFormatVersion)
+            throws IOException {
         Path target = output.toAbsolutePath().normalize();
         if (Files.exists(target) && !overwrite) {
             throw new FileAlreadyExistsException(target.toString());
@@ -66,7 +72,7 @@ public final class BackupService {
         Path temporary = Files.createTempFile(target.getParent(), ".bokfri-backup-", ".zip");
         LocalDateTime createdAt = LocalDateTime.now();
         try {
-            writeArchive(temporary, target, createdAt, dataFormatVersion);
+            writeArchive(databaseDirectory, temporary, target, createdAt, dataFormatVersion);
             moveIntoPlace(temporary, target, overwrite);
         } finally {
             Files.deleteIfExists(temporary);
@@ -79,6 +85,11 @@ public final class BackupService {
 
     public BackupVerification verify(Path input) throws IOException {
         return verify(input, false);
+    }
+
+    /** Checks archive entries and format-3 metadata without opening JDBC or reading Java objects. */
+    public BackupVerification verifyNormalized(Path input) throws IOException {
+        return verify(input, true);
     }
 
     private BackupVerification verify(Path input, boolean normalizedOnly) throws IOException {
@@ -172,7 +183,13 @@ public final class BackupService {
      * backup metadata or replaces an existing directory, even an empty one.
      */
     public BackupRestorePlan restoreNormalizedCopy(Path input, Path targetDataDirectory) throws IOException {
-        var verification = verify(input, true);
+        return restoreNormalizedCopy(input, targetDataDirectory, true);
+    }
+
+    /** Previews the archive and destination, or validates the staged catalog and restores it on commit. */
+    public BackupRestorePlan restoreNormalizedCopy(Path input, Path targetDataDirectory, boolean commit)
+            throws IOException {
+        var verification = verifyNormalized(input);
         Path target = targetDataDirectory.toAbsolutePath().normalize();
         if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException(target.toString());
@@ -182,6 +199,10 @@ public final class BackupService {
             if (!DATABASE_SUFFIXES.contains(name.substring("JFSDB".length()))) {
                 throw new IOException("Unexpected normalized backup database entry: " + name);
             }
+        }
+        if (!commit) {
+            return new BackupRestorePlan(verification.path(), target, verification.createdAt(),
+                    databaseFiles, false, false);
         }
         Path staging = Files.createTempDirectory(target.getParent(), ".bokfri-restore-");
         try {
@@ -333,9 +354,9 @@ public final class BackupService {
         return List.copyOf(backups);
     }
 
-    private void writeArchive(Path temporary, Path target, LocalDateTime createdAt,
+    private void writeArchive(Path databaseDirectory, Path temporary, Path target, LocalDateTime createdAt,
             int dataFormatVersion) throws IOException {
-        Path database = dataDirectory.resolve("db").resolve("JFSDB");
+        Path database = databaseDirectory.resolve("JFSDB");
         List<Path> files = DATABASE_SUFFIXES.stream().map(suffix -> Path.of(database + suffix))
                 .filter(Files::isRegularFile).toList();
         if (files.stream().noneMatch(path -> path.getFileName().toString().equals("JFSDB.properties"))

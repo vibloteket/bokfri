@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAccountPlan;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 
+import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -70,6 +71,67 @@ class FreshNormalizedCatalogServiceTest {
         try (var files = Files.list(db)) {
             assertThat(files.toList()).containsExactly(sentinel);
         }
+    }
+
+    @Test
+    void installsVerifiedCatalogWithoutTouchingOtherFiles() throws Exception {
+        Path sentinel = Files.writeString(temp.resolve("database.config"), "keep this");
+        Path db = service.install(temp);
+        assertThat(db).isEqualTo(temp.resolve("db"));
+        assertThat(sentinel).hasContent("keep this");
+        assertThat(MigrationRecoveryInspector.inspect(temp).kind())
+                .isEqualTo(MigrationRecoveryInspector.RecoveryKind.CLEAN);
+        assertThat(db.resolve("JFSDB.lck")).doesNotExist();
+        try (var connection = DriverManager.getConnection(
+                "jdbc:hsqldb:file:" + db.resolve("JFSDB") + ";ifexists=true;shutdown=true", "sa", "")) {
+            assertThat(DataFormatManager.detect(connection)).isEqualTo(3);
+            assertNoLegacySchema(connection);
+            assertPlans(new NormalizedAccountPlanCatalogStore(connection).getAccountPlans());
+            assertLookups(new NormalizedRegisterStore(connection));
+            try (var store = new NormalizedAccountingStore(connection, Clock.systemUTC())) {
+                assertThat(store.getCompanies()).isEmpty();
+            }
+        }
+        var before = NormalizedCatalogRecoveryService.catalogHashes(db);
+        assertThatThrownBy(() -> service.install(temp)).isInstanceOf(FileAlreadyExistsException.class);
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(db)).isEqualTo(before);
+    }
+
+    @Test
+    void refusesToReplaceExistingPartialCatalogOrIgnoreMigrationArtifacts() throws Exception {
+        Path db = Files.createDirectory(temp.resolve("db"));
+        Path sentinel = Files.writeString(db.resolve("JFSDB.script"), "unfinished catalog");
+        assertThatThrownBy(() -> service.install(temp)).isInstanceOf(FileAlreadyExistsException.class);
+        assertThat(sentinel).hasContent("unfinished catalog");
+        Path other = Files.createDirectory(temp.resolve("other"));
+        Path staging = Files.createDirectory(other.resolve(MigrationRecoveryInspector.NORMALIZED_STAGING_PREFIX + "old"));
+        assertThatThrownBy(() -> service.install(other)).isInstanceOf(IOException.class)
+                .hasMessageContaining(staging.toString());
+        assertThat(other.resolve("db")).doesNotExist();
+        assertThat(staging).isDirectory();
+    }
+
+    @Test
+    void retainsRecoveryMarkerWhenReopenedCatalogDiffers() throws Exception {
+        var altered = new FreshNormalizedCatalogService(Clock.systemUTC(), (source, destination) -> {
+            Files.move(source, destination);
+            try (var connection = DriverManager.getConnection(
+                    "jdbc:hsqldb:file:" + destination.resolve("JFSDB") + ";ifexists=true;shutdown=true", "sa", "");
+                    var update = connection.createStatement()) {
+                assertThat(update.executeUpdate("UPDATE currency SET description='Changed' WHERE code='SEK'"))
+                        .isEqualTo(1);
+            } catch (java.sql.SQLException failure) {
+                throw new IOException(failure);
+            }
+        });
+        assertThatThrownBy(() -> altered.install(temp)).isInstanceOf(IOException.class)
+                .hasMessageContaining("preserve").hasRootCauseMessage("Fresh normalized catalog failed verification after reopen");
+        var state = MigrationRecoveryInspector.inspect(temp);
+        assertThat(state.kind()).isEqualTo(MigrationRecoveryInspector.RecoveryKind.ACTIVE_DATABASE_WITH_LEFTOVERS);
+        assertThat(state.stagingDirectories()).hasSize(1);
+        assertThatThrownBy(() -> MigrationRecoveryInspector.requireOpenable(temp))
+                .isInstanceOf(IOException.class).hasMessageContaining("ACTIVE_DATABASE_WITH_LEFTOVERS");
+        assertThat(temp.resolve("db/JFSDB.lck")).doesNotExist();
     }
 
     private static void assertNoLegacySchema(Connection connection) throws Exception {

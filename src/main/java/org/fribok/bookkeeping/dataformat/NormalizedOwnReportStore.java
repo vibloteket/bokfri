@@ -4,13 +4,14 @@ import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Company-scoped reads of stored own-report definitions, not calculations or edits. */
+/** Company-scoped persistence of own-report definitions, separate from calculations. */
 public final class NormalizedOwnReportStore {
     public record Summary(long id, int legacyId, Integer number, String name,
                           String projectNumber, String resultUnitNumber) {}
@@ -31,9 +32,14 @@ public final class NormalizedOwnReportStore {
 
     public record Budget(LocalDate start, LocalDate end, BigDecimal amount) {}
 
+    /** Editable fields; storage identity and report number are not part of an edit. */
+    public record Draft(String name, String projectNumber, String resultUnitNumber, List<Heading> headings) {
+        public Draft { headings = List.copyOf(headings); }
+    }
+
     private final Connection connection;
 
-    /** The caller owns the connection and transaction. */
+    /** The caller owns the connection and transaction. Writes require serializable isolation. */
     public NormalizedOwnReportStore(Connection connection) {
         this.connection = Objects.requireNonNull(connection, "connection");
     }
@@ -116,6 +122,180 @@ public final class NormalizedOwnReportStore {
                 return Optional.of(new Definition(summary, headings));
             }
         }
+    }
+
+    /** Creates a definition with a new SQL identity and a number matching its migration ID. */
+    public Definition create(int companyId, Draft draft) throws SQLException {
+        return write(() -> {
+            int number;
+            try (var query = connection.createStatement();
+                 var rows = query.executeQuery("SELECT COALESCE(MAX(legacy_id), -1) FROM own_report")) {
+                rows.next();
+                int maximum = rows.getInt(1);
+                if (maximum == Integer.MAX_VALUE) throw new SQLException("Own-report numbering is exhausted");
+                number = maximum + 1;
+            }
+            long id;
+            try (var insert = connection.prepareStatement("""
+                    INSERT INTO own_report (legacy_id,company_id,number,name,project_number,result_unit_number)
+                    SELECT ?,id,?,?,?,? FROM company WHERE legacy_id=?
+                    """, Statement.RETURN_GENERATED_KEYS)) {
+                insert.setInt(1, number);
+                insert.setInt(2, number);
+                insert.setString(3, draft.name());
+                insert.setString(4, draft.projectNumber());
+                insert.setString(5, draft.resultUnitNumber());
+                insert.setInt(6, companyId);
+                if (insert.executeUpdate() != 1) throw new SQLException("No company has ID " + companyId);
+                try (var keys = insert.getGeneratedKeys()) {
+                    if (!keys.next()) throw new SQLException("Missing generated own-report identity");
+                    id = keys.getLong(1);
+                }
+            }
+            insertRows(id, draft);
+            return persisted(companyId, id);
+        });
+    }
+
+    /** Replaces a definition only if the full, company-scoped read snapshot still matches. */
+    public Definition replace(int companyId, Definition expected, Draft draft) throws SQLException {
+        return write(() -> {
+            long id = requireCurrent(companyId, expected);
+            try (var update = connection.prepareStatement("""
+                    UPDATE own_report SET name=?,project_number=?,result_unit_number=?
+                    WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                    """)) {
+                update.setString(1, draft.name());
+                update.setString(2, draft.projectNumber());
+                update.setString(3, draft.resultUnitNumber());
+                update.setLong(4, id);
+                update.setInt(5, companyId);
+                if (update.executeUpdate() != 1) throw changed();
+            }
+            deleteRows(id);
+            insertRows(id, draft);
+            return persisted(companyId, id);
+        });
+    }
+
+    /** Changes only the name, after comparing the full scoped definition. */
+    public Definition rename(int companyId, Definition expected, String name) throws SQLException {
+        if (name == null || name.isBlank() || name.length() > 255) {
+            throw new IllegalArgumentException("Own-report name must contain 1–255 characters and not be blank");
+        }
+        return write(() -> {
+            long id = requireCurrent(companyId, expected);
+            try (var update = connection.prepareStatement("""
+                    UPDATE own_report SET name=?
+                    WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                    """)) {
+                update.setString(1, name);
+                update.setLong(2, id);
+                update.setInt(3, companyId);
+                if (update.executeUpdate() != 1) throw changed();
+            }
+            return persisted(companyId, id);
+        });
+    }
+
+    /** Deletes a definition and its children only if the full scoped snapshot still matches. */
+    public void delete(int companyId, Definition expected) throws SQLException {
+        write(() -> {
+            long id = requireCurrent(companyId, expected);
+            deleteRows(id);
+            try (var delete = connection.prepareStatement("""
+                    DELETE FROM own_report WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                    """)) {
+                delete.setLong(1, id);
+                delete.setInt(2, companyId);
+                if (delete.executeUpdate() != 1) throw changed();
+            }
+            return null;
+        });
+    }
+
+    private long requireCurrent(int companyId, Definition expected) throws SQLException {
+        long id = expected.summary().id();
+        if (!expected.equals(find(companyId, id).orElse(null))) throw changed();
+        return id;
+    }
+
+    private Definition persisted(int companyId, long id) throws SQLException {
+        return find(companyId, id).orElseThrow(NormalizedOwnReportStore::changed);
+    }
+
+    private static SQLException changed() {
+        return new SQLException("Own report no longer matches the selected company and definition");
+    }
+
+    private void deleteRows(long id) throws SQLException {
+        for (String table : List.of("own_report_account_budget", "own_report_account_row", "own_report_heading")) {
+            execute("DELETE FROM " + table + " WHERE own_report_id=?", id);
+        }
+    }
+
+    private void insertRows(long id, Draft draft) throws SQLException {
+        for (var heading : draft.headings()) {
+            execute("INSERT INTO own_report_heading (own_report_id,row_number,heading_type,heading) VALUES (?,?,?,?)",
+                    id, heading.ordinal(), heading.type(), heading.text());
+            for (var account : heading.accounts()) {
+                execute("""
+                        INSERT INTO own_report_account_row (own_report_id,heading_row_number,row_number,account_number,
+                            description,sru_code,vat_code,report_code,active,project_required,result_unit_required)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                        """,
+                        id, heading.ordinal(), account.ordinal(), account.accountNumber(), account.description(),
+                        account.sruCode(), account.vatCode(), account.reportCode(), account.active(),
+                        account.projectRequired(), account.resultUnitRequired());
+                for (var budget : account.budgets()) {
+                    BigDecimal amount = budget.amount();
+                    if (amount != null) {
+                        var exact = amount.stripTrailingZeros();
+                        if (exact.scale() > CanonicalValues.DECIMAL_SCALE
+                                || (long) exact.precision() - exact.scale() > 100 - CanonicalValues.DECIMAL_SCALE) {
+                            throw new SQLException("Own-report budget exceeds supported precision");
+                        }
+                    }
+                    execute("""
+                            INSERT INTO own_report_account_budget (own_report_id,heading_row_number,account_row_number,
+                                period_start,period_end,amount) VALUES (?,?,?,?,?,?)
+                            """,
+                            id, heading.ordinal(), account.ordinal(), budget.start(), budget.end(), amount);
+                }
+            }
+        }
+    }
+
+    private void execute(String sql, Object... values) throws SQLException {
+        try (var statement = connection.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) statement.setObject(i + 1, values[i]);
+            statement.executeUpdate();
+        }
+    }
+
+    private <T> T write(Write<T> operation) throws SQLException {
+        if (connection.getAutoCommit()
+                || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Own-report edits require a caller-owned serializable transaction");
+        }
+        var savepoint = connection.setSavepoint();
+        try {
+            T result = operation.run();
+            connection.releaseSavepoint(savepoint);
+            return result;
+        } catch (SQLException | RuntimeException | Error failure) {
+            try {
+                connection.rollback(savepoint);
+            } catch (SQLException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+            }
+            throw failure;
+        }
+    }
+
+    @FunctionalInterface
+    private interface Write<T> {
+        T run() throws SQLException;
     }
 
     private static Summary summary(ResultSet row) throws SQLException {

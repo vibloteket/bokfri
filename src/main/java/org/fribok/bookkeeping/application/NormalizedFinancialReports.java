@@ -1,9 +1,11 @@
 package org.fribok.bookkeeping.application;
 
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader.History;
 import org.fribok.bookkeeping.service.report.FinancialReportService;
+import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
 import org.fribok.bookkeeping.service.vat.VatSettlementDiagnostics;
 import org.fribok.bookkeeping.service.vat.VatSettlementDimensionDiagnostics;
@@ -19,8 +21,9 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
-/** Lease-owned read-only financial calculations with explicit selected-year account resolution. */
+/** Lease-owned financial calculations and scoped commands for own-report definitions. */
 public final class NormalizedFinancialReports implements AutoCloseable {
     public record Account(int number, String description) {}
 
@@ -334,6 +337,115 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         this.selection = selection;
     }
 
+    /** Lists immutable own-report summaries for the selected company. Run off EDT. */
+    public List<NormalizedOwnReportStore.Summary> ownReports() throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            return new NormalizedOwnReportStore(connection).list(selection.company().id());
+        });
+    }
+
+    /**
+     * Captures a detached own report for a stable SQL ID in the selected company. Account
+     * eligibility uses the selected year; the explicit date interval may span years of that
+     * company. Returns empty for a missing or foreign ID. Run off EDT and render after return.
+     */
+    public Optional<NormalizedOwnReportPdf.Snapshot> ownReport(long id, LocalDate from, LocalDate to)
+            throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            return NormalizedOwnReportPdf.capture(
+                    connection, selection.company().id(), selection.year().id(), id, from, to);
+        });
+    }
+
+    /** Loads the immutable definition for editing, scoped to this lease. Run off EDT. */
+    public Optional<NormalizedOwnReportStore.Definition> ownReportDefinition(long id) throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            return new NormalizedOwnReportStore(connection).find(selection.company().id(), id);
+        });
+    }
+
+    /** Creates a company-owned definition without editing accounts, budgets of the year or ledger. */
+    public NormalizedOwnReportStore.Definition createOwnReport(NormalizedOwnReportStore.Draft draft)
+            throws SQLException {
+        return writeOwnReport(store -> store.create(selection.company().id(), draft));
+    }
+
+    /** Replaces a definition only if its full persisted graph still matches. */
+    public NormalizedOwnReportStore.Definition replaceOwnReport(NormalizedOwnReportStore.Definition expected,
+            NormalizedOwnReportStore.Draft draft) throws SQLException {
+        return writeOwnReport(store -> store.replace(selection.company().id(), expected, draft));
+    }
+
+    /** Renames a definition without touching its dimensions, accounts or budget rows. Run off EDT. */
+    public NormalizedOwnReportStore.Definition renameOwnReport(NormalizedOwnReportStore.Definition expected,
+            String name) throws SQLException {
+        return writeOwnReport(store -> store.rename(selection.company().id(), expected, name));
+    }
+
+    /** Deletes a definition only if its full persisted graph still matches. */
+    public void deleteOwnReport(NormalizedOwnReportStore.Definition expected) throws SQLException {
+        writeOwnReport(store -> {
+            store.delete(selection.company().id(), expected);
+            return null;
+        });
+    }
+
+    @FunctionalInterface
+    private interface OwnReportWrite<T> {
+        T run(NormalizedOwnReportStore store) throws SQLException;
+    }
+
+    private <T> T writeOwnReport(OwnReportWrite<T> work) throws SQLException {
+        requireAvailable();
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = connections.open()) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    requireOwnReportYear(connection);
+                    T result = work.run(new NormalizedOwnReportStore(connection));
+                    // The lease connection fences the entire owner if commit throws.
+                    connection.commit();
+                    committed = true;
+                    return result;
+                } catch (SQLException | RuntimeException | Error failure) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollback) {
+                        failure.addSuppressed(rollback);
+                    }
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Own-report change committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
+    private void requireOwnReportYear(Connection connection) throws SQLException {
+        var year = selection.year();
+        try (var query = connection.prepareStatement("""
+                SELECT y.starts_on,y.ends_on FROM accounting_year y
+                JOIN company c ON c.id=y.company_id WHERE c.legacy_id=? AND y.legacy_id=?
+                """)) {
+            query.setInt(1, selection.company().id());
+            query.setInt(2, year.id());
+            try (var row = query.executeQuery()) {
+                if (!row.next()
+                        || !Objects.equals(year.from(), row.getObject(1, LocalDate.class))
+                        || !Objects.equals(year.to(), row.getObject(2, LocalDate.class))) {
+                    throw new SQLException("Selected own-report year changed or no longer belongs to company");
+                }
+            }
+        }
+    }
+
     /** Explicit account catalogue read; inactive accounts remain reportable. Run off EDT. */
     public List<Account> accounts() throws SQLException {
         return read(
@@ -501,7 +613,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         }
     }
 
-    /** Retires reads; does not own the database or cancel writes accepted by another command. */
+    /** Retires this context; does not own the database or cancel an accepted write. */
     @Override
     public void close() {
         active = false;

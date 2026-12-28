@@ -212,6 +212,74 @@ class NormalizedRegisterHydrationTest {
     }
 
     @Test
+    void supplierContactEditUsesScopedIdentityAndExactSnapshotAfterReopen(@TempDir Path directory)
+            throws Exception {
+        Path catalog = directory.resolve("contacts");
+        String url = "jdbc:hsqldb:file:" + catalog;
+        try (var guard = new LegacyState(true)) {
+            try (var connection = DriverManager.getConnection(url, "sa", "")) {
+                initialize(connection);
+                var store = new NormalizedRegisterStore(connection);
+                for (int company : List.of(71, 72)) {
+                    var supplier = SSSupplier.forPersistence();
+                    supplier.setNumber("S1");
+                    supplier.setName("Named supplier");
+                    supplier.setPhone1("010 ");
+                    supplier.setBankGiro("123-4");
+                    var address = new SSAddress();
+                    address.setCity("Malmö");
+                    supplier.setAddress(address);
+                    store.addSupplier(company, supplier);
+                }
+                try (var sql = connection.createStatement()) {
+                    sql.executeUpdate("""
+                            INSERT INTO supplier(id,legacy_id,company_id,number,name)
+                            SELECT 2147483648,99,id,'S1','Duplicate' FROM company WHERE legacy_id=71
+                            """);
+                }
+                connection.commit();
+                var first = store.supplierContacts(71).getFirst();
+                var duplicate = store.supplierContacts(71).getLast();
+                var foreign = store.supplierContacts(72).getFirst();
+                assertThat(duplicate.id()).isEqualTo(2147483648L);
+                org.assertj.core.api.Assertions.assertThatThrownBy(
+                                () -> store.updateSupplierContact(71, first, "000", null, null))
+                        .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("serializable");
+                connection.rollback();
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                assertThat(store.updateSupplierContact(71, foreign, "000", null, null)).isFalse();
+                assertThat(store.updateSupplierContact(71, first, "010", null, null)).isTrue();
+                assertThat(store.updateSupplierContact(71, first, "stale", null, null)).isFalse();
+                connection.rollback();
+                assertThat(store.supplierContacts(71)).containsExactly(first, duplicate);
+                assertThat(store.updateSupplierContact(71, duplicate, "020", "", "new@example.test")).isTrue();
+                assertThat(store.updateSupplierContact(71, first, null, "070", null)).isTrue();
+                connection.commit();
+                try (var sql = connection.createStatement()) {
+                    sql.execute("SHUTDOWN");
+                }
+            }
+            assertThat(catalog.resolveSibling("contacts.lck")).doesNotExist();
+            try (var connection = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "")) {
+                var store = new NormalizedRegisterStore(connection);
+                var contacts = store.supplierContacts(71);
+                assertThat(contacts).hasSize(2);
+                assertThat(contacts.getFirst().phone()).isNull();
+                assertThat(contacts.getFirst().phone2()).isEqualTo("070");
+                assertThat(contacts.getLast()).isEqualTo(new NormalizedRegisterStore.SupplierContact(
+                        2147483648L, "S1", "Duplicate", "020", "", "new@example.test"));
+                assertThat(store.getSuppliers(71).getFirst().getBankgiro()).isEqualTo("123-4");
+                assertThat(store.getSuppliers(71).getFirst().getAddress().getCity()).isEqualTo("Malmö");
+                assertThat(store.supplierContacts(72)).singleElement().satisfies(other -> {
+                    assertThat(other.phone()).isEqualTo("010 ");
+                    assertThat(other.phone2()).isNull();
+                    assertThat(other.email()).isNull();
+                });
+            }
+        }
+    }
+
+    @Test
     void copiesPreserveAbsentAddressesAndIndependentlyCopyPresentOnes() {
         SSCustomer customer = SSCustomer.forPersistence();
         assertThat(new SSCustomer(customer).getInvoiceAddress()).isNull();

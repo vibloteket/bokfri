@@ -3,16 +3,23 @@ package org.fribok.bookkeeping.application;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.fribok.bookkeeping.application.NormalizedApplicationFinancialReportsTest.Observed;
 import org.fribok.bookkeeping.application.NormalizedApplicationYearCreationTest.Fixture;
 import org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace;
+import org.fribok.bookkeeping.gui.application.NormalizedFinancialReportsPanel;
+import org.fribok.bookkeeping.service.report.FinancialReportSnapshotPdf;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.*;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.*;
 
 import javax.swing.*;
@@ -180,6 +187,273 @@ class NormalizedApplicationFinancialReportsGuiTest {
                         });
             }
         }
+    }
+
+    @Test
+    void ownReportRequiresExplicitStableIdAndDatesAndKeepsExactAmounts() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture()) {
+            NormalizedApplicationFinancialReportsTest.accounts(f);
+            try (var setup = f.owner()) {
+                var commands = setup.select(71, 11).vouchers();
+                commands.post(commands.preview(NormalizedApplicationFinancialReportsTest.draft(
+                        java.time.LocalDate.of(2026, 6, 15), "125.50")));
+            }
+            try (var c = f.open(); var s = c.createStatement()) {
+                s.executeUpdate("""
+                        INSERT INTO own_report(id,legacy_id,company_id,number,name)
+                        SELECT 2147483648,40,id,7,'Sales' FROM company WHERE legacy_id=71
+                        UNION ALL
+                        SELECT 2147483649,41,id,7,'Sales' FROM company WHERE legacy_id=72
+                        """);
+                s.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING1','Revenue')");
+                s.executeUpdate("INSERT INTO own_report_account_row"
+                        + " (own_report_id,heading_row_number,row_number,account_number) VALUES (2147483648,0,0,3010)");
+                s.executeUpdate("INSERT INTO own_report_account_budget VALUES"
+                        + " (2147483648,0,0,DATE '2026-06-01',DATE '2026-06-30',4.000000000000000000000000000001)");
+            }
+            var before = f.snapshot();
+            try (var observed = new Observed(f);
+                    var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                    var host = new Host(observed.owner)) {
+                host.loadOwnReports();
+                assertEquals(2, edt(() -> ownReport(host).getItemCount()));
+                assertEquals(0, edt(() -> ownReport(host).getSelectedIndex()));
+                assertTrue(edt(() -> ownReport(host).getItemAt(1).toString().contains("2147483648")));
+                assertEquals("", edt(() -> field(host, "from").getText()));
+                host.dates();
+                assertFalse(edt(() -> button(host, "generate").isEnabled()));
+                edt(() -> {
+                    ownReport(host).setSelectedIndex(1);
+                    return null;
+                });
+                click(host, "generate");
+                host.generated();
+                edt(() -> {
+                    var rows = table(host);
+                    int sales = rows.getValueAt(0, 0).equals(3010) ? 0 : 1;
+                    assertEquals(3010, rows.getValueAt(sales, 0));
+                    assertEquals("4.000000000000000000000000000001", rows.getValueAt(sales, 1));
+                    assertEquals("125.5", rows.getValueAt(sales, 2));
+                    assertEquals("121.499999999999999999999999999999", rows.getValueAt(sales, 3));
+                    assertTrue(area(host, "header").getText().contains("71 / 11"));
+                    return null;
+                });
+                observed.entered = new CountDownLatch(1);
+                observed.release = new CountDownLatch(1);
+                try {
+                    click(host, "generate");
+                    assertTrue(observed.entered.await(5, TimeUnit.SECONDS));
+                    edt(() -> {
+                        field(host, "to").setText("2026-06-29");
+                        assertEquals(0, table(host).getRowCount());
+                        assertFalse(button(host, "export-pdf").isEnabled());
+                        return null;
+                    });
+                } finally {
+                    observed.release.countDown();
+                    observed.entered = null;
+                }
+                await(() -> button(host, "generate").isEnabled());
+                assertEquals(0, edt(() -> table(host).getRowCount()));
+                assertEquals("", edt(() -> area(host, "header").getText()));
+                assertFalse(edt(() -> button(host, "export-pdf").isEnabled()));
+                host.apply(2);
+                assertEquals(1, edt(() -> ownReport(host).getItemCount()));
+                assertEquals("", edt(() -> field(host, "from").getText()));
+                host.loadOwnReports();
+                assertEquals(2, edt(() -> ownReport(host).getItemCount()));
+                assertTrue(edt(() -> ownReport(host).getItemAt(1).toString().contains("2147483649")));
+                assertEquals(0, edt(() -> table(host).getRowCount()));
+            }
+            assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
+    void renamingOwnReportRejectsStaleDefinitionAndChangesOnlyItsTitle() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            insertReportTitles(f);
+            try (var owner = f.owner(); var host = new Host(owner)) {
+                host.loadOwnReports();
+                assertFalse(edt(() -> button(host, "own-load-title").isEnabled()));
+                pickFirstOwnReport(host);
+                click(host, "own-load-title");
+                await(() -> field(host, "own-title").isEnabled());
+                assertEquals("Before  ", edt(() -> field(host, "own-title").getText()));
+                assertFalse(edt(() -> button(host, "own-save-title").isEnabled()));
+                try (var c = f.open(); var s = c.createStatement()) {
+                    s.executeUpdate("UPDATE own_report_heading SET heading='Changed elsewhere' WHERE own_report_id=2147483648");
+                }
+                var before = f.snapshot();
+                setOwnTitle(host, "Won't save");
+                click(host, "own-save-title");
+                host.failed();
+                assertEquals(before, f.snapshot());
+                assertFalse(edt(() -> button(host, "own-save-title").isEnabled()));
+                click(host, "own-load-title");
+                await(() -> field(host, "own-title").isEnabled());
+                setOwnTitle(host, "   ");
+                assertFalse(edt(() -> button(host, "own-save-title").isEnabled()));
+                setOwnTitle(host, "  New title  ");
+                click(host, "own-save-title");
+                await(() -> area(host, "status").getText().equals(text("owntitlesaved")));
+                assertTrue(edt(() -> ownReport(host).getSelectedItem().toString().contains("  New title  ")));
+                assertFalse(edt(() -> button(host, "export-pdf").isEnabled()));
+                host.dates();
+                click(host, "generate");
+                host.generated();
+                assertTrue(edt(() -> area(host, "header").getText().contains("  New title  ")));
+                assertEquals(before.stream().map(s -> s.startsWith("OWN_REPORT|2147483648|")
+                        ? s.replace("|Before  |", "|  New title  |") : s).sorted().toList(), f.snapshot());
+                click(host, "own-load-title");
+                await(() -> field(host, "own-title").isEnabled());
+                host.apply(2);
+                assertEquals("", edt(() -> field(host, "own-title").getText()));
+                assertFalse(edt(() -> button(host, "own-save-title").isEnabled()));
+                host.loadOwnReports();
+                assertTrue(edt(() -> ownReport(host).getItemAt(1).toString().contains("2147483649")));
+            }
+        }
+    }
+
+    @Test
+    void ownReportTitleCommitUncertaintyDisablesOtherWorkspaceActions() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            insertReportTitles(f);
+            try (var owner = f.owner(); var host = new Host(owner)) {
+                host.loadOwnReports();
+                pickFirstOwnReport(host);
+                click(host, "own-load-title");
+                await(() -> field(host, "own-title").isEnabled());
+                setOwnTitle(host, "Committed once");
+                f.loseNextCommitAcknowledgement.set(true);
+                click(host, "own-save-title");
+                await(() -> host.workspace.isBlocked()
+                        && area(host, "status").getText().equals(text("blocked")));
+                edt(() -> {
+                    assertFalse(button(host, "own-save-title").isEnabled());
+                    assertFalse(find(host.frame, "workspace-apply").isEnabled());
+                    assertEquals("", field(host, "own-title").getText());
+                    return null;
+                });
+                try (var c = f.open(); var s = c.createStatement(); var row = s.executeQuery(
+                        "SELECT name FROM own_report WHERE id=2147483648")) {
+                    assertTrue(row.next());
+                    assertEquals("Committed once", row.getString(1));
+                }
+            }
+        }
+    }
+
+    @Test
+    void exportsFrozenOwnReportInOriginalLayoutWithoutSqlOrOverwrite(@TempDir Path directory)
+            throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var output = directory.resolve("own.pdf");
+        try (var f = new Fixture(); var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var owner = f.owner()) {
+            try (var c = f.open(); var s = c.createStatement()) {
+                s.executeUpdate("""
+                        INSERT INTO own_report(id,legacy_id,company_id,number,name)
+                        SELECT 2147483648,40,id,7,'Captured sales' FROM company WHERE legacy_id=71
+                        """);
+                s.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING1','Revenue')");
+            }
+            var lease = owner.select(71, 11);
+            var panel = edt(() -> {
+                var result = new NormalizedFinancialReportsPanel(parent -> output,
+                        new FinancialReportSnapshotPdf()::export);
+                result.replaceSelection(lease);
+                return result;
+            });
+            try {
+                edt(() -> {
+                    var kinds = (JComboBox<?>) find(panel, "financial-report-kind");
+                    for (int i = 0; i < kinds.getItemCount(); i++) {
+                        if (text("own").equals(kinds.getItemAt(i).toString())) kinds.setSelectedIndex(i);
+                    }
+                    var export = (JButton) find(panel, "financial-report-export-own-layout");
+                    assertTrue(export.isVisible());
+                    assertFalse(export.isEnabled());
+                    ((JButton) find(panel, "financial-report-load")).doClick();
+                    return null;
+                });
+                var choices = edt(() -> (JComboBox<?>) find(panel, "financial-report-own-report"));
+                await(() -> choices.getItemCount() == 2 && !panel.isBusy());
+                var status = edt(() -> (JTextArea) find(panel, "financial-report-status"));
+                var to = edt(() -> (JTextField) find(panel, "financial-report-to"));
+                var export = edt(() -> (JButton) find(panel, "financial-report-export-own-layout"));
+                edt(() -> {
+                    choices.setSelectedIndex(1);
+                    ((JTextField) find(panel, "financial-report-from")).setText("2026-06-01");
+                    to.setText("2026-06-30");
+                    ((JButton) find(panel, "financial-report-generate")).doClick();
+                    return null;
+                });
+                await(export::isEnabled);
+                try (var c = f.open(); var s = c.createStatement()) {
+                    s.executeUpdate("UPDATE own_report SET name='Changed after capture'");
+                }
+                int opens = f.opens.get();
+                var before = f.snapshot();
+                edt(() -> { export.doClick(); return null; });
+                await(() -> status.getText().startsWith(text("pdfsaved")));
+                byte[] original = Files.readAllBytes(output);
+                try (var pdf = Loader.loadPDF(original)) {
+                    String body = new PDFTextStripper().getText(pdf);
+                    assertTrue(body.contains("Captured sales"), body);
+                    assertFalse(body.contains("Changed after capture"), body);
+                }
+                edt(() -> { export.doClick(); return null; });
+                await(() -> status.getText().startsWith(text("pdffailed")));
+                assertArrayEquals(original, Files.readAllBytes(output));
+                try (var files = Files.list(directory)) {
+                    assertEquals(java.util.List.of(output), files.toList());
+                }
+                edt(() -> {
+                    to.setText("2026-06-29");
+                    assertFalse(export.isEnabled());
+                    return null;
+                });
+                assertEquals(opens, f.opens.get());
+                assertEquals(before, f.snapshot());
+            } finally {
+                edt(() -> { panel.close(); return null; });
+            }
+        }
+    }
+
+    private static void insertReportTitles(Fixture f) throws Exception {
+        try (var c = f.open(); var s = c.createStatement()) {
+            s.executeUpdate("""
+                    INSERT INTO own_report(id,legacy_id,company_id,number,name)
+                    SELECT 2147483648,40,id,7,'Before  ' FROM company WHERE legacy_id=71
+                    UNION ALL
+                    SELECT 2147483649,41,id,7,'Before  ' FROM company WHERE legacy_id=72
+                    """);
+            s.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING1','Revenue')");
+            s.executeUpdate("INSERT INTO own_report_account_row"
+                    + " (own_report_id,heading_row_number,row_number,account_number) VALUES (2147483648,0,0,1910)");
+            s.executeUpdate("INSERT INTO own_report_account_budget VALUES"
+                    + " (2147483648,0,0,DATE '2026-06-01',DATE '2026-06-30',4.000000000000000000000000000001)");
+        }
+    }
+
+    private static void pickFirstOwnReport(Host host) throws Exception {
+        edt(() -> {
+            ownReport(host).setSelectedIndex(1);
+            return null;
+        });
+    }
+
+    private static void setOwnTitle(Host host, String title) throws Exception {
+        edt(() -> {
+            field(host, "own-title").setText(title);
+            return null;
+        });
     }
 
     @Test
@@ -402,6 +676,21 @@ class NormalizedApplicationFinancialReportsGuiTest {
             generated();
         }
 
+        void loadOwnReports() throws Exception {
+            edt(() -> {
+                for (int i = 0; i < kind(this).getItemCount(); i++) {
+                    if (kind(this).getItemAt(i).toString().equals(text("own"))) {
+                        kind(this).setSelectedIndex(i);
+                        return null;
+                    }
+                }
+                throw new AssertionError("Own report option missing");
+            });
+            click(this, "load");
+            await(() -> button(this, "load").isEnabled()
+                    && area(this, "status").getText().startsWith(text("ownloaded")));
+        }
+
         void pickAccount() throws Exception {
             edt(
                     () -> {
@@ -458,6 +747,10 @@ class NormalizedApplicationFinancialReportsGuiTest {
 
     private static JComboBox<?> account(Host h) {
         return (JComboBox<?>) find(h.frame, "financial-report-account");
+    }
+
+    private static JComboBox<?> ownReport(Host h) {
+        return (JComboBox<?>) find(h.frame, "financial-report-own-report");
     }
 
     private static JTextField field(Host h, String key) {

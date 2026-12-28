@@ -86,6 +86,18 @@ kontrolleras med `bokfri database status`; en äldre databas migreras separat
 med `bokfri database migrate`, som först skapar och verifierar en full backup.
 För explicit normalisering och återställning av kontoplanskatalogen i äldre
 normaliserade databaser, se [dokumentationen för normaliserad lagring](docs/normalized-persistence.md).
+I en befintlig format 3-databas (schema V18 eller senare) listas egna rapporter med
+`bokfri own-report list`. Använd rapportens ID, inte rapportnumret, för att visa
+budget, utfall och avvikelse för valt företag och räkenskapsår:
+
+```sh
+bokfri own-report show --id 1 --from 2026-01-01 --to 2026-12-31 --format json
+```
+
+Kommandona läser databasen utan att uppgradera den eller ändra det sparade valet.
+Lägg till `--output rapport.pdf` för att även spara rapporten som PDF. Exporten
+skriver inte över befintliga filer och kräver en målmapp på ett filsystem med
+stöd för hårda länkar.
 
 Skrivande arbetsflöden kan normalt valideras eller förhandsgranskas med
 `validate`, `--dry-run` eller genom att utelämna `--commit`. Läs den
@@ -177,6 +189,12 @@ byggprocessen.
 
 För att kontrollera en äldre Bokfri-backup utan att ersätta din aktiva databas,
 se [återställning till en separat katalog](docs/historical-backup-restore.md).
+För en backup i format 3, kontrollera arkivet med `bokfri backup verify --normalized-only --file kopia.zip`.
+Det läser inte Java-serialiserade metadata och öppnar ingen databas. Återställ till en ny katalog med
+`bokfri backup restore --normalized-only --file kopia.zip --target-data-dir ny-katalog`. Målkatalogen får inte finnas, men dess överordnade katalog
+måste finnas. Utan `--commit` förhandsgranskas arkivet och målet. Med `--commit` valideras
+schemat i en tillfällig katalog innan kopian installeras. Äldre arkiv avvisas utan
+att Java-serialiserade metadata läses; `--overwrite` kan inte användas med detta alternativ.
 
 Direkt migrering från det mycket gamla databasformatet `bookkeeper.db` från
 tiden före HSQLDB stöds inte. Sådana data måste först flyttas med en historisk

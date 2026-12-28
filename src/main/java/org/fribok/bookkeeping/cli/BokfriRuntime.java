@@ -1,7 +1,10 @@
 package org.fribok.bookkeeping.cli;
 
+import org.fribok.bookkeeping.service.backup.BackupDetails;
+import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
+import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierCreditCreation;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.dataformat.DataFormatException;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
@@ -146,6 +149,23 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Returns whether this runtime serves the normalized schema (data format 3). */
     public boolean isNormalized() {
         return normalizedStore != null;
+    }
+
+    /** Captures committed format-3 data without releasing the engine lock before the snapshot. */
+    BackupDetails backupNormalized(Path output, boolean overwrite, Path historyDirectory) throws IOException {
+        if (!isNormalized()) throw new IllegalStateException("Normalized backup requires format 3");
+        Path target = output.toAbsolutePath().normalize();
+        Path databaseDirectory = historyDirectory.resolve("db").toRealPath();
+        // Check the existing ancestor too, so a symbolic link cannot route output into the catalog.
+        Path ancestor = target.getParent();
+        while (ancestor != null && !Files.exists(ancestor, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            ancestor = ancestor.getParent();
+        }
+        if (target.startsWith(historyDirectory.toAbsolutePath().normalize().resolve("db"))
+                || (ancestor != null && ancestor.toRealPath().startsWith(databaseDirectory))) {
+            throw new IOException("Backup output must be outside the active database directory");
+        }
+        return new LiveDatabaseBackupService(connection).create(target, overwrite, historyDirectory);
     }
 
     /** Returns the detected data format version of the opened database. */
@@ -852,27 +872,45 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getSupplierCreditInvoices();
     }
 
-    /** Returns the next supplier credit invoice number in the active storage. */
-    public int nextSupplierCreditInvoiceNumber() throws SQLException {
-        if (isNormalized()) {
-            return supplierInvoiceStore.nextSupplierCreditInvoiceNumber(
-                    requireCurrentCompany().getId());
+    /** Plans against the selected normalized company/year and commits only for create. */
+    SSSupplierCreditInvoice normalizedSupplierCredit(int invoiceNumber, java.time.LocalDate date,
+            java.math.BigDecimal amount, boolean persist) throws SQLException {
+        int company = requireCurrentCompany().getId();
+        var year = normalizedStore().getCurrentYear();
+        if (year == null) throw new SQLException("No selected accounting year");
+        // The CLI has only read selection data so far; start a fresh snapshot for the operation.
+        connection.rollback();
+        connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+        var matches = supplierInvoiceStore.listSupplierInvoices(company).stream()
+                .filter(item -> Objects.equals(item.document().getNumber(), invoiceNumber)).toList();
+        if (matches.isEmpty()) {
+            throw new CliException("SUPPLIER_INVOICE_NOT_FOUND", "No supplier invoice has number " + invoiceNumber);
         }
+        if (matches.size() != 1) throw new IllegalArgumentException("Original supplier invoice number is ambiguous");
+        var service = new NormalizedSupplierCreditCreation(connection, Clock.systemUTC());
+        var plan = service.plan(company, year.getId(), matches.getFirst().id(), date, amount);
+        if (!persist) {
+            connection.rollback();
+            return plan.credit();
+        }
+        var saved = service.create(plan);
+        try {
+            connection.commit();
+        } catch (SQLException failure) {
+            throw new CliException("SUPPLIER_CREDIT_COMMIT_UNKNOWN",
+                    "Supplier credit commit outcome is unknown; inspect the database before retrying", failure);
+        }
+        return saved.credit();
+    }
+
+    /** Returns the next supplier credit invoice number in legacy storage. */
+    public int nextSupplierCreditInvoiceNumber() {
         return new org.fribok.bookkeeping.service.suppliercreditinvoice
                 .SupplierCreditInvoiceService(database()).nextNumber();
     }
 
-    /** Adds a supplier credit invoice to the selected company, committing in normalized mode. */
-    public void addSupplierCreditInvoice(SSSupplierCreditInvoice creditInvoice)
-            throws SQLException {
-        if (isNormalized()) {
-            creditInvoice.setNumber(supplierInvoiceStore.nextSupplierCreditInvoiceNumber(
-                    requireCurrentCompany().getId()));
-            supplierInvoiceStore.addSupplierCreditInvoice(requireCurrentCompany().getId(),
-                    creditInvoice);
-            connection.commit();
-            return;
-        }
+    /** Adds a supplier credit invoice through legacy storage only. */
+    public void addSupplierCreditInvoice(SSSupplierCreditInvoice creditInvoice) {
         database().addSupplierCreditInvoice(creditInvoice);
     }
 

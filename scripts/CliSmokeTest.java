@@ -108,6 +108,10 @@ public final class CliSmokeTest {
         Result status = cli("--format", "json", "database", "status");
         status.success();
         require(status.stdout.contains("\"format\":3"), "database was not normalized");
+        Result ownReports = cli("--company-id", company, "--format", "json", "own-report", "list");
+        ownReports.success();
+        ownReports.jsonObject();
+        require(firstInt(ownReports.stdout, "count") == 0, "new company unexpectedly has own reports");
         Result recoveryWithoutCommit = cli("--format", "json", "database", "recover-account-plans",
                 "--trusted-legacy-backup", temporary.resolve("untrusted.zip").toString(),
                 "--sha256", "0".repeat(64));
@@ -652,7 +656,10 @@ public final class CliSmokeTest {
 
     private static void runSupplierInvoiceFlow(Path temporary) throws Exception {
         Result accounts=cli("--format","json","account","list");accounts.success();List<Integer> resultAccounts=accountNumbersByFlag(accounts.stdout,"balanceAccount",false);require(!resultAccounts.isEmpty(),"new year lacks purchase accounts");int account=resultAccounts.get(0);
-        Result years=cli("--format","json","year","list");years.success();String date=firstString(years.stdout,"from");
+        // The newest listed year can differ from the selected year after the rollover smoke.
+        Result status = cli("--format", "json", "status");
+        status.success();
+        String date = firstString(status.stdout, "from");
         Path input=temporary.resolve("supplier-invoice.json");Files.writeString(input,"""
                 {"supplierNumber":"CLI-SMOKE-SUPPLIER","date":"%s","vat":"0","rows":[{"description":"CLI smoke purchase","quantity":1,"unitPrice":"200.00","account":%d}]}
                 """.formatted(date,account),StandardCharsets.UTF_8);

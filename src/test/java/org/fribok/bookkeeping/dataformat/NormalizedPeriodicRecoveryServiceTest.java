@@ -114,6 +114,29 @@ class NormalizedPeriodicRecoveryServiceTest {
     }
 
     @Test
+    void incompleteCurrentSchemaRequiresAssessmentInsteadOfRecoveryOrBackfill() throws Exception {
+        Fixture fixture = fixture(true);
+        try (Connection connection = open(fixture); var statement = connection.createStatement()) {
+            // Model a manually altered marker without disabling foreign-key constraints.
+            assertThat(statement.executeUpdate("UPDATE periodic_invoice_snapshot SET present=FALSE"
+                    + " WHERE periodic_invoice_id=" + fixture.periodicId() + " AND invoice_index=-1"))
+                    .isEqualTo(1);
+            connection.commit();
+        }
+        try (Connection connection = open(fixture)) {
+            assertThatThrownBy(() -> new NormalizedPeriodicInvoiceStore(connection).list(fixture.company()))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PERIODIC_SNAPSHOT_RECOVERY_REQUIRED");
+        }
+        var database = fixture.data().resolve("db");
+        var before = NormalizedCatalogRecoveryService.catalogHashes(database);
+        var backupHash = sha(fixture.backup());
+        assertThatThrownBy(() -> service().recover(fixture.data(), fixture.backup(), backupHash))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("exactly schema V19");
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(database)).isEqualTo(before);
+        assertThat(sha(fixture.backup())).isEqualTo(backupHash);
+    }
+
+    @Test
     void rejectsBadHashesLockedAndDirtyCataloguesBeforeCreatingStaging() throws Exception {
         Fixture fixture = fixture(false);
         for (String expected : List.of("invalid", "0".repeat(64))) {

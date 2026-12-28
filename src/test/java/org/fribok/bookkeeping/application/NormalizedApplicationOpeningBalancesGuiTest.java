@@ -239,7 +239,7 @@ class NormalizedApplicationOpeningBalancesGuiTest {
     }
 
     @Test
-    void workspaceInstallsSeventhPanelAndRetiresOnOwnerUncertaintyTest() throws Exception {
+    void workspaceInstallsOpeningBalancesAndRetiresOnOwnerUncertaintyTest() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         try (var f = new Fixture();
                 var owner = f.owner()) {
@@ -273,13 +273,10 @@ class NormalizedApplicationOpeningBalancesGuiTest {
                                 workspace.selection().isPresent()
                                         && find(frame, "opening-load") != null
                                         && ((JButton) find(frame, "opening-load")).isEnabled());
-                assertEquals(
-                        8,
-                        edt(
-                                () ->
-                                        ((javax.swing.JTabbedPane)
-                                                        find(frame, "workspace-documents"))
-                                                .getTabCount()));
+                assertTrue(edt(() -> {
+                    var tabs = (javax.swing.JTabbedPane) find(frame, "workspace-documents");
+                    return tabs.indexOfComponent(find(frame, "workspace-opening-balances")) >= 0;
+                }));
                 var lease = edt(() -> workspace.selection().orElseThrow());
                 var token = lease.openingBalances().preview(draft());
                 f.loseNextCommitAcknowledgement.set(true);

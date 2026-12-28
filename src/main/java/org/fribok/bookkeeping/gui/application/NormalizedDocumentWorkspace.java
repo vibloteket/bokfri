@@ -59,6 +59,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton reload = new JButton(text("reload"));
     private final JButton apply = new JButton(text("apply"));
     private final JButton createInvoice = new JButton(NormalizedInvoiceCreationDialog.text("open"));
+    private final JButton backup = new JButton(NormalizedBackupDialog.text("backup"));
+    private final JButton restoreCopy = new JButton(NormalizedBackupDialog.text("restore"));
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
@@ -70,6 +72,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedFinancialReportsPanel reports;
     private final NormalizedOpeningBalancesPanel openingBalances;
     private final NormalizedPaymentJournalPanel paymentJournals;
+    private final NormalizedSupplierContactsPanel supplierContacts;
+    private final NormalizedPeriodicInvoicePanel periodicInvoices;
     private final Timer health;
     private final WindowAdapter window;
     private CustomerDocumentView customers;
@@ -93,6 +97,10 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports = new NormalizedFinancialReportsPanel();
         openingBalances = new NormalizedOpeningBalancesPanel();
         paymentJournals = new NormalizedPaymentJournalPanel();
+        supplierContacts = new NormalizedSupplierContactsPanel();
+        periodicInvoices = new NormalizedPeriodicInvoicePanel(lease -> {
+            if (selected == lease && !closed && lease.isActive()) customers.refresh();
+        });
         companyCreation = new NormalizedCompanyCreationPanel(application, this::reload);
         yearCreation = new NormalizedYearCreationPanel(application, this::reload);
         yearCreation.addPropertyChangeListener("busy", event -> controls());
@@ -100,9 +108,20 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         vouchers.addPropertyChangeListener("busy", event -> controls());
         voucherRegister.addPropertyChangeListener("busy", event -> controls());
         voucherReversal.addPropertyChangeListener("busy", event -> controls());
-        reports.addPropertyChangeListener("busy", event -> controls());
+        reports.addPropertyChangeListener("busy", event -> {
+            checkHealth();
+            controls();
+        });
         openingBalances.addPropertyChangeListener("busy", event -> controls());
         paymentJournals.addPropertyChangeListener("busy", event -> controls());
+        supplierContacts.addPropertyChangeListener("busy", event -> {
+            if (application.isBlocked()) checkHealth();
+            else controls();
+        });
+        periodicInvoices.addPropertyChangeListener("busy", event -> {
+            checkHealth();
+            controls();
+        });
         setName("normalized-workspace");
         companies.setName("workspace-company");
         years.setName("workspace-year");
@@ -127,7 +146,15 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         header.add(choices, BorderLayout.NORTH);
         var selectedContext = new JPanel(new BorderLayout());
         selectedContext.add(context);
-        selectedContext.add(createInvoice, BorderLayout.EAST);
+        var actions = new JPanel();
+        actions.add(createInvoice);
+        actions.add(backup);
+        actions.add(restoreCopy);
+        selectedContext.add(actions, BorderLayout.EAST);
+        backup.setName("workspace-backup");
+        restoreCopy.setName("workspace-restore-copy");
+        backup.addActionListener(event -> showBackup(false));
+        restoreCopy.addActionListener(event -> showBackup(true));
         header.add(selectedContext);
         header.add(status, BorderLayout.SOUTH);
         add(header, BorderLayout.NORTH);
@@ -294,6 +321,10 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         }.execute();
     }
 
+    private void showBackup(boolean restore) {
+        if (available()) new NormalizedBackupDialog(frame, application, restore).setVisible(true);
+    }
+
     private void createInvoice() {
         var lease = selected;
         if (!available() || lease == null || !lease.isActive()) return;
@@ -317,6 +348,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.replaceSelection(lease);
         openingBalances.replaceSelection(lease);
         paymentJournals.replaceSelection(lease);
+        supplierContacts.replaceSelection(lease);
+        periodicInvoices.replaceSelection(lease);
         if (customers == null) {
             customers = new CustomerDocumentView(frame, lease.customers());
             suppliers = new SupplierDocumentView(frame, lease.suppliers());
@@ -332,6 +365,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             tabs.addTab(SSBundle.getBundle().getString("normalized.financialreports.tab"), reports);
             tabs.addTab(SSBundle.getBundle().getString("normalized.openingbalances.tab"), openingBalances);
             tabs.addTab(SSBundle.getBundle().getString("normalized.paymentjournal.tab"), paymentJournals);
+            tabs.addTab(NormalizedSupplierContactsPanel.text("tab"), supplierContacts);
+            tabs.addTab(SSBundle.getBundle().getString("normalized.periodic.tab"), periodicInvoices);
         } else {
             customers.replaceSelection(lease.customers());
             suppliers.replaceSelection(lease.suppliers());
@@ -361,7 +396,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !voucherReversal.isBusy()
                 && !reports.isBusy()
                         && !openingBalances.isBusy()
-                        && !paymentJournals.isBusy();
+                        && !paymentJournals.isBusy()
+                        && !supplierContacts.isBusy()
+                        && !periodicInvoices.isBusy();
     }
 
     private void checkHealth() {
@@ -386,6 +423,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.close();
         openingBalances.close();
         paymentJournals.close();
+        supplierContacts.close();
+        periodicInvoices.close();
         if (customers != null) {
             customers.close();
         }
@@ -407,7 +446,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !voucherReversal.isBusy()
                         && !reports.isBusy()
                         && !openingBalances.isBusy()
-                        && !paymentJournals.isBusy();
+                        && !paymentJournals.isBusy()
+                        && !supplierContacts.isBusy()
+                        && !periodicInvoices.isBusy();
         yearCreation.setHostAvailable(active);
         companyCreation.setHostAvailable(active);
         vouchers.setHostAvailable(active);
@@ -416,9 +457,13 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.setHostAvailable(active);
         openingBalances.setHostAvailable(active);
         paymentJournals.setHostAvailable(active);
+        supplierContacts.setHostAvailable(active);
+        periodicInvoices.setHostAvailable(active);
         companies.setEnabled(active);
         years.setEnabled(active);
         reload.setEnabled(active);
+        backup.setEnabled(active);
+        restoreCopy.setEnabled(active);
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
         var company = (CompanyChoice) companies.getSelectedItem();

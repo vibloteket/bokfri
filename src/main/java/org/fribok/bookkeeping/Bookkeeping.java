@@ -79,7 +79,7 @@ public class Bookkeeping {    private static final Logger LOG = LoggerFactory.ge
                         Path.get(Path.USER_DATA).toPath());
                 JOptionPane.showMessageDialog(null,
                         "Företaget har uppgraderats till dataformat "
-                                + DataFormatManager.CURRENT_DATA_FORMAT_VERSION
+                                + DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION
                                 + ".\nSäkerhetskopian finns i:\n" + backup,
                         "Uppgraderingen är klar", JOptionPane.INFORMATION_MESSAGE);
                 return startupDatabase(false, true);

@@ -188,6 +188,7 @@ public class BokfriCli implements Runnable {
         new CliCommandTree.Entry("trial-balance", BokfriCli.TrialBalanceCommand.class),
         new CliCommandTree.Entry("balance-sheet", BokfriCli.BalanceSheetCommand.class),
         new CliCommandTree.Entry("income-statement", BokfriCli.IncomeStatementCommand.class),
+        new CliCommandTree.Entry("own-report", OwnReportCommand.class),
         new CliCommandTree.Entry("general-ledger", BokfriCli.GeneralLedgerCommand.class),
         new CliCommandTree.Entry("accounts-receivable", BokfriCli.AccountsReceivableCommand.class),
         new CliCommandTree.Entry("customer-claims", BokfriCli.CustomerClaimsCommand.class),
@@ -516,10 +517,10 @@ public class BokfriCli implements Runnable {
                 java.nio.file.Path backup = DataMigrationService.migrate(data);
                 DataFormatManager.DataFormatStatus after = DataFormatManager.inspect(data);
                 if (after.migrationRequired()
-                        || after.format() != DataFormatManager.CURRENT_DATA_FORMAT_VERSION) {
+                        || after.format() != DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION) {
                     throw new CliException("DATABASE_MIGRATION_FAILED",
                             "Database migration did not produce format "
-                                    + DataFormatManager.CURRENT_DATA_FORMAT_VERSION);
+                                    + DataFormatManager.SERIALIZED_DATA_FORMAT_VERSION);
                 }
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("migrated", true);
@@ -1793,12 +1794,18 @@ public class BokfriCli implements Runnable {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
             try {
+                BackupDetails backup;
                 int dataFormat;
                 try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                     dataFormat = runtime.dataFormat();
-                    // A clean shutdown makes the on-disk HSQLDB snapshot self-contained.
+                    backup = runtime.isNormalized()
+                            ? runtime.backupNormalized(output, overwrite, context.dataDir())
+                            : null;
                 }
-                BackupDetails backup = new BackupService(context.dataDir()).create(output, overwrite, dataFormat);
+                if (backup == null) {
+                    // Preserve the legacy clean-shutdown backup path.
+                    backup = new BackupService(context.dataDir()).create(output, overwrite, dataFormat);
+                }
                 root.output(backupDetails(backup), "Created backup " + backup.path()
                         + " (" + backup.size() + " bytes)");
                 return 0;
@@ -1834,11 +1841,14 @@ public class BokfriCli implements Runnable {
     static class BackupVerify implements Callable<Integer> {
         @CliMetadata.ParentCommand BackupCommand command;
         @Option(names = "--file", required = true) java.nio.file.Path file;
+        @Option(names = "--normalized-only", description = "Accept only format 3 without reading legacy metadata")
+        boolean normalizedOnly;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
             try {
-                BackupVerification verification = new BackupService(context.dataDir()).verify(file);
+                var service = new BackupService(context.dataDir());
+                BackupVerification verification = normalizedOnly ? service.verifyNormalized(file) : service.verify(file);
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("valid", true);
                 result.put("path", verification.path().toString());
@@ -1863,13 +1873,20 @@ public class BokfriCli implements Runnable {
         @Option(names = "--file", required = true) java.nio.file.Path file;
         @Option(names = "--target-data-dir", required = true) java.nio.file.Path targetDataDirectory;
         @Option(names = "--overwrite", description = "Replace an existing target database") boolean overwrite;
+        @Option(names = "--normalized-only", description = "Accept only format 3 and require a new target directory")
+        boolean normalizedOnly;
         @Option(names = "--commit", description = "Perform the restore") boolean commit;
         @Override public Integer call() {
             BokfriCli root = command.parent;
+            if (normalizedOnly && overwrite) {
+                throw new CliException("BACKUP_RESTORE_FAILED", "--normalized-only cannot be combined with --overwrite");
+            }
             ResolvedContext context = root.resolveContext(false, false);
             try {
-                BackupRestorePlan plan = new BackupService(context.dataDir()).restore(file,
-                        targetDataDirectory, overwrite, commit);
+                var service = new BackupService(context.dataDir());
+                BackupRestorePlan plan = normalizedOnly
+                        ? service.restoreNormalizedCopy(file, targetDataDirectory, commit)
+                        : service.restore(file, targetDataDirectory, overwrite, commit);
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("archive", plan.archive().toString());
                 result.put("targetDataDirectory", plan.targetDataDirectory().toString());
@@ -1881,8 +1898,9 @@ public class BokfriCli implements Runnable {
                         : "Backup restore preview; no changes written");
                 return 0;
             } catch (java.nio.file.FileAlreadyExistsException exception) {
-                throw new CliException("BACKUP_RESTORE_TARGET_EXISTS",
-                        "Target database already exists; use --overwrite to replace it", exception);
+                throw new CliException("BACKUP_RESTORE_TARGET_EXISTS", normalizedOnly
+                        ? "Target directory already exists; choose a new directory"
+                        : "Target database already exists; use --overwrite to replace it", exception);
             } catch (Exception exception) {
                 throw new CliException("BACKUP_RESTORE_FAILED", exception.getMessage(), exception);
             }
@@ -2701,52 +2719,16 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime r = root.openRuntime(c.dataDir())) {
                 SSNewCompany co = r.selectCompany(c.companyId());
                 SSNewAccountingYear y = r.selectYear(co, c.yearId());
-                if (!r.isNormalized()) {
-                    r.database().init(false);
-                }
-                SSSupplierInvoice original = r.findSupplierInvoice(input.getSupplierInvoiceNumber())
-                        .orElseThrow(() -> new CliException("SUPPLIER_INVOICE_NOT_FOUND",
-                                "No supplier invoice has number "
-                                        + input.getSupplierInvoiceNumber()));
-                if (!original.isEntered()) {
-                    throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
-                            "Original supplier invoice must be entered before crediting");
-                }
-                java.math.BigDecimal balance = r.supplierInvoiceBalance(original);
-                if (balance.signum() <= 0) {
-                    throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
-                            "Original supplier invoice has no remaining balance to credit");
-                }
-                if (input.getAmount() != null && (input.getAmount().signum() <= 0
-                        || input.getAmount().compareTo(balance) > 0)) {
-                    throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
-                            "Credit amount must be positive and not exceed supplier invoice balance");
-                }
-                SSSupplierCreditInvoice credit = new SSSupplierCreditInvoice(original);
-                credit.setNumber(r.nextSupplierCreditInvoiceNumber());
-                credit.setEntered(false);
-                credit.setLocalDate(input.getDate() == null
-                        ? java.time.LocalDate.now() : input.getDate());
-                if (input.getAmount() != null) {
-                    java.math.BigDecimal total =
-                            se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath
-                                    .getTotalSum(original);
-                    java.math.BigDecimal factor = input.getAmount().divide(total, 12,
-                            java.math.RoundingMode.HALF_UP);
-                    for (SSSupplierInvoiceRow row : credit.getRows()) {
-                        row.setUnitprice(row.getUnitprice().multiply(factor));
+                SSSupplierCreditInvoice credit;
+                if (r.isNormalized()) {
+                    try {
+                        credit = r.normalizedSupplierCredit(input.getSupplierInvoiceNumber(), input.getDate(),
+                                input.getAmount(), persist());
+                    } catch (IllegalArgumentException invalid) {
+                        throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID", invalid.getMessage(), invalid);
                     }
-                    credit.setTaxSum(original.getTaxSum().multiply(factor));
-                    credit.setRoundingSum(original.getRoundingSum().multiply(factor));
-                }
-                // The booked voucher snapshot is generated by the journal flow; the
-                // singleton-backed generation path is unavailable in normalized mode.
-                if (!r.isNormalized()) {
-                    credit.generateVoucher();
-                }
-                if (persist()) {
-                    credit.setNumber(null);
-                    r.addSupplierCreditInvoice(credit);
+                } else {
+                    credit = legacyCredit(r, input);
                 }
                 Map<String, Object> x = supplierCreditInvoiceDetails(credit, r);
                 x.put("created", persist());
@@ -2761,6 +2743,52 @@ public class BokfriCli implements Runnable {
             } catch (Exception e) {
                 throw databaseFailure(e);
             }
+        }
+
+        private SSSupplierCreditInvoice legacyCredit(BokfriRuntime r, SupplierCreditInvoiceInput input)
+                throws java.sql.SQLException {
+            r.database().init(false);
+            SSSupplierInvoice original = r.findSupplierInvoice(input.getSupplierInvoiceNumber())
+                    .orElseThrow(() -> new CliException("SUPPLIER_INVOICE_NOT_FOUND",
+                            "No supplier invoice has number "
+                                    + input.getSupplierInvoiceNumber()));
+            if (!original.isEntered()) {
+                throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
+                        "Original supplier invoice must be entered before crediting");
+            }
+            java.math.BigDecimal balance = r.supplierInvoiceBalance(original);
+            if (balance.signum() <= 0) {
+                throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
+                        "Original supplier invoice has no remaining balance to credit");
+            }
+            if (input.getAmount() != null && (input.getAmount().signum() <= 0
+                    || input.getAmount().compareTo(balance) > 0)) {
+                throw new CliException("SUPPLIER_CREDIT_INVOICE_INVALID",
+                        "Credit amount must be positive and not exceed supplier invoice balance");
+            }
+            SSSupplierCreditInvoice credit = new SSSupplierCreditInvoice(original);
+            credit.setNumber(r.nextSupplierCreditInvoiceNumber());
+            credit.setEntered(false);
+            credit.setLocalDate(input.getDate() == null
+                    ? java.time.LocalDate.now() : input.getDate());
+            if (input.getAmount() != null) {
+                java.math.BigDecimal total =
+                        se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath
+                                .getTotalSum(original);
+                java.math.BigDecimal factor = input.getAmount().divide(total, 12,
+                        java.math.RoundingMode.HALF_UP);
+                for (SSSupplierInvoiceRow row : credit.getRows()) {
+                    row.setUnitprice(row.getUnitprice().multiply(factor));
+                }
+                credit.setTaxSum(original.getTaxSum().multiply(factor));
+                credit.setRoundingSum(original.getRoundingSum().multiply(factor));
+            }
+            credit.generateVoucher();
+            if (persist()) {
+                credit.setNumber(null);
+                r.addSupplierCreditInvoice(credit);
+            }
+            return credit;
         }
     }
 
@@ -3202,8 +3230,9 @@ public class BokfriCli implements Runnable {
                     runtime.database().init(false);
                 }
                 SSInvoice invoice = toInvoice(input, runtime);
-                InvoiceValidationResult validation =
-                        InvoiceValidator.validate(invoice, runtime.getAccounts());
+                InvoiceValidationResult validation = runtime.isNormalized()
+                        ? InvoiceValidator.validateWithProducts(invoice, runtime.getAccounts(), runtime.getProducts())
+                        : InvoiceValidator.validate(invoice, runtime.getAccounts());
                 if (!validation.valid()) {
                     throw invoiceValidationFailure(validation);
                 }
@@ -5524,7 +5553,7 @@ public class BokfriCli implements Runnable {
         return new CliException("VOUCHER_INVALID", first.message(), details);
     }
 
-    private static CliException databaseFailure(Exception exception) {
+    static CliException databaseFailure(Exception exception) {
         if (exception instanceof CliException cliException) {
             return cliException;
         }

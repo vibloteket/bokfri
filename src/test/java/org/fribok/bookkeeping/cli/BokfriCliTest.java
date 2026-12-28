@@ -191,8 +191,9 @@ class BokfriCliTest {
         List<List<String>> paths = new ArrayList<>();
         collectCommandPaths(CliCommandTree.root(), List.of(), paths);
 
-        assertThat(paths).hasSize(144).contains(List.of("database", "recover-account-plans"),
-                List.of("database", "recover-periodic-invoices"));
+        assertThat(paths).hasSize(147).contains(List.of("database", "recover-account-plans"),
+                List.of("database", "recover-periodic-invoices"), List.of("own-report"),
+                List.of("own-report", "list"), List.of("own-report", "show"));
         for (List<String> path : paths) {
             for (String helpOption : List.of("--help", "-h")) {
                 List<String> arguments = new ArrayList<>(path);
@@ -396,13 +397,36 @@ class BokfriCliTest {
         Result before = execute(concat(concat(ctx, selection), ledger));
         assertThat(before.exitCode()).as(before.stderr()).isZero();
         assertThat(before.stdout()).contains("Backup round trip");
+        var inCatalog = execute(concat(ctx, "backup", "create", "--overwrite", "--output",
+                source.resolve("db/JFSDB.script").toString()));
+        assertThat(inCatalog.exitCode()).isEqualTo(1);
+        assertThat(inCatalog.stderr()).contains("BACKUP_CREATE_FAILED", "outside the active database directory");
+        assertThat(execute(concat(concat(ctx, selection), ledger)).stdout()).isEqualTo(before.stdout());
+        assertThat(checkedJson(ctx, "backup", "list").required("count").asInt()).isZero();
         Result created = execute(concat(ctx, "backup", "create", "--output", backup.toString()));
         assertThat(created.exitCode()).as(created.stderr()).isZero();
+        var history = checkedJson(ctx, "backup", "list").required("backups");
+        assertThat(history.size()).isEqualTo(1);
+        assertThat(history.get(0).required("path").asText()).isEqualTo(backup.toString());
+        byte[] firstArchive = Files.readAllBytes(backup);
+        var occupiedOutput = execute(concat(ctx, "backup", "create", "--output", backup.toString()));
+        assertThat(occupiedOutput.exitCode()).isEqualTo(1);
+        assertThat(occupiedOutput.stderr()).contains("OUTPUT_EXISTS");
+        assertThat(Files.readAllBytes(backup)).isEqualTo(firstArchive);
+        assertThat(checkedJson(ctx, "backup", "list").required("backups")).isEqualTo(history);
         Result verify = execute(concat(ctx, "backup", "verify", "--file", backup.toString()));
         assertThat(verify.exitCode()).as(verify.stderr()).isZero();
         JsonNode metadata = mapper.readTree(verify.stdout());
         assertThat(metadata.required("dataFormatVersion").intValue()).isEqualTo(3);
         assertThat(metadata.required("entries").toString()).doesNotContain("backup.info");
+        byte[] verifiedArchive = Files.readAllBytes(backup);
+        Path unused = temporaryDirectory.resolve("verify-does-not-open-database");
+        Result strict = execute("--data-dir", unused.toString(), "--format", "json", "backup", "verify",
+                "--normalized-only", "--file", backup.toString());
+        assertThat(strict.exitCode()).as(strict.stderr()).isZero();
+        assertThat(mapper.readTree(strict.stdout())).isEqualTo(metadata);
+        assertThat(unused).doesNotExist();
+        assertThat(Files.readAllBytes(backup)).isEqualTo(verifiedArchive);
 
         String[] restore = concat(ctx, "backup", "restore", "--file", backup.toString(),
                 "--target-data-dir", target.toString());
@@ -424,6 +448,36 @@ class BokfriCliTest {
         assertThat(mapper.readTree(after.stdout()).required("rows"))
                 .isEqualTo(mapper.readTree(before.stdout()).required("rows"));
 
+        byte[] archiveBytes = Files.readAllBytes(backup);
+        Path copy = temporaryDirectory.resolve("normalized-copy-only");
+        String[] copyCommand = concat(ctx, "backup", "restore", "--normalized-only", "--file", backup.toString(),
+                "--target-data-dir", copy.toString());
+        Result preview = execute(copyCommand);
+        assertThat(preview.exitCode()).as(preview.stderr()).isZero();
+        assertThat(mapper.readTree(preview.stdout()).required("committed").booleanValue()).isFalse();
+        assertThat(copy).doesNotExist();
+        Result incompatible = execute(concat(copyCommand, "--overwrite", "--commit"));
+        assertThat(incompatible.exitCode()).isEqualTo(1);
+        assertThat(incompatible.stderr()).contains("--normalized-only cannot be combined with --overwrite");
+        assertThat(copy).doesNotExist();
+        Files.createDirectory(copy);
+        Result occupied = execute(concat(copyCommand, "--commit"));
+        assertThat(occupied.exitCode()).isEqualTo(1);
+        assertThat(mapper.readTree(occupied.stderr()).at("/error/code").asText())
+                .isEqualTo("BACKUP_RESTORE_TARGET_EXISTS");
+        Files.delete(copy); // The refusal left the existing directory empty.
+        Result committed = execute(concat(copyCommand, "--commit"));
+        assertThat(committed.exitCode()).as(committed.stderr()).isZero();
+        assertThat(mapper.readTree(committed.stdout()).required("committed").booleanValue()).isTrue();
+        assertThat(execute(concat(copyCommand, "--commit")).exitCode()).isEqualTo(1);
+        String[] copyContext = {"--data-dir", copy.toString(), "--format", "json"};
+        Result copiedLedger = execute(concat(concat(copyContext, selection), ledger));
+        assertThat(copiedLedger.exitCode()).as(copiedLedger.stderr()).isZero();
+        assertThat(mapper.readTree(copiedLedger.stdout()).required("rows"))
+                .isEqualTo(mapper.readTree(before.stdout()).required("rows"));
+        assertThat(execute(concat(concat(ctx, selection), ledger)).stdout()).isEqualTo(before.stdout());
+        assertThat(Files.readAllBytes(backup)).isEqualTo(archiveBytes);
+
         Path legacy = temporaryDirectory.resolve("legacy-source");
         Path mislabeled = temporaryDirectory.resolve("mislabeled.zip");
         assertThat(execute("--data-dir", legacy.toString(), "company", "list").exitCode()).isZero();
@@ -436,6 +490,37 @@ class BokfriCliTest {
         assertThat(afterRejection.exitCode()).as(afterRejection.stderr()).isZero();
         assertThat(mapper.readTree(afterRejection.stdout())).isEqualTo(mapper.readTree(restoredCompanies.stdout()));
         assertThat(execute(concat(concat(restoredContext, selection), ledger)).stdout()).isEqualTo(after.stdout());
+    }
+
+    @Test
+    void normalizedOnlyBackupCommandsRefuseHistoricalMetadataWithoutReadingAnObjectStream() throws Exception {
+        Path archive = temporaryDirectory.resolve("historical.zip");
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(archive))) {
+            for (String name : List.of("JFSDB.properties", "JFSDB.script", "backup.info")) {
+                zip.putNextEntry(new ZipEntry(name));
+                zip.write(new byte[] {1, 2, 3}); // In particular, not a valid serialization header.
+                zip.closeEntry();
+            }
+        }
+        byte[] bytes = Files.readAllBytes(archive);
+        var target = temporaryDirectory.resolve("not-created");
+        Result verify = execute("--data-dir", target.toString(), "--format", "json", "backup", "verify",
+                "--normalized-only", "--file", archive.toString());
+        assertThat(verify.exitCode()).isEqualTo(1);
+        var error = new ObjectMapper().readTree(verify.stderr()).required("error");
+        assertThat(error.required("code").asText()).isEqualTo("BACKUP_INVALID");
+        assertThat(error.required("message").asText())
+                .contains("A format-3 backup is required; restore historical backups through migration");
+        assertThat(target).doesNotExist();
+        String[] args = {"--data-dir", target.toString(), "--format", "json", "backup", "restore",
+                "--normalized-only", "--file", archive.toString(), "--target-data-dir", target.toString()};
+        for (String[] invocation : List.of(args, concat(args, "--commit"))) {
+            Result refused = execute(invocation);
+            assertThat(refused.exitCode()).isEqualTo(1);
+            assertThat(refused.stderr()).contains("A format-3 backup is required; restore historical backups through migration");
+            assertThat(target).doesNotExist();
+        }
+        assertThat(Files.readAllBytes(archive)).isEqualTo(bytes);
     }
 
     @Test
@@ -2339,9 +2424,45 @@ class BokfriCliTest {
         Path creditInput = Files.writeString(temporaryDirectory.resolve("supplier-credit.json"), """
                 {"supplierInvoiceNumber":%d,"date":"%s","amount":225}
                 """.formatted(invoiceNumber, yearFrom));
+        JsonNode beforeCredit = checkedJson(context, "supplier-credit-invoice", "list");
+        var preview = checkedJson(context, "supplier-credit-invoice", "validate", "--file", creditInput.toString());
+        assertThat(preview.required("dryRun").asBoolean()).isTrue();
+        assertThat(preview.required("total").asText()).isEqualTo("225.00");
+        assertThat(checkedJson(context, "supplier-credit-invoice", "create", "--dry-run", "--file",
+                creditInput.toString())).isEqualTo(preview);
+        assertThat(checkedJson(context, "supplier-credit-invoice", "list")).isEqualTo(beforeCredit);
+        var rejectedInput = Files.writeString(temporaryDirectory.resolve("supplier-credit-outside-year.json"), """
+                {"supplierInvoiceNumber":%d,"date":"%s","amount":225}
+                """.formatted(invoiceNumber, LocalDate.parse(yearNode.required("to").asText()).plusDays(1)));
+        var refused = execute(concat(context, "supplier-credit-invoice", "create", "--file", rejectedInput.toString()));
+        assertThat(refused.exitCode()).isEqualTo(1);
+        assertThat(refused.stderr()).contains("SUPPLIER_CREDIT_INVOICE_INVALID", "within the selected accounting year");
+        assertThat(checkedJson(context, "supplier-credit-invoice", "list")).isEqualTo(beforeCredit);
+        String url = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        // Historical business numbers are not necessarily unique. Do not select the first hit.
+        try (var db = DriverManager.getConnection(url, "sa", ""); var sql = db.prepareStatement("""
+                INSERT INTO supplier_invoice (legacy_id,company_id,number,entered,bgc_entered,stock_influencing)
+                SELECT -1,id,?,TRUE,FALSE,FALSE FROM company WHERE legacy_id=?
+                """)) {
+            sql.setInt(1, invoiceNumber);
+            sql.setInt(2, companyId);
+            assertThat(sql.executeUpdate()).isEqualTo(1);
+        }
+        var ambiguous = execute(concat(context, "supplier-credit-invoice", "create", "--file", creditInput.toString()));
+        assertThat(ambiguous.exitCode()).isEqualTo(1);
+        assertThat(ambiguous.stderr()).contains("SUPPLIER_CREDIT_INVOICE_INVALID", "ambiguous");
+        assertThat(checkedJson(context, "supplier-credit-invoice", "list")).isEqualTo(beforeCredit);
+        try (var db = DriverManager.getConnection(url, "sa", ""); var sql = db.createStatement()) {
+            assertThat(sql.executeUpdate("DELETE FROM supplier_invoice WHERE legacy_id=-1")).isEqualTo(1);
+        }
         JsonNode credit = checkedJson(context, "supplier-credit-invoice", "create", "--file", creditInput.toString());
         assertThat(credit.required("entered").asBoolean()).isFalse();
+        assertThat(credit.required("number")).isEqualTo(preview.required("number"));
+        assertThat(credit.required("rows")).isEqualTo(preview.required("rows"));
         int creditNumber = credit.required("number").asInt();
+        var duplicate = execute(concat(context, "supplier-credit-invoice", "create", "--file", creditInput.toString()));
+        assertThat(duplicate.exitCode()).isEqualTo(1);
+        assertThat(duplicate.stderr()).contains("SUPPLIER_CREDIT_INVOICE_INVALID", "remaining invoice balance");
         JsonNode creditJournal = checkedJson(context, "supplier-credit-invoice", "journal",
                 "--from", yearFrom, "--to", yearFrom, "--commit");
         assertThat(creditJournal.required("supplierCreditInvoiceNumbers").get(0).asInt()).isEqualTo(creditNumber);

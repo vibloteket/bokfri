@@ -3,18 +3,26 @@ package org.fribok.bookkeeping.application;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
+import org.fribok.bookkeeping.service.backup.BackupService;
+import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
+import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneration;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -98,7 +106,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return voucherRegister;
         }
 
-        /** Read-only financial reports bound to this immutable company/year lease. */
+        /** Financial reports and own-report definition commands bound to this company/year lease. */
         public NormalizedFinancialReports reports() {
             return reports;
         }
@@ -106,6 +114,109 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Initial-only opening balances bound to this immutable company/year lease. */
         public NormalizedOpeningBalanceCommands openingBalances() {
             return openingBalances;
+        }
+
+        /** Lists stored periodic series in this lease's company. Run off EDT. */
+        public List<NormalizedPeriodicInvoiceStore.Series> periodicSeries() throws SQLException {
+            return readPeriodic(store -> store.list(company.id()));
+        }
+
+        /** Changes only a periodic series description after comparing its scoped header. Run off EDT. */
+        public boolean updatePeriodicSeriesDescription(NormalizedPeriodicInvoiceStore.Series expected,
+                String description) throws SQLException {
+            Objects.requireNonNull(expected, "Expected periodic series");
+            synchronized (gate) {
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        var store = new NormalizedPeriodicInvoiceStore(connection);
+                        if (!store.list(company.id()).contains(expected)) {
+                            connection.rollback();
+                            return false;
+                        }
+                        if (Objects.equals(expected.description(), description)) {
+                            connection.rollback();
+                            return true;
+                        }
+                        if (!store.updateDescription(company.id(), expected.id(), expected.description(), description)) {
+                            connection.rollback();
+                            return false;
+                        }
+                        connection.commit();
+                        committed = true;
+                        return true;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) {
+                        throw new SQLException(
+                                "Periodic series description saved but connection close failed; do not retry", failure);
+                    }
+                    throw failure;
+                }
+            }
+        }
+
+        /** Lists due candidates in this lease's company; this is not generation authorization. */
+        public List<NormalizedPeriodicInvoiceStore.Pending> pendingPeriodicInvoices(LocalDate through)
+                throws SQLException {
+            Objects.requireNonNull(through, "Due through date");
+            return readPeriodic(store -> store.pending(company.id(), through));
+        }
+
+        /** Captures the exact source for confirmation; does not reserve a number or write. Run off EDT. */
+        public PeriodicGenerationPreview previewPeriodicInvoice(long seriesId, int ordinal, LocalDate issueDate)
+                throws SQLException {
+            requirePeriodicIssueDate(issueDate);
+            return readPeriodic(store -> new PeriodicGenerationPreview(this, issueDate,
+                    store.pendingSnapshot(company.id(), seriesId, ordinal, issueDate)
+                            .orElseThrow(() -> new SQLException("Periodic installment is not pending"))));
+        }
+
+        /** Issues one unbooked invoice under this lease; a failed commit fences the whole owner. Run off EDT. */
+        public NormalizedPeriodicInvoiceGeneration.Created generatePeriodicInvoice(PeriodicGenerationPreview token)
+                throws SQLException {
+            Objects.requireNonNull(token, "periodic confirmation");
+            synchronized (gate) {
+                requireLease(this);
+                if (token.selection != this || token.used) {
+                    throw new IllegalArgumentException("Periodic invoice confirmation is no longer valid");
+                }
+                token.used = true;
+                return createInvoice(true,
+                        connection -> new NormalizedPeriodicInvoiceGeneration(connection)
+                                .generate(company.id(), year.id(), token.issueDate, token.snapshot));
+            }
+        }
+
+        private void requirePeriodicIssueDate(LocalDate issueDate) {
+            Objects.requireNonNull(issueDate, "issue date");
+            if (year.from() == null || year.to() == null
+                    || issueDate.isBefore(year.from()) || issueDate.isAfter(year.to())) {
+                throw new IllegalArgumentException("Invoice date must be within the selected accounting year");
+            }
+        }
+
+        private <T> T readPeriodic(PeriodicRead<T> read) throws SQLException {
+            synchronized (gate) {
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        var result = read.run(new NormalizedPeriodicInvoiceStore(connection));
+                        connection.rollback();
+                        requireLease(this);
+                        return result;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                }
+            }
         }
 
         /** Previews a payment in the selected company/year without reserving any balance. */
@@ -223,9 +334,14 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         private <T> T createInvoice(InvoiceInsert<T> insert) throws SQLException {
+            return createInvoice(false, insert);
+        }
+
+        private <T> T createInvoice(boolean serializable, InvoiceInsert<T> insert) throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {
+                    if (serializable) connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
                     connection.setAutoCommit(false);
                     try {
                         T result = insert.run(connection);
@@ -238,6 +354,57 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     }
                 } catch (SQLException failure) {
                     if (committed) throw new SQLException("Invoice saved but connection close failed; do not retry", failure);
+                    throw failure;
+                }
+            }
+        }
+
+        /** Lists this company's supplier contacts in a rollback-only read. Run off the EDT. */
+        public List<SupplierContact> supplierContacts() throws SQLException {
+            synchronized (gate) {
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        var contacts = new NormalizedRegisterStore(connection).supplierContacts(company.id());
+                        connection.rollback();
+                        requireLease(this);
+                        return contacts;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                }
+            }
+        }
+
+        /** Saves contact fields only if the reviewed snapshot is current. Run off the EDT. */
+        public boolean updateSupplierContact(SupplierContact expected, String phone, String phone2, String email)
+                throws SQLException {
+            Objects.requireNonNull(expected, "Expected supplier contact");
+            synchronized (gate) {
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        if (!new NormalizedRegisterStore(connection)
+                                .updateSupplierContact(company.id(), expected, phone, phone2, email)) {
+                            connection.rollback();
+                            return false;
+                        }
+                        connection.commit();
+                        committed = true;
+                        return true;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) {
+                        throw new SQLException(
+                                "Supplier contact saved but connection close failed; do not retry", failure);
+                    }
                     throw failure;
                 }
             }
@@ -259,6 +426,29 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             reports.close();
             openingBalances.close();
         }
+    }
+
+    @FunctionalInterface
+    private interface PeriodicRead<T> {
+        T run(NormalizedPeriodicInvoiceStore store) throws SQLException;
+    }
+
+    /** Single-use confirmation bound to the exact company/year lease that issued it. */
+    public static final class PeriodicGenerationPreview {
+        private final Selection selection;
+        private final LocalDate issueDate;
+        private final NormalizedPeriodicInvoiceStore.PendingSnapshot snapshot;
+        private boolean used;
+
+        private PeriodicGenerationPreview(Selection selection, LocalDate issueDate,
+                                          NormalizedPeriodicInvoiceStore.PendingSnapshot snapshot) {
+            this.selection = selection;
+            this.issueDate = issueDate;
+            this.snapshot = snapshot;
+        }
+
+        public LocalDate issueDate() { return issueDate; }
+        public NormalizedPeriodicInvoiceStore.PendingSnapshot snapshot() { return snapshot; }
     }
 
     /** Single-use confirmation bound to the exact selection that issued it. */
@@ -817,6 +1007,24 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
     public NormalizedApplicationOwner(Connections connections, Clock clock) {
         this.connections = Objects.requireNonNull(connections, "connections");
         this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /** Snapshots committed storage from a fresh session without replacing an archive. */
+    public Path backup(Path archive) throws IOException, SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            try (var connection = openValidated()) {
+                return new LiveDatabaseBackupService(connection).create(archive, false).path();
+            }
+        }
+    }
+
+    /** Restores separately; the current catalog and its leases are not replaced. */
+    public Path restoreCopy(Path archive, Path target) throws IOException, SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            return new BackupService(target).restoreNormalizedCopy(archive, target).targetDataDirectory();
+        }
     }
 
     /** Returns immutable company/year choices from one read-only normalized transaction. */
