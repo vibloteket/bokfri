@@ -221,6 +221,58 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void purchasesAndReceivesStockInTheGuardedWorkspace(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("purchases");
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var f = new NormalizedApplicationOwnerTest.Fixture(url); var ui = new Host(f)) {
+                NormalizedApplicationOwnerTest.seedPurchases(f);
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                edt(() -> {
+                    ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                            .setSelectedComponent(find(ui.workspace, "workspace-purchase-receipts"));
+                    text(ui.workspace, "purchase-supplier", "SUP");
+                    text(ui.workspace, "purchase-product", "ITEM");
+                    text(ui.workspace, "purchase-order-date", "2026-03-01");
+                    text(ui.workspace, "purchase-quantity", "5");
+                    text(ui.workspace, "purchase-price", "10,50");
+                    click(ui.workspace, "purchase-create");
+                    return null;
+                });
+                waitFor(() -> edt(() -> purchaseStatus(ui).contains("41")));
+                edt(() -> { click(ui.workspace, "purchase-balance"); return null; });
+                waitFor(() -> edt(() -> purchaseStatus(ui).contains("2 i lager, 8")));
+                edt(() -> {
+                    assertFalse(find(ui.workspace, "purchase-receive").isEnabled());
+                    ((JComboBox<?>) find(ui.workspace, "purchase-orders")).setSelectedIndex(0);
+                    text(ui.workspace, "purchase-receipt-date", "2026-03-02");
+                    click(ui.workspace, "purchase-receive");
+                    return null;
+                });
+                waitFor(() -> edt(() -> purchaseStatus(ui).contains("7 i lager, 3")));
+                assertFalse(edt(() -> find(ui.workspace, "purchase-receive").isEnabled()));
+            }
+            assertFalse(java.nio.file.Files.exists(temp.resolve("purchases.lck")));
+            try (var owner = new NormalizedApplicationOwner(
+                    () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
+                    NormalizedApplicationOwnerTest.CLOCK)) {
+                var selected = owner.select(71, 11);
+                assertTrue(selected.pendingPurchases().isEmpty());
+                assertEquals(7, selected.purchaseStock("ITEM").onHand());
+                assertEquals(3, selected.purchaseStock("ITEM").ordered());
+                var second = owner.select(72, 12);
+                assertEquals(0, second.purchaseStock("ITEM").onHand());
+                assertEquals(0, second.purchaseStock("ITEM").ordered());
+            }
+        }
+    }
+
+    private static String purchaseStatus(Host ui) {
+        return ((JTextArea) find(ui.workspace, "purchase-status")).getText();
+    }
+
+    @Test
     void editsSupplierProfileOnlyAfterFreshReviewAndReopensFile(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("supplier-profile");
         try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {

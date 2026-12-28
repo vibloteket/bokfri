@@ -28,6 +28,10 @@ final class NormalizedCompanyDeletion {
         }
         document(connection, companyId, "customer_order", "order_id", "row", "default_account", "address");
         document(connection, companyId, "tender", "tender_id", "row", "default_account", "address");
+        // CLI deletion still supports pre-V23 normalized catalogs.
+        try (var tables = connection.getMetaData().getTables(null, "PUBLIC", "PURCHASE_RECEIPT", null)) {
+            if (tables.next()) delete(connection, "DELETE FROM purchase_receipt WHERE company_id=?", companyId);
+        }
         document(connection, companyId, "purchase_order", "purchase_order_id", "row", "default_account", "address");
         for (String stock : List.of("indelivery", "outdelivery", "inventory")) {
             document(connection, companyId, stock, stock + "_id", "row");

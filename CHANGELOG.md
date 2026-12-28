@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Inköp i skyddat format 3-läge**: Skapa en inköpsorder för en lagerartikel, ta emot hela ordern och se lagersaldo och beställt antal. Inleveransen bokför ingen faktura.
 - **Leverantörsregister i skyddat format 3-läge**: Skapa en leverantör i valt företag med nummer, namn och frivilliga kontaktuppgifter. Utbetalningsnummer tilldelas automatiskt och leverantörsnummer som redan används i registret eller historiken avvisas (#75).
 - **Periodiska fakturor i skyddat format 3-läge**: Granska en väntande delfaktura och skapa den obokförd med ett valt fakturadatum (#75).
 - **Återställ format 3 till en ny katalog**: CLI-alternativet `backup restore --normalized-only` ersätter inte befintliga kataloger och läser inte serialiserade metadata (#75).

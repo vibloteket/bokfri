@@ -383,6 +383,14 @@ fail-closed repository boundaries, not a new claim of complete business validati
   preserve absent addresses on name-only saves, distinguish null and empty
   fields, and leave numbering, payment settings and document snapshots alone.
   This does not enable full register CRUD, imports or normal startup.
+- [x] **Inköp och inleverans** creates a single-line purchase order for a unique,
+  active non-parcel stock product, then receives the full reviewed quantity once.
+  V23 links the order and delivery within one company. The transaction verifies
+  the increase in on-hand stock and the matching decrease in ordered stock. Existing
+  orders have no receipt tracking and stay untouched. There is no invoice posting,
+  partial receipt, cancellation, editing, import, or normal startup integration.
+  The guarded workspace requires V23 explicitly; it does not upgrade a V22 catalog
+  on open. The existing current-schema requirement for normalized restore also applies.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
