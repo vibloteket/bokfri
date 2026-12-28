@@ -178,6 +178,26 @@ public final class NormalizedOwnReportStore {
         });
     }
 
+    /** Changes only the name, after comparing the full scoped definition. */
+    public Definition rename(int companyId, Definition expected, String name) throws SQLException {
+        if (name == null || name.isBlank() || name.length() > 255) {
+            throw new IllegalArgumentException("Own-report name must contain 1–255 characters and not be blank");
+        }
+        return write(() -> {
+            long id = requireCurrent(companyId, expected);
+            try (var update = connection.prepareStatement("""
+                    UPDATE own_report SET name=?
+                    WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                    """)) {
+                update.setString(1, name);
+                update.setLong(2, id);
+                update.setInt(3, companyId);
+                if (update.executeUpdate() != 1) throw changed();
+            }
+            return persisted(companyId, id);
+        });
+    }
+
     /** Deletes a definition and its children only if the full scoped snapshot still matches. */
     public void delete(int companyId, Definition expected) throws SQLException {
         write(() -> {

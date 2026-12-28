@@ -35,7 +35,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 
 /**
- * Explicit read-only financial reports. Background JDBC, EDT UI, no report defaults.
+ * Explicit financial reports and own-report title edits. Background JDBC, EDT UI, no defaults.
  */
 public final class NormalizedFinancialReportsPanel extends JPanel implements AutoCloseable {
     private enum Kind {
@@ -95,6 +95,12 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private final JButton generate = new JButton(text("generate"));
     private final JButton recheckSources = new JButton(text("checksources"));
     private final JButton export = new JButton(text("exportpdf"));
+    private final JButton loadOwnTitle = new JButton(text("ownloadtitle"));
+    private final JTextField ownTitle = new JTextField(22);
+    private final JButton saveOwnTitle = new JButton(text("ownsavetitle"));
+    private final JPanel ownTitleActions = new JPanel();
+    private NormalizedOwnReportStore.Definition ownTitleSource;
+    private String loadedOwnTitle;
     private final JButton exportOwnLayout = new JButton(text("ownlayoutpdf"));
 
     @FunctionalInterface
@@ -162,6 +168,9 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         generate.setName("financial-report-generate");
         recheckSources.setName("financial-report-check-sources");
         export.setName("financial-report-export-pdf");
+        loadOwnTitle.setName("financial-report-own-load-title");
+        ownTitle.setName("financial-report-own-title");
+        saveOwnTitle.setName("financial-report-own-save-title");
         exportOwnLayout.setName("financial-report-export-own-layout");
         header.setName("financial-report-header");
         status.setName("financial-report-status");
@@ -203,7 +212,14 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         actions.add(recheckSources);
         actions.add(export);
         actions.add(exportOwnLayout);
+        ownTitleActions.add(loadOwnTitle);
+        var ownTitleLabel = new JLabel(text("owntitle"));
+        ownTitleLabel.setLabelFor(ownTitle);
+        ownTitleActions.add(ownTitleLabel);
+        ownTitleActions.add(ownTitle);
+        ownTitleActions.add(saveOwnTitle);
         JPanel footer = new JPanel(new BorderLayout());
+        footer.add(ownTitleActions, BorderLayout.NORTH);
         footer.add(new JScrollPane(status));
         footer.add(actions, BorderLayout.SOUTH);
         add(top, BorderLayout.NORTH);
@@ -233,6 +249,13 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         recheckSources.addActionListener(e -> checkSources());
         export.addActionListener(e -> exportSnapshot(false));
         exportOwnLayout.addActionListener(e -> exportSnapshot(true));
+        loadOwnTitle.addActionListener(e -> loadOwnTitle());
+        saveOwnTitle.addActionListener(e -> saveOwnTitle());
+        ownTitle.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent event) { controls(); }
+            public void removeUpdate(DocumentEvent event) { controls(); }
+            public void changedUpdate(DocumentEvent event) { controls(); }
+        });
         status.setText(text("unselected"));
         controls();
     }
@@ -289,8 +312,15 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         model.setRowCount(0);
     }
 
+    private void clearOwnTitle() {
+        ownTitleSource = null;
+        loadedOwnTitle = null;
+        ownTitle.setText("");
+    }
+
     private void reset() {
         clear();
+        clearOwnTitle();
         kind.setSelectedIndex(0);
         account.removeAllItems();
         account.addItem(new AccountChoice(null));
@@ -303,6 +333,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private void invalidateReport() {
         inputRevision++;
         clear();
+        clearOwnTitle();
         if (!closed && !busy) status.setText(text("instructions"));
         controls();
     }
@@ -331,9 +362,47 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         }
     }
 
+    private void loadOwnTitle() {
+        var choice = (OwnReportChoice) ownReport.getSelectedItem();
+        if (!available() || selectedKind() != Kind.OWN || choice == null || choice.value() == null) return;
+        clearOwnTitle();
+        var reports = selection.reports();
+        run(() -> reports.ownReportDefinition(choice.value().id()).orElseThrow(
+                () -> new java.sql.SQLException(text("ownmissing"))), definition -> {
+            ownTitle.setText(definition.summary().name());
+            loadedOwnTitle = ownTitle.getText();
+            ownTitleSource = definition;
+            status.setText(text("owntitleloaded"));
+        });
+    }
+
+    private boolean changedOwnTitle() {
+        if (ownTitleSource == null) return false;
+        String title = ownTitle.getText();
+        return !title.isBlank() && title.length() <= 255
+                && !title.equals(loadedOwnTitle)
+                && !title.equals(ownTitleSource.summary().name());
+    }
+
+    private void saveOwnTitle() {
+        if (!available() || selectedKind() != Kind.OWN || !changedOwnTitle()) return;
+        var expected = ownTitleSource;
+        var title = ownTitle.getText();
+        var reports = selection.reports();
+        int index = ownReport.getSelectedIndex();
+        clearOwnTitle();
+        run(() -> reports.renameOwnReport(expected, title), saved -> {
+            ownReport.removeItemAt(index);
+            ownReport.insertItemAt(new OwnReportChoice(saved.summary()), index);
+            ownReport.setSelectedIndex(index);
+            status.setText(text("owntitlesaved"));
+        });
+    }
+
     private void generate() {
         if (!available()) return;
         clear();
+        clearOwnTitle();
         try {
             LocalDate first =
                     selectedKind() == Kind.BALANCE ? null : LocalDate.parse(from.getText().trim());
@@ -735,6 +804,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
             protected void done() {
                 if (closed || request != revision) return;
                 setBusy(false);
+                if (closed || request != revision) return;
                 try {
                     var result = get();
                     if (available() && inputs == inputRevision) {
@@ -853,6 +923,11 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         load.setText(text(selected == Kind.OWN ? "ownload" : "load"));
         var choice = (AccountChoice) account.getSelectedItem();
         var reportChoice = (OwnReportChoice) ownReport.getSelectedItem();
+        ownTitleActions.setVisible(selected == Kind.OWN);
+        loadOwnTitle.setEnabled(enabled && selected == Kind.OWN
+                && reportChoice != null && reportChoice.value() != null);
+        ownTitle.setEnabled(enabled && selected == Kind.OWN && ownTitleSource != null);
+        saveOwnTitle.setEnabled(enabled && selected == Kind.OWN && changedOwnTitle());
         generate.setEnabled(
                 enabled
                         && selected != null

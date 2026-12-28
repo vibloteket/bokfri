@@ -153,4 +153,10 @@ company/year also clears the report list. **Export displayed snapshot as PDF** e
 exact table values. **Export original report layout as PDF** instead renders the captured
 report with the original headings, headers and print formatting. Both actions use the
 same captured result without rereading the database, and neither replaces an existing
-file. Report editing and production startup remain separate.
+file.
+
+To rename an own report, select its ID, choose **Load title**, enter a nonblank title and
+choose **Save title**. This changes only the title, not the report's account rows, dimensions,
+budgets or ledger. If any part of the definition changed after loading it, reload before saving.
+An unknown commit outcome disables the workspace; inspect the database before retrying. Creating,
+deleting and editing report contents, and using format 3 in normal startup, remain separate.

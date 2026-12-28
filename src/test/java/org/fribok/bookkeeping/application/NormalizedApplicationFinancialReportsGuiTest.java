@@ -271,6 +271,84 @@ class NormalizedApplicationFinancialReportsGuiTest {
     }
 
     @Test
+    void renamingOwnReportRejectsStaleDefinitionAndChangesOnlyItsTitle() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            insertReportTitles(f);
+            try (var owner = f.owner(); var host = new Host(owner)) {
+                host.loadOwnReports();
+                assertFalse(edt(() -> button(host, "own-load-title").isEnabled()));
+                pickFirstOwnReport(host);
+                click(host, "own-load-title");
+                await(() -> field(host, "own-title").isEnabled());
+                assertEquals("Before  ", edt(() -> field(host, "own-title").getText()));
+                assertFalse(edt(() -> button(host, "own-save-title").isEnabled()));
+                try (var c = f.open(); var s = c.createStatement()) {
+                    s.executeUpdate("UPDATE own_report_heading SET heading='Changed elsewhere' WHERE own_report_id=2147483648");
+                }
+                var before = f.snapshot();
+                setOwnTitle(host, "Won't save");
+                click(host, "own-save-title");
+                host.failed();
+                assertEquals(before, f.snapshot());
+                assertFalse(edt(() -> button(host, "own-save-title").isEnabled()));
+                click(host, "own-load-title");
+                await(() -> field(host, "own-title").isEnabled());
+                setOwnTitle(host, "   ");
+                assertFalse(edt(() -> button(host, "own-save-title").isEnabled()));
+                setOwnTitle(host, "  New title  ");
+                click(host, "own-save-title");
+                await(() -> area(host, "status").getText().equals(text("owntitlesaved")));
+                assertTrue(edt(() -> ownReport(host).getSelectedItem().toString().contains("  New title  ")));
+                assertFalse(edt(() -> button(host, "export-pdf").isEnabled()));
+                host.dates();
+                click(host, "generate");
+                host.generated();
+                assertTrue(edt(() -> area(host, "header").getText().contains("  New title  ")));
+                assertEquals(before.stream().map(s -> s.startsWith("OWN_REPORT|2147483648|")
+                        ? s.replace("|Before  |", "|  New title  |") : s).sorted().toList(), f.snapshot());
+                click(host, "own-load-title");
+                await(() -> field(host, "own-title").isEnabled());
+                host.apply(2);
+                assertEquals("", edt(() -> field(host, "own-title").getText()));
+                assertFalse(edt(() -> button(host, "own-save-title").isEnabled()));
+                host.loadOwnReports();
+                assertTrue(edt(() -> ownReport(host).getItemAt(1).toString().contains("2147483649")));
+            }
+        }
+    }
+
+    @Test
+    void ownReportTitleCommitUncertaintyDisablesOtherWorkspaceActions() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            insertReportTitles(f);
+            try (var owner = f.owner(); var host = new Host(owner)) {
+                host.loadOwnReports();
+                pickFirstOwnReport(host);
+                click(host, "own-load-title");
+                await(() -> field(host, "own-title").isEnabled());
+                setOwnTitle(host, "Committed once");
+                f.loseNextCommitAcknowledgement.set(true);
+                click(host, "own-save-title");
+                await(() -> host.workspace.isBlocked()
+                        && area(host, "status").getText().equals(text("blocked")));
+                edt(() -> {
+                    assertFalse(button(host, "own-save-title").isEnabled());
+                    assertFalse(find(host.frame, "workspace-apply").isEnabled());
+                    assertEquals("", field(host, "own-title").getText());
+                    return null;
+                });
+                try (var c = f.open(); var s = c.createStatement(); var row = s.executeQuery(
+                        "SELECT name FROM own_report WHERE id=2147483648")) {
+                    assertTrue(row.next());
+                    assertEquals("Committed once", row.getString(1));
+                }
+            }
+        }
+    }
+
+    @Test
     void exportsFrozenOwnReportInOriginalLayoutWithoutSqlOrOverwrite(@TempDir Path directory)
             throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
@@ -346,6 +424,36 @@ class NormalizedApplicationFinancialReportsGuiTest {
                 edt(() -> { panel.close(); return null; });
             }
         }
+    }
+
+    private static void insertReportTitles(Fixture f) throws Exception {
+        try (var c = f.open(); var s = c.createStatement()) {
+            s.executeUpdate("""
+                    INSERT INTO own_report(id,legacy_id,company_id,number,name)
+                    SELECT 2147483648,40,id,7,'Before  ' FROM company WHERE legacy_id=71
+                    UNION ALL
+                    SELECT 2147483649,41,id,7,'Before  ' FROM company WHERE legacy_id=72
+                    """);
+            s.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING1','Revenue')");
+            s.executeUpdate("INSERT INTO own_report_account_row"
+                    + " (own_report_id,heading_row_number,row_number,account_number) VALUES (2147483648,0,0,1910)");
+            s.executeUpdate("INSERT INTO own_report_account_budget VALUES"
+                    + " (2147483648,0,0,DATE '2026-06-01',DATE '2026-06-30',4.000000000000000000000000000001)");
+        }
+    }
+
+    private static void pickFirstOwnReport(Host host) throws Exception {
+        edt(() -> {
+            ownReport(host).setSelectedIndex(1);
+            return null;
+        });
+    }
+
+    private static void setOwnTitle(Host host, String title) throws Exception {
+        edt(() -> {
+            field(host, "own-title").setText(title);
+            return null;
+        });
     }
 
     @Test

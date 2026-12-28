@@ -410,7 +410,12 @@ production integration, accounting gates or G2/G3.
   company/year lease. Writes use the shared gate and a serializable transaction;
   replace/delete recheck the full definition. Focused Linux tests cover foreign and
   retired leases, changed year bounds, stale definitions and lost commit acknowledgements
-  on both sides of durability. No GUI or CLI editor is wired here.
+  on both sides of durability.
+- [x] Rename a selected own report in the guarded GUI. The name-only SQL update
+  compares the full definition under the active company/year lease. Display tests
+  verify stale-child refusal, preserved exact budgets and other company data, title
+  refresh, selection replacement and host fencing after a lost commit acknowledgement.
+  Editing report contents, creating/deleting definitions and CLI editing remain open.
 
 The opt-in workspace also supports [explicit empty-year creation](normalized-year-creation.md)
 for an existing selected company/year, with preview/confirmation and shared uncertainty
