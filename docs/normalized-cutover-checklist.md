@@ -364,7 +364,7 @@ fail-closed repository boundaries, not a new claim of complete business validati
   verify retired and foreign scope, stale snapshots, and failure before and after
   durability with legacy JDBC trapped. This is not register-wide CRUD.
 - [x] In the guarded workspace, explicitly load and select a supplier by stable SQL
-  identity, then edit only the two phone fields and email. Missing and empty values
+  identity, then edit the two phone fields and email separately. Missing and empty values
   are distinct. A stale save requires a fresh read; a company change clears the form;
   an uncertain save blocks the workspace without re-enabling Reload. Real-display
   tests verify these boundaries with legacy JDBC trapped. No normal startup or imports.
@@ -377,6 +377,12 @@ fail-closed repository boundaries, not a new claim of complete business validati
   the workspace write fence. The postal address has only the supplier name;
   bank details and company defaults are not set. Full editing, deletion, import
   and normal startup remain out of scope.
+- [x] In **Leverantörsregister → Redigera namn och adress**, review a selected
+  supplier by SQL ID and update its name, contact person and postal address in
+  one transaction. Refuse stale profiles, including exact address changes;
+  preserve absent addresses on name-only saves, distinguish null and empty
+  fields, and leave numbering, payment settings and document snapshots alone.
+  This does not enable full register CRUD, imports or normal startup.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

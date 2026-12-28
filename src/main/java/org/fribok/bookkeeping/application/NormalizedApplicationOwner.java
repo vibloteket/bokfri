@@ -7,6 +7,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfileDetails;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
@@ -335,11 +337,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     .create(company.id(), year.id(), draft));
         }
 
-        private <T> T createInvoice(InvoiceInsert<T> insert) throws SQLException {
+        private <T> T createInvoice(LeaseOperation<T> insert) throws SQLException {
             return createInvoice(false, insert);
         }
 
-        private <T> T createInvoice(boolean serializable, InvoiceInsert<T> insert) throws SQLException {
+        private <T> T createInvoice(boolean serializable, LeaseOperation<T> insert) throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {
@@ -363,15 +365,24 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
 
         /** Lists this company's supplier contacts in a rollback-only read. Run off the EDT. */
         public List<SupplierContact> supplierContacts() throws SQLException {
+            return readSupplierRegister(connection -> new NormalizedRegisterStore(connection).supplierContacts(company.id()));
+        }
+
+        /** Reads the reviewed profile for the selected company. Run off the EDT. */
+        public Optional<SupplierProfile> supplierProfile(long id) throws SQLException {
+            return readSupplierRegister(connection -> new NormalizedRegisterStore(connection).supplierProfile(company.id(), id));
+        }
+
+        private <T> T readSupplierRegister(LeaseOperation<T> read) throws SQLException {
             synchronized (gate) {
                 try (var connection = openLease(this)) {
                     connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
                     connection.setAutoCommit(false);
                     try {
-                        var contacts = new NormalizedRegisterStore(connection).supplierContacts(company.id());
+                        T result = read.run(connection);
                         connection.rollback();
                         requireLease(this);
-                        return contacts;
+                        return result;
                     } catch (SQLException | RuntimeException | Error failure) {
                         rollback(connection, failure);
                         throw failure;
@@ -412,14 +423,25 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public boolean updateSupplierContact(SupplierContact expected, String phone, String phone2, String email)
                 throws SQLException {
             Objects.requireNonNull(expected, "Expected supplier contact");
+            return updateSupplierRegister(connection -> new NormalizedRegisterStore(connection)
+                    .updateSupplierContact(company.id(), expected, phone, phone2, email));
+        }
+
+        /** Saves name, contact person and address only if the reviewed profile is current. Run off EDT. */
+        public boolean updateSupplierProfile(SupplierProfile expected, SupplierProfileDetails details) throws SQLException {
+            Objects.requireNonNull(expected, "Expected supplier profile");
+            return updateSupplierRegister(connection -> new NormalizedRegisterStore(connection)
+                    .updateSupplierProfile(company.id(), expected, details));
+        }
+
+        private boolean updateSupplierRegister(LeaseOperation<Boolean> update) throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {
                     connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
                     connection.setAutoCommit(false);
                     try {
-                        if (!new NormalizedRegisterStore(connection)
-                                .updateSupplierContact(company.id(), expected, phone, phone2, email)) {
+                        if (!update.run(connection)) {
                             connection.rollback();
                             return false;
                         }
@@ -433,7 +455,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 } catch (SQLException failure) {
                     if (committed) {
                         throw new SQLException(
-                                "Supplier contact saved but connection close failed; do not retry", failure);
+                                "Supplier changes saved but connection close failed; do not retry", failure);
                     }
                     throw failure;
                 }
@@ -509,7 +531,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
     }
 
     @FunctionalInterface
-    private interface InvoiceInsert<T> {
+    private interface LeaseOperation<T> {
         T run(Connection connection) throws SQLException;
     }
 

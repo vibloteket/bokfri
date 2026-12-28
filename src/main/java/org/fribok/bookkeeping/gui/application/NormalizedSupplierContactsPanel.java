@@ -1,8 +1,11 @@
 package org.fribok.bookkeeping.gui.application;
 
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierAddress;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfileDetails;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
@@ -76,6 +79,17 @@ final class NormalizedSupplierContactsPanel extends JPanel {
     private final JButton newSupplier = new JButton(text("new"));
     private final JButton create = new JButton(text("create"));
     private final JButton cancel = new JButton(text("cancel"));
+    private final JButton editProfile = new JButton(text("profile-edit"));
+    private final JButton saveProfile = new JButton(text("profile-save"));
+    private final Field profileName;
+    private final Field contactPerson;
+    private final Field recipient;
+    private final Field line1;
+    private final Field line2;
+    private final Field postalCode;
+    private final Field city;
+    private final Field country;
+    private SupplierProfile reviewedProfile;
     private final CardLayout cards = new CardLayout();
     private final JPanel forms = new JPanel(cards);
     private final JTextArea status = new JTextArea(3, 60);
@@ -103,6 +117,8 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         newSupplier.setName("supplier-new");
         create.setName("supplier-create");
         cancel.setName("supplier-create-cancel");
+        editProfile.setName("supplier-profile-edit");
+        saveProfile.setName("supplier-profile-save");
         status.setName("supplier-contact-status");
         status.setEditable(false);
         status.setLineWrap(true);
@@ -114,6 +130,8 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         actions.add(newSupplier);
         actions.add(create);
         actions.add(cancel);
+        actions.add(editProfile);
+        actions.add(saveProfile);
         add(actions, BorderLayout.NORTH);
         var form = new JPanel(new GridLayout(3, 3, 8, 8));
         phone = new Field(form, "phone");
@@ -129,6 +147,16 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         newEmail = createField(fields, "email");
         creation.add(fields, BorderLayout.NORTH);
         forms.add(creation, "create");
+        var profileForm = new JPanel(new GridLayout(8, 3, 8, 4));
+        profileName = new Field(profileForm, "profile-name");
+        contactPerson = new Field(profileForm, "profile-person");
+        recipient = new Field(profileForm, "profile-recipient");
+        line1 = new Field(profileForm, "profile-line1");
+        line2 = new Field(profileForm, "profile-line2");
+        postalCode = new Field(profileForm, "profile-postal");
+        city = new Field(profileForm, "profile-city");
+        country = new Field(profileForm, "profile-country");
+        forms.add(new JScrollPane(profileForm), "profile");
         add(forms, BorderLayout.CENTER);
         add(new JScrollPane(status), BorderLayout.SOUTH);
         choices.addActionListener(event -> {
@@ -141,19 +169,21 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         load.addActionListener(event -> load());
         save.addActionListener(event -> save());
         newSupplier.addActionListener(event -> {
-            if (!available() || creating) return;
+            if (!available() || creating || reviewedProfile != null) return;
             creating = true;
             status.setText(text("create-instructions"));
             controls();
             newNumber.requestFocusInWindow();
         });
         cancel.addActionListener(event -> {
-            if (!available() || !creating) return;
+            if (!available() || (!creating && reviewedProfile == null)) return;
             resetDraft();
             status.setText(text("instructions"));
             controls();
         });
         create.addActionListener(event -> create());
+        editProfile.addActionListener(event -> loadProfile());
+        saveProfile.addActionListener(event -> saveProfile());
         clear();
     }
 
@@ -209,7 +239,7 @@ final class NormalizedSupplierContactsPanel extends JPanel {
     }
 
     private void load() {
-        if (!available() || creating) return;
+        if (!available() || creating || reviewedProfile != null) return;
         var current = lease;
         clear();
         run(current, current::supplierContacts, contacts -> {
@@ -220,7 +250,7 @@ final class NormalizedSupplierContactsPanel extends JPanel {
 
     private void save() {
         var expected = chosen();
-        if (!available() || creating || expected == null) return;
+        if (!available() || creating || reviewedProfile != null || expected == null) return;
         var current = lease;
         var newPhone = phone.value();
         var newPhone2 = phone2.value();
@@ -255,8 +285,58 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         });
     }
 
+    private void loadProfile() {
+        var selected = chosen();
+        if (!available() || creating || reviewedProfile != null || selected == null) return;
+        var current = lease;
+        run(current, () -> current.supplierProfile(selected.id()), result -> {
+            if (result.isEmpty()) {
+                clear();
+                status.setText(text("stale"));
+                return;
+            }
+            reviewedProfile = result.orElseThrow();
+            var details = reviewedProfile.details();
+            var address = details.address();
+            profileName.set(details.name());
+            contactPerson.set(details.contactPerson());
+            recipient.set(address == null ? null : address.recipient());
+            line1.set(address == null ? null : address.line1());
+            line2.set(address == null ? null : address.line2());
+            postalCode.set(address == null ? null : address.postalCode());
+            city.set(address == null ? null : address.city());
+            country.set(address == null ? null : address.country());
+            status.setText(text("profile-instructions") + " " + reviewedProfile.number());
+        });
+    }
+
+    private void saveProfile() {
+        var expected = reviewedProfile;
+        if (!available() || expected == null) return;
+        var address = new SupplierAddress(recipient.value(), line1.value(), line2.value(),
+                postalCode.value(), city.value(), country.value());
+        var details = new SupplierProfileDetails(profileName.value(), contactPerson.value(),
+                expected.details().address() == null && address.allMissing() ? null : address);
+        if (!details.valid()) {
+            status.setText(text("profile-invalid"));
+            return;
+        }
+        var current = lease;
+        run(current, () -> current.updateSupplierProfile(expected, details), saved -> {
+            resetDraft();
+            clear();
+            status.setText(text(saved ? "profile-saved" : "stale"));
+        });
+    }
+
+    private Field[] profileFields() {
+        return new Field[] {profileName, contactPerson, recipient, line1, line2, postalCode, city, country};
+    }
+
     private void resetDraft() {
         creating = false;
+        reviewedProfile = null;
+        for (var field : profileFields()) field.set(null);
         for (var field : new JTextField[] {newNumber, newName, newPhone, newPhone2, newEmail}) field.setText("");
     }
 
@@ -311,20 +391,27 @@ final class NormalizedSupplierContactsPanel extends JPanel {
 
     private void controls() {
         boolean enabled = available();
-        boolean editable = enabled && !creating && chosen() != null;
-        cards.show(forms, creating ? "create" : "contacts");
-        load.setVisible(!creating);
-        choices.setVisible(!creating);
-        save.setVisible(!creating);
-        newSupplier.setVisible(!creating);
+        boolean profile = reviewedProfile != null;
+        boolean browsing = !creating && !profile;
+        boolean editable = enabled && browsing && chosen() != null;
+        cards.show(forms, profile ? "profile" : creating ? "create" : "contacts");
+        load.setVisible(browsing);
+        choices.setVisible(browsing);
+        save.setVisible(browsing);
+        newSupplier.setVisible(browsing);
+        editProfile.setVisible(browsing);
+        saveProfile.setVisible(profile);
         create.setVisible(creating);
-        cancel.setVisible(creating);
-        load.setEnabled(enabled && !creating);
-        choices.setEnabled(enabled && !creating && choices.getItemCount() > 1);
+        cancel.setVisible(!browsing);
+        load.setEnabled(enabled && browsing);
+        choices.setEnabled(enabled && browsing && choices.getItemCount() > 1);
         save.setEnabled(editable);
-        newSupplier.setEnabled(enabled && !creating);
+        editProfile.setEnabled(editable);
+        saveProfile.setEnabled(enabled && profile);
+        newSupplier.setEnabled(enabled && browsing);
         create.setEnabled(enabled && creating);
-        cancel.setEnabled(enabled && creating);
+        cancel.setEnabled(enabled && !browsing);
+        for (var field : profileFields()) field.enable(enabled && profile);
         for (var field : new JTextField[] {newNumber, newName, newPhone, newPhone2, newEmail}) {
             field.setEnabled(enabled && creating);
         }

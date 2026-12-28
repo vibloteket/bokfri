@@ -439,6 +439,78 @@ class NormalizedApplicationOwnerTest {
         return new NormalizedRegisterStore.SupplierDraft(number, "New supplier", "0123", null, null);
     }
 
+    @Test
+    void supplierProfileIsScopedAndAddressFailureRollsBackNameAndPerson() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedSupplierContacts(f);
+            var first = owner.select(71, 11);
+            var original = first.supplierProfile(2147483719L).orElseThrow();
+            assertNull(original.details().address());
+            var address = new NormalizedRegisterStore.SupplierAddress(null, "Main street 1", null, null, null, null);
+            var changes = new NormalizedRegisterStore.SupplierProfileDetails("New name", "Anna", address);
+            var foreign = owner.select(72, 12);
+            assertTrue(foreign.supplierProfile(original.id()).isEmpty());
+            assertFalse(foreign.updateSupplierProfile(original, changes));
+            assertThrows(SQLException.class, () -> first.updateSupplierProfile(original, changes));
+            var selected = owner.select(71, 11);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE supplier_address ADD CONSTRAINT test_address CHECK(address_line_1 IS NULL)");
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            assertThrows(SQLException.class, () -> selected.updateSupplierProfile(original, changes));
+            assertEquals(before, f.snapshot());
+            assertFalse(owner.isBlocked());
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE supplier_address DROP CONSTRAINT test_address");
+            }
+            f.anchor.commit();
+            assertTrue(selected.updateSupplierProfile(original, changes));
+            assertEquals(changes, selected.supplierProfile(original.id()).orElseThrow().details());
+            assertFalse(selected.updateSupplierProfile(original, changes));
+        }
+    }
+
+    @Test
+    void supplierNameOnlyEditPreservesAbsentAddressAndRejectsInvalidInput() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedSupplierContacts(f);
+            var selected = owner.select(71, 11);
+            var original = selected.supplierProfile(2147483719L).orElseThrow();
+            var invalid = new NormalizedRegisterStore.SupplierProfileDetails(" ", "Anna", null);
+            assertThrows(IllegalArgumentException.class, () -> selected.updateSupplierProfile(original, invalid));
+            assertEquals(original, selected.supplierProfile(original.id()).orElseThrow());
+            var changes = new NormalizedRegisterStore.SupplierProfileDetails("New name", null, null);
+            assertTrue(selected.updateSupplierProfile(original, changes));
+            assertEquals(changes, selected.supplierProfile(original.id()).orElseThrow().details());
+            assertEquals("0", f.value("SELECT COUNT(*) FROM supplier_address"));
+        }
+    }
+
+    @Test
+    void uncertainSupplierProfileCommitBlocksTheSharedOwner() throws Exception {
+        for (String failure : List.of("before", "after")) {
+            try (var f = new Fixture(); var guard = new LegacyGuard();
+                    var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedSupplierContacts(f);
+                var selected = owner.select(71, 11);
+                var original = selected.supplierProfile(2147483719L).orElseThrow();
+                var address = new NormalizedRegisterStore.SupplierAddress(null, "Main street 1", null, null, null, null);
+                var changes = new NormalizedRegisterStore.SupplierProfileDetails("New name", "Anna", address);
+                f.failure.set(failure);
+                assertThrows(SQLException.class, () -> selected.updateSupplierProfile(original, changes));
+                assertTrue(owner.isBlocked());
+                assertThrows(SQLException.class, () -> selected.updateSupplierProfile(original, changes));
+                assertThrows(SQLException.class, selected.customers()::documents);
+                assertEquals(failure.equals("after") ? "New name" : "Company 71",
+                        f.value("SELECT name FROM supplier WHERE legacy_id=71"));
+                assertEquals(failure.equals("after") ? "1" : "0", f.value("SELECT COUNT(*) FROM supplier_address"));
+            }
+        }
+    }
+
     private static void seedSupplierContacts(Fixture fixture) throws SQLException {
         try (var statement = fixture.anchor.createStatement()) {
             statement.executeUpdate("""
