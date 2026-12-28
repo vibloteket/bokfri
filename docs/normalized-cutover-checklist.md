@@ -399,6 +399,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   delivered and the order closes only when all rows are complete. Existing V23
   completed orders stay closed; no allocation history is inferred. Pre-V24 stock
   reads keep their old behavior. Normal startup and invoice conversion are unchanged.
+- [x] **Inleveranshistorik** displays stored receipt numbers, dates and received
+  quantities per tracked order, including finished orders. V24 shows its stored
+  allocations. V23's linked delivery is shown as stored, without inventing order
+  row associations. The read uses the active company lease and does not change stock.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

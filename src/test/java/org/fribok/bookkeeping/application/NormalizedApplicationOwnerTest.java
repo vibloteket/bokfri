@@ -671,6 +671,38 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void receiptHistoryShowsV23DeliveryWithoutInferringOrderRows() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE purchase_order SET stock_influencing=FALSE WHERE legacy_id=8");
+                sql.executeUpdate("""
+                        INSERT INTO purchase_receipt(purchase_order_id,company_id,indelivery_id)
+                        SELECT o.id,o.company_id,d.id FROM purchase_order o JOIN indelivery d ON d.company_id=o.company_id
+                        WHERE o.legacy_id=8 AND d.legacy_id=1
+                        """);
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            var selected = owner.select(71, 11);
+            var tracked = selected.purchaseHistoryOrders().getFirst();
+            assertEquals(12, tracked.number());
+            assertTrue(selected.pendingPurchases().isEmpty());
+            var row = selected.purchaseHistory(tracked.id()).getFirst();
+            assertNull(row.orderRow());
+            assertEquals(1, row.number());
+            assertEquals(LocalDate.of(2026, 1, 2), row.date());
+            assertEquals("ITEM", row.product());
+            assertEquals(2, row.quantity());
+            var other = owner.select(72, 12);
+            assertTrue(other.purchaseHistory(tracked.id()).isEmpty());
+            assertThrows(SQLException.class, () -> selected.purchaseHistory(tracked.id()));
+            assertEquals(before, f.snapshot());
+        }
+    }
+
     private static OrderDraft purchaseDraft() {
         return new OrderDraft("SUP", LocalDate.of(2026, 3, 1), List.of(new Line("ITEM", 5, new BigDecimal("10.50"))));
     }
