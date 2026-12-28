@@ -75,12 +75,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/vat-period-artifacts
+          tests=Ink2ReviewGuiTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest
           for scale in 1 1.5 2; do
             log="target/vat-period-artifacts/font-$scale.log"
             if [ "$RUNNER_OS" = Linux ]; then
-              xvfb-run -a mvn -B test -Dtest=Ink2*Test,Ink3*Test,Ink4*Test,Ne*Test,VatReportingPeriodTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest,SSCompanyIdentityTest,SSSaleRoundingTest,NativeGuiTestSupportTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+              xvfb-run -a mvn -B test "-Dtest=$tests" -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
             else
-              mvn -B test -Dtest=Ink2*Test,Ink3*Test,Ink4*Test,Ne*Test,VatReportingPeriodTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest,SSCompanyIdentityTest,SSSaleRoundingTest,NativeGuiTestSupportTest -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+              mvn -B test "-Dtest=$tests" -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
             fi
             cp -R target/surefire-reports "target/vat-period-artifacts/reports-$scale"
             tail -20 "$log"

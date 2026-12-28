@@ -58,7 +58,7 @@ jobs:
             shift 2
             local output="target/invoice-dialog-artifacts/$label"
             mkdir -p "$output"
-            "${PREFIX[@]}" mvn -B test -Dtest=SSInvoiceDialogGuiTest,SSInvoiceDialogLayoutTest \
+            "${PREFIX[@]}" mvn -B test -Dtest=SSInvoiceDialogGuiTest \
               -Dawt.headless=false "-Dbokfri.invoiceTest.fontScale=$scale" \
               "-Dbokfri.invoiceTest.artifacts=$output" "$@" 2>&1 | tee "$output/test.log"
             cp target/surefire-reports/*SSInvoiceDialog* "$output/"

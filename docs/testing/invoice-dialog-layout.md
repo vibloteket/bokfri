@@ -15,7 +15,7 @@ mvn test -Dtest=SSInvoiceDialogLayoutTest
 Real GUI tests (Linux without a desktop uses `xvfb-run -a`):
 
 ```sh
-xvfb-run -a mvn test -Dtest=SSInvoiceDialogGuiTest,SSInvoiceDialogLayoutTest \
+xvfb-run -a mvn test -Dtest=SSInvoiceDialogGuiTest \
   -Dawt.headless=false -Dbokfri.invoiceTest.fontScale=2
 ```
 
@@ -27,7 +27,7 @@ GUI tests use a temporary in-memory SSDB fixture and synthetic invoice data. The
 - all four public entry points, including the invoice-type choice, and Cancel without adding invoices;
 - an actual edit dialog: resize, scroll, change a field, click OK, then read the changed value back from the database.
 
-Workflow **Invoice dialog GUI regression** runs separate JVMs at 1×, 1.25×, 1.5× and 2× UI fonts on Linux/Windows/macOS with the application's platform Look & Feel. Linux additionally tests Metal and Nimbus at 1×/2×. It uploads screenshots and reports. These are font/layout tests, not emulation of all native DPI settings or physical monitor configurations. Ordinary headless CI skips the GUI tests.
+Workflow **Invoice dialog GUI regression** runs separate JVMs at 1×, 1.25×, 1.5× and 2× UI fonts on Linux for PRs and on Linux/Windows/macOS before release with the application's platform Look & Feel. Linux additionally tests Metal and Nimbus at 1×/2×. It uploads screenshots and reports. These are font/layout tests, not emulation of all native DPI settings or physical monitor configurations. Ordinary headless CI skips the GUI tests.
 
 The original investigation reproduced clipping in 9/12 Linux combinations at fixed 800×600: https://github.com/vibloteket/bokfri/issues/152#issuecomment-6352392719
 
