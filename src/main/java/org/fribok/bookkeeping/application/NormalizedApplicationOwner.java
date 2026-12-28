@@ -6,6 +6,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
@@ -30,6 +31,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Explicit normalized application ownership behind the production startup guard. Owns no long-lived
@@ -374,6 +376,34 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         rollback(connection, failure);
                         throw failure;
                     }
+                }
+            }
+        }
+
+        /** Creates a supplier only in this lease's company. Empty means the number is already in use. Run off EDT. */
+        public Optional<SupplierContact> createSupplier(SupplierDraft draft) throws SQLException {
+            Objects.requireNonNull(draft, "Supplier draft");
+            synchronized (gate) {
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        var created = new NormalizedRegisterStore(connection).createSupplier(company.id(), draft);
+                        if (created.isEmpty()) {
+                            connection.rollback();
+                            return created;
+                        }
+                        connection.commit();
+                        committed = true;
+                        return created;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) throw new SQLException("Supplier created but connection close failed; do not retry", failure);
+                    throw failure;
                 }
             }
         }

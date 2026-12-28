@@ -368,6 +368,15 @@ fail-closed repository boundaries, not a new claim of complete business validati
   are distinct. A stale save requires a fresh read; a company change clears the form;
   an uncertain save blocks the workspace without re-enabling Reload. Real-display
   tests verify these boundaries with legacy JDBC trapped. No normal startup or imports.
+- [x] In **Leverantörsregister → Ny leverantör**, create a supplier for the active
+  company with a number, name and optional contact fields. The serializable write
+  rejects numbers used by the register, supplier invoices/credits, purchase orders
+  or products in that company (including dangling references), and allocates its
+  next positive outpayment number. Existing duplicates stay readable by SQL ID.
+  File reopen and unknown-commit tests cover durability, company isolation and
+  the workspace write fence. The postal address has only the supplier name;
+  bank details and company defaults are not set. Full editing, deletion, import
+  and normal startup remain out of scope.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

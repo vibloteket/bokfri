@@ -156,6 +156,114 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void createsSupplierThroughGuardedRegisterAndReopensFile(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("supplier-register");
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var f = new NormalizedApplicationOwnerTest.Fixture(url); var ui = new Host(f)) {
+                seedContactRows(f);
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                selectSupplierRegister(ui);
+                edt(() -> {
+                    click(ui.workspace, "supplier-new");
+                    supplierCreationField(ui, "number").setText("DUP");
+                    click(ui.workspace, "supplier-create");
+                    assertTrue(supplierContactStatus(ui, "invalid-draft"));
+                    supplierCreationField(ui, "name").setText("Ny leverantör");
+                    supplierCreationField(ui, "phone").setText("0123");
+                    supplierCreationField(ui, "email").setText("test@example.test");
+                    click(ui.workspace, "supplier-create");
+                    return null;
+                });
+                waitFor(() -> edt(() -> supplierContactStatus(ui, "number-in-use")));
+                assertEquals("2", f.value("SELECT COUNT(*) FROM supplier"));
+                edt(() -> {
+                    assertEquals("Ny leverantör", supplierCreationField(ui, "name").getText());
+                    supplierCreationField(ui, "number").setText("NEW-01");
+                    click(ui.workspace, "supplier-create");
+                    return null;
+                });
+                waitFor(() -> edt(() -> supplierContactStatus(ui, "created")));
+                edt(() -> {
+                    assertEquals("0123", ((JTextArea) find(ui.workspace, "supplier-contact-phone")).getText());
+                    click(ui.workspace, "supplier-new");
+                    supplierCreationField(ui, "number").setText("UNSAVED");
+                    return null;
+                });
+                apply(ui, 72, 12);
+                loaded(ui, 72, 0);
+                edt(() -> {
+                    click(ui.workspace, "supplier-new");
+                    assertEquals("", supplierCreationField(ui, "number").getText());
+                    click(ui.workspace, "supplier-create-cancel");
+                    return null;
+                });
+            }
+            assertFalse(java.nio.file.Files.exists(temp.resolve("supplier-register.lck")));
+            String existing = url + ";ifexists=true;shutdown=true";
+            try (var db = DriverManager.getConnection(existing, "SA", "")) {
+                var store = new NormalizedRegisterStore(db);
+                var created = store.getSuppliers(71).stream()
+                        .filter(supplier -> "NEW-01".equals(supplier.getNumber())).findFirst().orElseThrow();
+                assertEquals("Ny leverantör", created.getName());
+                assertEquals("0123", created.getPhone1());
+                assertNull(created.getPhone2());
+                assertEquals("test@example.test", created.getEMail());
+                assertEquals(1, created.getOutpaymentNumber());
+                assertNull(created.getBankgiro());
+                assertEquals("Ny leverantör", created.getAddress().getName());
+                assertEquals("", created.getAddress().getAddress1());
+                assertEquals(List.of("DUP"), store.supplierContacts(72).stream()
+                        .map(NormalizedRegisterStore.SupplierContact::number).toList());
+            }
+        }
+    }
+
+    @Test
+    void uncertainSupplierCreationRetiresTheWorkspaceWithoutReenablingSubmitOrReload() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            selectSupplierRegister(ui);
+            var reenabled = new java.util.concurrent.atomic.AtomicBoolean();
+            edt(() -> {
+                click(ui.workspace, "supplier-new");
+                supplierCreationField(ui, "number").setText("NEW");
+                supplierCreationField(ui, "name").setText("New supplier");
+                for (var watched : List.of(button(ui, "reload"), find(ui.workspace, "supplier-create"))) {
+                    watched.addPropertyChangeListener("enabled", event -> {
+                        if (Boolean.TRUE.equals(event.getNewValue())) reenabled.set(true);
+                    });
+                }
+                f.failure.set("after");
+                click(ui.workspace, "supplier-create");
+                return null;
+            });
+            waitFor(() -> edt(() -> !find(ui.workspace, "workspace-documents").isEnabled()));
+            assertFalse(edt(() -> button(ui, "reload").isEnabled()));
+            assertFalse(edt(() -> find(ui.workspace, "supplier-create").isEnabled()));
+            assertFalse(reenabled.get());
+            assertEquals("1", f.value("SELECT COUNT(*) FROM supplier WHERE number='NEW'"));
+            assertEquals("1", f.value("SELECT COUNT(*) FROM supplier_address"));
+        }
+    }
+
+    private static void selectSupplierRegister(Host ui) throws Exception {
+        edt(() -> {
+            ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                    .setSelectedComponent(find(ui.workspace, "workspace-supplier-contacts"));
+            return null;
+        });
+    }
+
+    private static JTextField supplierCreationField(Host ui, String key) {
+        return (JTextField) find(ui.workspace, "supplier-create-" + key);
+    }
+
+    @Test
     void createsOnePeriodicInvoiceAfterAStalePreviewAndReopensTheCatalog(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("periodic");
         String when = "2026-06-02";
@@ -286,9 +394,8 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     private static void loadSupplierContacts(Host ui) throws Exception {
+        selectSupplierRegister(ui);
         edt(() -> {
-            ((JTabbedPane) find(ui.workspace, "workspace-documents"))
-                    .setSelectedComponent(find(ui.workspace, "workspace-supplier-contacts"));
             click(ui.workspace, "supplier-contact-load");
             return null;
         });

@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Leverantörsregister i skyddat format 3-läge**: Skapa en leverantör i valt företag med nummer, namn och frivilliga kontaktuppgifter. Utbetalningsnummer tilldelas automatiskt och leverantörsnummer som redan används i registret eller historiken avvisas (#75).
 - **Periodiska fakturor i skyddat format 3-läge**: Granska en väntande delfaktura och skapa den obokförd med ett valt fakturadatum (#75).
 - **Återställ format 3 till en ny katalog**: CLI-alternativet `backup restore --normalized-only` ersätter inte befintliga kataloger och läser inte serialiserade metadata (#75).
 - **Egna rapporter i CLI för format 3**: `own-report list` listar rapport-ID:n och `own-report show` visar budget, utfall och avvikelse utan att skriva till databasen. Med `--output rapport.pdf` kan rapporten också sparas som PDF utan att skriva över en befintlig fil (#75).
