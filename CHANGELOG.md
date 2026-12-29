@@ -14,6 +14,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ### Added
 - **Format 3**: Stöd i datalagret för ett obokfört leverantörsfakturautkast per verifierad inleverans, utan att lagret räknas upp igen. Inget nytt GUI-kommando.
+- **Annullera restantal i skyddat format 3-läge**: Avsluta återstående antal på en inköpsorder utan att ändra lagersaldo eller tidigare inleveranser.
 - **Fakturaunderlag i skyddat format 3-läge**: Granska mottagna antal och belopp till lagrat orderpris för en vald inleverans, utan att skapa en faktura eller beräkna moms.
 - **Inleveranshistorik i skyddat format 3-läge**: Se sparade inleveranser per inköpsorder, även när ordern är färdig. Äldre inleveranser visas utan gissade orderrader.
 - **Inköp i skyddat format 3-läge**: Skapa en inköpsorder med flera lagerartiklar, ta emot hela ordern eller delar av den och se kvarstående antal per orderrad. Inleveransen bokför ingen faktura.
@@ -25,6 +26,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Changed
+- **Artikelregister i skyddat format 3-läge**: Redigera artikelns grundbeskrivning utan att ändra priser, lager, översättningar eller tidigare dokument (#75).
 - **Leverantörsregister i skyddat format 3-läge**: Redigera namn, kontaktperson och postadress utan att ändra leverantörsnummer, betalningsuppgifter eller historiska dokument (#75).
 - **Egna rapporter i format 3**: I den skyddade rapportvyn kan rapportens titel ändras utan att ändra innehållet eller budgeten. Om definitionen har ändrats sedan den lästes måste titeln läsas in igen (#75).
 
