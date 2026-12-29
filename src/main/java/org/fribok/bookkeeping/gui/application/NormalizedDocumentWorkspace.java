@@ -73,6 +73,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedOpeningBalancesPanel openingBalances;
     private final NormalizedPaymentJournalPanel paymentJournals;
     private final NormalizedSupplierContactsPanel supplierContacts;
+    private final NormalizedCustomerContactsPanel customerContacts;
     private final NormalizedPeriodicInvoicePanel periodicInvoices;
     private final NormalizedPurchaseReceiptPanel purchasing;
     private final Timer health;
@@ -99,6 +100,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances = new NormalizedOpeningBalancesPanel();
         paymentJournals = new NormalizedPaymentJournalPanel();
         supplierContacts = new NormalizedSupplierContactsPanel();
+        customerContacts = new NormalizedCustomerContactsPanel();
+        customerContacts.addPropertyChangeListener("busy", event -> {
+            checkHealth();
+            controls();
+        });
         purchasing = new NormalizedPurchaseReceiptPanel();
         purchasing.addPropertyChangeListener("busy", event -> {
             checkHealth();
@@ -355,6 +361,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances.replaceSelection(lease);
         paymentJournals.replaceSelection(lease);
         supplierContacts.replaceSelection(lease);
+        customerContacts.replaceSelection(lease);
         periodicInvoices.replaceSelection(lease);
         purchasing.replaceSelection(lease);
         if (customers == null) {
@@ -373,6 +380,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             tabs.addTab(SSBundle.getBundle().getString("normalized.openingbalances.tab"), openingBalances);
             tabs.addTab(SSBundle.getBundle().getString("normalized.paymentjournal.tab"), paymentJournals);
             tabs.addTab(NormalizedSupplierContactsPanel.text("tab"), supplierContacts);
+            tabs.addTab(NormalizedCustomerContactsPanel.text("tab"), customerContacts);
             tabs.addTab(SSBundle.getBundle().getString("normalized.periodic.tab"), periodicInvoices);
             tabs.addTab(NormalizedPurchaseReceiptPanel.text("tab"), purchasing);
         } else {
@@ -405,6 +413,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !reports.isBusy()
                 && !openingBalances.isBusy()
                 && !paymentJournals.isBusy()
+                && !customerContacts.isBusy()
                 && !supplierContacts.isBusy()
                 && !periodicInvoices.isBusy()
                 && !purchasing.isBusy();
@@ -433,6 +442,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances.close();
         paymentJournals.close();
         supplierContacts.close();
+        customerContacts.replaceSelection(null);
         periodicInvoices.close();
         purchasing.replaceSelection(null);
         if (customers != null) {
@@ -457,6 +467,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !reports.isBusy()
                         && !openingBalances.isBusy()
                         && !paymentJournals.isBusy()
+                        && !customerContacts.isBusy()
                         && !supplierContacts.isBusy()
                         && !periodicInvoices.isBusy()
                         && !purchasing.isBusy();
@@ -469,6 +480,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances.setHostAvailable(active);
         paymentJournals.setHostAvailable(active);
         supplierContacts.setHostAvailable(active);
+        customerContacts.setHostAvailable(active);
         periodicInvoices.setHostAvailable(active);
         purchasing.setHostAvailable(active);
         companies.setEnabled(active);

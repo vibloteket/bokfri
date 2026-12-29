@@ -221,6 +221,76 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void editsOneScopedCustomerContactAndPreservesHistoryAfterReopen(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("customer-contacts");
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var f = new NormalizedApplicationOwnerTest.Fixture(url); var ui = new Host(f)) {
+                NormalizedApplicationOwnerTest.seedCustomerContacts(f);
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                loadCustomerContacts(ui);
+                edt(() -> {
+                    var contacts = (JComboBox<?>) find(ui.workspace, "customer-contact-choice");
+                    assertEquals(2, contacts.getItemCount());
+                    assertEquals(-1, contacts.getSelectedIndex());
+                    assertFalse(find(ui.workspace, "customer-contact-save").isEnabled());
+                    contacts.setSelectedIndex(0);
+                    return null;
+                });
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("UPDATE customer SET phone='Old ' WHERE legacy_id=71");
+                }
+                f.anchor.commit();
+                edt(() -> { click(ui.workspace, "customer-contact-save"); return null; });
+                waitFor(() -> edt(() -> customerContactStatus(ui, "stale")));
+                assertEquals("Old ", f.value("SELECT phone FROM customer WHERE legacy_id=71"));
+                loadCustomerContacts(ui);
+                var before = f.snapshot();
+                edt(() -> {
+                    ((JComboBox<?>) find(ui.workspace, "customer-contact-choice")).setSelectedIndex(0);
+                    ((JTextArea) find(ui.workspace, "customer-contact-phone")).setText("New ");
+                    click(ui.workspace, "customer-contact-phone2-missing");
+                    click(ui.workspace, "customer-contact-save");
+                    return null;
+                });
+                waitFor(() -> edt(() -> customerContactStatus(ui, "saved")));
+                var after = f.snapshot();
+                after.put("CUSTOMER", before.get("CUSTOMER"));
+                assertEquals(before, after, "Invoice and address snapshots stay unchanged");
+                apply(ui, 72, 12);
+                loaded(ui, 72, 0);
+                assertEquals(0, edt(() -> ((JComboBox<?>) find(ui.workspace, "customer-contact-choice")).getItemCount()));
+            }
+            try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "")) {
+                var store = new NormalizedRegisterStore(db);
+                var saved = store.customerContacts(71).getFirst();
+                assertEquals("DUP", saved.number());
+                assertEquals("New ", saved.phone());
+                assertEquals("", saved.phone2());
+                assertEquals("first\r\nsecond", saved.email());
+                assertEquals("Leave alone", store.customerContacts(71).getLast().phone());
+                assertEquals("Old  ", store.customerContacts(72).getFirst().phone());
+            }
+        }
+    }
+
+    private static void loadCustomerContacts(Host ui) throws Exception {
+        edt(() -> {
+            ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                    .setSelectedComponent(find(ui.workspace, "workspace-customer-contacts"));
+            click(ui.workspace, "customer-contact-load");
+            return null;
+        });
+        waitFor(() -> edt(() -> find(ui.workspace, "customer-contact-choice").isEnabled()));
+    }
+
+    private static boolean customerContactStatus(Host ui, String key) {
+        return ((JTextArea) find(ui.workspace, "customer-contact-status")).getText().equals(
+                se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.customercontacts." + key));
+    }
+
+    @Test
     void purchasesAndReceivesStockInTheGuardedWorkspace(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("purchases");
         try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {

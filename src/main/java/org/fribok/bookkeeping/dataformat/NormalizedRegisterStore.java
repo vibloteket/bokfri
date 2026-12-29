@@ -43,6 +43,55 @@ public final class NormalizedRegisterStore {
 
     // ------------------------------------------------------------------ customers
 
+    /** Exact, detached contact values for a customer identified by its stable SQL ID. */
+    public record CustomerContact(long id, String number, String name, String phone, String phone2, String email) {}
+
+    /** Reads only the selected company's customer contacts, including duplicate business numbers. */
+    public List<CustomerContact> customerContacts(int company) throws SQLException {
+        return customerContacts(company, null);
+    }
+
+    private List<CustomerContact> customerContacts(int company, Long id) throws SQLException {
+        String sql = """
+                SELECT r.id,r.number,r.name,r.phone,r.phone_2,r.email
+                FROM customer r JOIN company c ON c.id=r.company_id WHERE c.legacy_id=?
+                """ + (id == null ? "" : " AND r.id=?") + " ORDER BY r.id";
+        var contacts = new ArrayList<CustomerContact>();
+        try (var query = connection.prepareStatement(sql)) {
+            query.setInt(1, company);
+            if (id != null) query.setLong(2, id);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) contacts.add(new CustomerContact(rows.getLong(1), rows.getString(2),
+                        rows.getString(3), rows.getString(4), rows.getString(5), rows.getString(6)));
+            }
+        }
+        return List.copyOf(contacts);
+    }
+
+    /** Updates only phone and email when the reviewed contact is still current. */
+    public boolean updateCustomerContact(int company, CustomerContact expected, String phone, String phone2, String email)
+            throws SQLException {
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Customer contact editing requires a caller-owned serializable transaction");
+        }
+        if (!fits(phone, 255) || !fits(phone2, 255) || !fits(email, 1024)) {
+            throw new IllegalArgumentException("Telefon får ha högst 255 tecken och e-post högst 1024.");
+        }
+        // SQL VARCHAR equality can ignore trailing spaces; compare exact stored strings instead.
+        if (customerContacts(company, expected.id()).stream().noneMatch(expected::equals)) return false;
+        try (var update = connection.prepareStatement("""
+                UPDATE customer SET phone=?,phone_2=?,email=?
+                WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                """)) {
+            update.setString(1, phone);
+            update.setString(2, phone2);
+            update.setString(3, email);
+            update.setLong(4, expected.id());
+            update.setInt(5, company);
+            return update.executeUpdate() == 1;
+        }
+    }
+
     public List<SSCustomer> getCustomers(int companyLegacyId) throws SQLException {
         Map<String, SSCurrency> currencies = currenciesByCode();
         Map<String, SSPaymentTerm> paymentTerms = paymentTermsByName();

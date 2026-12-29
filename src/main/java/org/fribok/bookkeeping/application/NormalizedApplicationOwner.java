@@ -5,6 +5,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.CustomerContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
@@ -416,6 +417,19 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Lists company-scoped customer contacts. Run off EDT. */
+        public List<CustomerContact> customerContacts() throws SQLException {
+            return readSelection(connection -> new NormalizedRegisterStore(connection).customerContacts(company.id()));
+        }
+
+        /** Saves contact fields only if the reviewed customer snapshot is current. Run off EDT. */
+        public boolean updateCustomerContact(CustomerContact expected, String phone, String phone2, String email)
+                throws SQLException {
+            Objects.requireNonNull(expected, "Expected customer contact");
+            return updateRegister(connection -> new NormalizedRegisterStore(connection)
+                    .updateCustomerContact(company.id(), expected, phone, phone2, email));
+        }
+
         /** Lists this company's supplier contacts in a rollback-only read. Run off the EDT. */
         public List<SupplierContact> supplierContacts() throws SQLException {
             return readSelection(connection -> new NormalizedRegisterStore(connection).supplierContacts(company.id()));
@@ -476,18 +490,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public boolean updateSupplierContact(SupplierContact expected, String phone, String phone2, String email)
                 throws SQLException {
             Objects.requireNonNull(expected, "Expected supplier contact");
-            return updateSupplierRegister(connection -> new NormalizedRegisterStore(connection)
+            return updateRegister(connection -> new NormalizedRegisterStore(connection)
                     .updateSupplierContact(company.id(), expected, phone, phone2, email));
         }
 
         /** Saves name, contact person and address only if the reviewed profile is current. Run off EDT. */
         public boolean updateSupplierProfile(SupplierProfile expected, SupplierProfileDetails details) throws SQLException {
             Objects.requireNonNull(expected, "Expected supplier profile");
-            return updateSupplierRegister(connection -> new NormalizedRegisterStore(connection)
+            return updateRegister(connection -> new NormalizedRegisterStore(connection)
                     .updateSupplierProfile(company.id(), expected, details));
         }
 
-        private boolean updateSupplierRegister(LeaseOperation<Boolean> update) throws SQLException {
+        private boolean updateRegister(LeaseOperation<Boolean> update) throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {
@@ -508,7 +522,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 } catch (SQLException failure) {
                     if (committed) {
                         throw new SQLException(
-                                "Supplier changes saved but connection close failed; do not retry", failure);
+                                "Register changes saved but connection close failed; do not retry", failure);
                     }
                     throw failure;
                 }
