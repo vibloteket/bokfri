@@ -60,7 +60,7 @@ class NormalizedAccountingCoreSchemaTest {
                     "product", "product_component",
                     "product_default_account", "product_description", "project",
                     "purchase_order", "purchase_order_address", "purchase_order_default_account",
-                    "purchase_order_row", "purchase_receipt", "purchase_receipt_line", "result_unit",
+                    "purchase_order_row", "purchase_receipt", "purchase_receipt_invoice", "purchase_receipt_line", "result_unit",
                     "supplier", "supplier_address", "supplier_credit_invoice",
                     "supplier_credit_invoice_default_account", "supplier_credit_invoice_row",
                     "supplier_credit_invoice_voucher", "supplier_credit_invoice_voucher_row",
@@ -86,7 +86,7 @@ class NormalizedAccountingCoreSchemaTest {
         try (Connection connection = connection()) {
             assertThat(migrate(connection))
                     .containsExactly(
-                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24);
+                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25);
             assertThat(migrate(connection)).isEmpty();
 
             long company = insertCompany(connection, 7, null);
@@ -153,7 +153,7 @@ class NormalizedAccountingCoreSchemaTest {
             var products = java.util.List.of(product);
             var stock = new NormalizedStockStore(db);
             assertThat(stock.read(7, products).getOrdered(product)).isEqualTo(5);
-            assertThat(runner.migrate(db, migrations)).containsExactly(24);
+            assertThat(runner.migrate(db, migrations.stream().filter(m -> m.version() <= 24).toList())).containsExactly(24);
             assertThat(stock.read(7, products).getOrdered(product)).isEqualTo(5);
             assertThat(stock.read(7, products).getQuantity(product)).isEqualTo(2);
             try (var sql = db.createStatement(); var rows = sql.executeQuery("""

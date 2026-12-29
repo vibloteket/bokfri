@@ -18,6 +18,9 @@ final class NormalizedCompanyDeletion {
                 "voucher_row", "voucher", "row", "default_account", "address");
         document(connection, companyId, "customer_credit_invoice", "credit_invoice_id",
                 "voucher_row", "voucher", "row", "default_account", "address");
+        try (var tables = connection.getMetaData().getTables(null, "PUBLIC", "PURCHASE_RECEIPT_INVOICE", null)) {
+            if (tables.next()) delete(connection, "DELETE FROM purchase_receipt_invoice WHERE company_id=?", companyId);
+        }
         document(connection, companyId, "supplier_invoice", "supplier_invoice_id",
                 "voucher_row", "voucher", "row", "default_account");
         document(connection, companyId, "supplier_credit_invoice", "supplier_credit_invoice_id",

@@ -415,6 +415,13 @@ fail-closed repository boundaries, not a new claim of complete business validati
   allocations and stored order prices. Refuse missing or inconsistent links and
   already invoice-linked orders. Show an exact subtotal in the stored order
   currency (or explicitly unspecified). No VAT, invoice, or stock writes.
+- [x] V25 provides a selection-scoped service to create an unbooked supplier
+  invoice from a reviewed V24 delivery. Re-read the exact receipt and order
+  prices/rate in the save transaction, require explicit invoice inputs, and
+  persist a unique company-scoped delivery-to-invoice link. Neither ordered
+  stock nor on-hand stock changes, and later deliveries on the same order remain
+  independent. The linked invoice cannot be deleted through the generic route.
+  No GUI action, posting, or unlink/reversal workflow is introduced here.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

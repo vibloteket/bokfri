@@ -29,7 +29,8 @@ public final class NormalizedSchemaMigrations {
             "/db/normalized/V21__preserve_supplier_voucher_nanoseconds.sql",
             "/db/normalized/V22__create_vat_history_evidence.sql",
             "/db/normalized/V23__track_purchase_receipts.sql",
-            "/db/normalized/V24__allocate_purchase_receipt_lines.sql");
+            "/db/normalized/V24__allocate_purchase_receipt_lines.sql",
+            "/db/normalized/V25__link_receipt_invoice_drafts.sql");
 
     private NormalizedSchemaMigrations() {}
 
