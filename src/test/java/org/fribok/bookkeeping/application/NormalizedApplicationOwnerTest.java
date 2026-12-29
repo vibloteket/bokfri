@@ -996,6 +996,72 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void restoresPartialPurchaseSettlementAndPaysRemainderOnlyInCopy(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var source = java.nio.file.Files.createDirectory(temp.resolve("active"));
+        String url = "jdbc:hsqldb:file:" + source.resolve("JFSDB");
+        var archive = temp.resolve("purchase-mid-payment.zip");
+        var target = temp.resolve("restored");
+        var date = LocalDate.of(2026, 3, 1);
+        var firstDate = date.plusDays(2);
+        var finalDate = date.plusDays(3);
+        var outgoing = NormalizedPaymentJournalService.Direction.OUT;
+        try (var guard = new LegacyGuard(); var f = new Fixture(url);
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("INSERT INTO currency(code,exchange_rate) VALUES ('SEK',1)");
+            }
+            f.anchor.commit();
+            var selected = owner.select(71, 11);
+            var order = selected.createPurchase(purchaseDraft());
+            var remaining = selected.receivePurchase(order, date, List.of(2)).remainingOrder();
+            var delivery = selected.purchaseHistory(order.id()).getFirst();
+            var invoice = selected.createReceiptInvoiceDraft(selected.purchaseInvoicePreview(order.id(), delivery.deliveryId()),
+                    new Input(date, date.plusDays(30), "EXT-BACKUP", new BigDecimal("5.25"),
+                            4010, "SEK", BigDecimal.ONE));
+            var invoiceJournal = selected.suppliers().journal(SupplierJournalAdapter.Kind.INVOICE);
+            invoiceJournal.post(invoiceJournal.preview(date, date));
+            selected.registerPayment(selected.previewPayment(outgoingDraft(invoice.id(), firstDate, "10")));
+            selected.postPaymentJournal(selected.previewPaymentJournal(outgoing, firstDate, firstDate));
+            var before = f.snapshot();
+            var history = selected.purchaseHistory(order.id());
+            var stock = selected.purchaseStock("ITEM");
+            assertEquals(archive, owner.backup(archive));
+            var verification = new org.fribok.bookkeeping.service.backup.BackupService(temp).verifyNormalized(archive);
+            assertEquals(3, verification.dataFormatVersion());
+            assertFalse(verification.entries().contains("backup.info"));
+            byte[] archiveBytes = java.nio.file.Files.readAllBytes(archive);
+            assertEquals(target, owner.restoreCopy(archive, target));
+            String copyUrl = "jdbc:hsqldb:file:" + target.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+            try (var copy = new NormalizedApplicationOwner(() -> DriverManager.getConnection(copyUrl, "SA", ""), CLOCK);
+                    var copyDb = DriverManager.getConnection(copyUrl, "SA", "")) {
+                var restored = copy.select(71, 11);
+                assertEquals(remaining, restored.pendingPurchases().getFirst());
+                assertEquals(history, restored.purchaseHistory(order.id()));
+                assertEquals(invoice.id(), restored.purchaseHistory(order.id()).getFirst().invoice().id());
+                assertEquals(stock, restored.purchaseStock("ITEM"));
+                assertAmount("-16.25", ledgerBalance(copyDb, 71, 2440));
+                assertAmount("-10", ledgerBalance(copyDb, 71, 1930));
+                var finalPayment = restored.previewPayment(outgoingDraft(invoice.id(), finalDate, "16.25"));
+                assertAmount("16.25", finalPayment.payment().lines().getFirst().invoice().outstanding());
+                restored.registerPayment(finalPayment);
+                restored.postPaymentJournal(restored.previewPaymentJournal(outgoing, finalDate, finalDate));
+            }
+            try (var copyDb = DriverManager.getConnection(copyUrl, "SA", "")) {
+                assertAmount("0", ledgerBalance(copyDb, 71, 2440));
+                assertAmount("-26.25", ledgerBalance(copyDb, 71, 1930));
+                assertAmount("26.25", new NormalizedOutpaymentStore(copyDb).outpaymentSum(71, invoice.number()));
+            }
+            assertTrue(selected.isActive());
+            assertEquals(before, f.snapshot());
+            assertAmount("16.25", selected.previewPayment(outgoingDraft(invoice.id(), finalDate, "16.25"))
+                    .payment().lines().getFirst().invoice().outstanding());
+            assertArrayEquals(archiveBytes, java.nio.file.Files.readAllBytes(archive));
+        }
+    }
+
     private static NormalizedPaymentRegistrationService.Draft outgoingDraft(long invoice, LocalDate date, String amount) {
         return new NormalizedPaymentRegistrationService.Draft(NormalizedPaymentRegistrationService.Direction.OUT,
                 date, "Receipt invoice settlement", List.of(new NormalizedPaymentRegistrationService.Allocation(
