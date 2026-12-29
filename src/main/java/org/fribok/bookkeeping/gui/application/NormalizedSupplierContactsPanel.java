@@ -12,6 +12,9 @@ import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.GridLayout;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.text.MessageFormat;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -19,12 +22,18 @@ import java.util.function.Consumer;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.table.DefaultTableModel;
 
 /** Guarded, company-scoped supplier creation and contact editing. Storage work runs off the EDT. */
 final class NormalizedSupplierContactsPanel extends JPanel {
@@ -81,6 +90,22 @@ final class NormalizedSupplierContactsPanel extends JPanel {
     private final JButton cancel = new JButton(text("cancel"));
     private final JButton editProfile = new JButton(text("profile-edit"));
     private final JButton saveProfile = new JButton(text("profile-save"));
+    private final JButton openImport = new JButton(text("import-open"));
+    private final JButton previewImport = new JButton(text("import-preview"));
+    private final JButton applyImport = new JButton(text("import-apply"));
+    private final JButton chooseImportFile = new JButton(text("import-browse"));
+    private final JTextField importFile = new JTextField(32);
+    private final DefaultTableModel importRows = new DefaultTableModel(new Object[] {
+        text("import-row"), text("number"), text("name"), text("import-outpayment"), text("import-result"),
+        text("phone"), text("phone2"), text("email"), text("import-fax"), text("import-homepage"),
+        text("profile-person"), text("import-registration"), text("import-customer-number"),
+        text("import-bankgiro"), text("import-plusgiro"), text("profile-recipient"), text("profile-line1"),
+        text("profile-line2"), text("profile-postal"), text("profile-city"), text("profile-country")
+    }, 0) {
+        @Override public boolean isCellEditable(int row, int column) { return false; }
+    };
+    private Selection.SupplierImportPreview reviewedImport;
+    private boolean importing;
     private final Field profileName;
     private final Field contactPerson;
     private final Field recipient;
@@ -132,6 +157,8 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         actions.add(cancel);
         actions.add(editProfile);
         actions.add(saveProfile);
+        actions.add(openImport);
+        actions.add(applyImport);
         add(actions, BorderLayout.NORTH);
         var form = new JPanel(new GridLayout(3, 3, 8, 8));
         phone = new Field(form, "phone");
@@ -157,6 +184,7 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         city = new Field(profileForm, "profile-city");
         country = new Field(profileForm, "profile-country");
         forms.add(new JScrollPane(profileForm), "profile");
+        forms.add(importForm(), "import");
         add(forms, BorderLayout.CENTER);
         add(new JScrollPane(status), BorderLayout.SOUTH);
         choices.addActionListener(event -> {
@@ -176,7 +204,7 @@ final class NormalizedSupplierContactsPanel extends JPanel {
             newNumber.requestFocusInWindow();
         });
         cancel.addActionListener(event -> {
-            if (!available() || (!creating && reviewedProfile == null)) return;
+            if (!available() || (!creating && reviewedProfile == null && !importing)) return;
             resetDraft();
             status.setText(text("instructions"));
             controls();
@@ -185,6 +213,111 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         editProfile.addActionListener(event -> loadProfile());
         saveProfile.addActionListener(event -> saveProfile());
         clear();
+    }
+
+    private JPanel importForm() {
+        openImport.setName("supplier-import-open");
+        previewImport.setName("supplier-import-preview");
+        applyImport.setName("supplier-import-apply");
+        importFile.setName("supplier-import-file");
+        var label = new JLabel(text("import-file"));
+        label.setLabelFor(importFile);
+        var fileControls = new JPanel();
+        fileControls.add(label);
+        fileControls.add(importFile);
+        fileControls.add(chooseImportFile);
+        fileControls.add(previewImport);
+        var table = new JTable(importRows);
+        table.setName("supplier-import-rows");
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        table.getColumnModel().getColumn(1).setPreferredWidth(110);
+        table.getColumnModel().getColumn(2).setPreferredWidth(160);
+        table.getColumnModel().getColumn(3).setPreferredWidth(125);
+        table.getColumnModel().getColumn(4).setPreferredWidth(370);
+        var panel = new JPanel(new BorderLayout(8, 8));
+        panel.add(fileControls, BorderLayout.NORTH);
+        panel.add(new JScrollPane(table), BorderLayout.CENTER);
+        importFile.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent event) { changed(); }
+            @Override public void removeUpdate(DocumentEvent event) { changed(); }
+            @Override public void changedUpdate(DocumentEvent event) { changed(); }
+            private void changed() {
+                if (!importing) return;
+                clearImportReview();
+                status.setText(text("import-instructions"));
+                controls();
+            }
+        });
+        openImport.addActionListener(event -> {
+            if (!available() || creating || reviewedProfile != null || importing) return;
+            importing = true;
+            status.setText(text("import-instructions"));
+            controls();
+        });
+        chooseImportFile.addActionListener(event -> {
+            if (!available() || !importing) return;
+            var current = lease;
+            var chooser = new JFileChooser();
+            chooser.setFileFilter(new FileNameExtensionFilter("Excel (*.xlsx)", "xlsx"));
+            chooser.setAcceptAllFileFilterUsed(false);
+            if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION
+                    && current == lease && importing && available()) {
+                importFile.setText(chooser.getSelectedFile().getAbsolutePath());
+            }
+        });
+        previewImport.addActionListener(event -> previewImport());
+        applyImport.addActionListener(event -> applyImport());
+        return panel;
+    }
+
+    private void previewImport() {
+        if (!available() || !importing || importFile.getText().isBlank()) return;
+        clearImportReview();
+        Path path;
+        try {
+            path = Path.of(importFile.getText());
+        } catch (InvalidPathException failure) {
+            status.setText(text("import-invalid-file"));
+            controls();
+            return;
+        }
+        var current = lease;
+        run(current, () -> current.previewSupplierImport(path), preview -> {
+            reviewedImport = preview;
+            for (var entry : preview.entries()) {
+                var row = entry.row();
+                var draft = row.draft();
+                var address = row.address();
+                importRows.addRow(new Object[] {row.spreadsheetRow(), draft.number(), draft.name(),
+                    entry.outpaymentNumber(), entry.error() == null ? text("import-ready") : entry.error(),
+                    draft.phone(), draft.phone2(), draft.email(), row.fax(), row.homepage(), row.contact(),
+                    row.registrationNumber(), row.ourCustomerNumber(), row.bankgiro(), row.plusgiro(),
+                    address.recipient(), address.line1(), address.line2(), address.postalCode(), address.city(), address.country()});
+            }
+            status.setText(text(canApplyImport() ? "import-confirm" : "import-invalid-rows"));
+        }, true);
+    }
+
+    private boolean canApplyImport() {
+        return importing && reviewedImport != null && !reviewedImport.entries().isEmpty()
+                && reviewedImport.entries().stream().noneMatch(entry -> entry.error() != null);
+    }
+
+    private void applyImport() {
+        if (!available() || !canApplyImport()) return;
+        var current = lease;
+        var expected = reviewedImport;
+        clearImportReview();
+        run(current, () -> current.applySupplierImport(expected), count -> {
+            resetDraft();
+            clear();
+            status.setText(MessageFormat.format(text("import-saved"), count));
+        }, true);
+    }
+
+    private void clearImportReview() {
+        reviewedImport = null;
+        importRows.setRowCount(0);
     }
 
     private static JTextField createField(JPanel fields, String key) {
@@ -335,6 +468,9 @@ final class NormalizedSupplierContactsPanel extends JPanel {
 
     private void resetDraft() {
         creating = false;
+        importing = false;
+        clearImportReview();
+        importFile.setText("");
         reviewedProfile = null;
         for (var field : profileFields()) field.set(null);
         for (var field : new JTextField[] {newNumber, newName, newPhone, newPhone2, newEmail}) field.setText("");
@@ -345,6 +481,10 @@ final class NormalizedSupplierContactsPanel extends JPanel {
     }
 
     private <T> void run(Selection current, Callable<T> work, Consumer<T> success) {
+        run(current, work, success, false);
+    }
+
+    private <T> void run(Selection current, Callable<T> work, Consumer<T> success, boolean importOperation) {
         long request = ++revision;
         setBusy(true);
         controls();
@@ -367,9 +507,16 @@ final class NormalizedSupplierContactsPanel extends JPanel {
                     clear();
                     status.setText(text("failed"));
                 } catch (ExecutionException failure) {
-                    resetDraft();
-                    clear();
-                    status.setText(text("failed"));
+                    var cause = failure.getCause();
+                    if (importOperation && (cause instanceof IllegalArgumentException
+                            || cause instanceof se.swedsoft.bookkeeping.importexport.util.SSImportException)) {
+                        clearImportReview();
+                        status.setText(cause.getMessage());
+                    } else {
+                        resetDraft();
+                        clear();
+                        status.setText(text("failed"));
+                    }
                 } finally {
                     // The host checks uncertainty before enabling controls again.
                     setBusy(false);
@@ -392,9 +539,16 @@ final class NormalizedSupplierContactsPanel extends JPanel {
     private void controls() {
         boolean enabled = available();
         boolean profile = reviewedProfile != null;
-        boolean browsing = !creating && !profile;
+        boolean browsing = !creating && !profile && !importing;
         boolean editable = enabled && browsing && chosen() != null;
-        cards.show(forms, profile ? "profile" : creating ? "create" : "contacts");
+        cards.show(forms, importing ? "import" : profile ? "profile" : creating ? "create" : "contacts");
+        openImport.setVisible(browsing);
+        openImport.setEnabled(enabled && browsing);
+        applyImport.setVisible(importing);
+        applyImport.setEnabled(enabled && canApplyImport());
+        previewImport.setEnabled(enabled && importing && !importFile.getText().isBlank());
+        chooseImportFile.setEnabled(enabled && importing);
+        importFile.setEnabled(enabled && importing);
         load.setVisible(browsing);
         choices.setVisible(browsing);
         save.setVisible(browsing);

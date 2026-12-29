@@ -418,7 +418,9 @@ fail-closed repository boundaries, not a new claim of complete business validati
 - [x] The guarded selection supports a write-free supplier XLSX preview and
   atomic creation of the reviewed batch. Invalid rows, reused numbers (including
   historical references), and stale payment numbering prevent the entire import.
-  The GUI and existing CLI imports are unchanged.
+  In **Leverantörsregister**, select a workbook, review each row and its stored
+  fields, then explicitly confirm the batch. Changing the file path or selection
+  clears the review. Existing CLI imports are unchanged.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

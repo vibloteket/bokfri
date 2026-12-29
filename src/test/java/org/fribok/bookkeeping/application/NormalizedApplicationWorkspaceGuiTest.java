@@ -221,6 +221,79 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void supplierImportRequiresReviewAndDiscardsItOnCompanyChange(@TempDir Path temp) throws Exception {
+        var valid = temp.resolve("suppliers.xlsx");
+        var invalid = temp.resolve("duplicates.xlsx");
+        NormalizedApplicationOwnerTest.writeSupplierWorkbook(valid, List.of("0001", "0002"));
+        NormalizedApplicationOwnerTest.writeSupplierWorkbook(invalid, List.of("0001", "0001"));
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            selectSupplierRegister(ui);
+            var before = f.snapshot();
+            edt(() -> {
+                click(ui.workspace, "supplier-import-open");
+                previewSupplierWorkbook(ui, invalid);
+                return null;
+            });
+            waitFor(() -> edt(() -> supplierContactStatus(ui, "import-invalid-rows")));
+            edt(() -> {
+                var rows = table(ui, "supplier-import-rows");
+                assertEquals(2, rows.getRowCount());
+                assertEquals(3, rows.getValueAt(1, 0));
+                assertTrue(rows.getValueAt(1, 4).toString().contains("Dubbelt"));
+                assertFalse(find(ui.workspace, "supplier-import-apply").isEnabled());
+                previewSupplierWorkbook(ui, valid);
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "supplier-import-apply").isEnabled()));
+            assertEquals(before, f.snapshot());
+            edt(() -> {
+                var rows = table(ui, "supplier-import-rows");
+                assertEquals("0001", rows.getValueAt(0, 1));
+                assertEquals(1, rows.getValueAt(0, 3));
+                assertEquals("0123-4567", rows.getValueAt(0, 13));
+                assertFalse(rows.isCellEditable(0, 13));
+                text(ui.workspace, "supplier-import-file", invalid.toString());
+                assertFalse(find(ui.workspace, "supplier-import-apply").isEnabled());
+                assertEquals(0, rows.getRowCount());
+                previewSupplierWorkbook(ui, valid);
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "supplier-import-apply").isEnabled()));
+            apply(ui, 72, 12);
+            loaded(ui, 72, 0);
+            selectSupplierRegister(ui);
+            edt(() -> {
+                assertFalse(find(ui.workspace, "supplier-import-apply").isEnabled());
+                click(ui.workspace, "supplier-import-open");
+                assertEquals("", ((JTextField) find(ui.workspace, "supplier-import-file")).getText());
+                assertEquals(0, table(ui, "supplier-import-rows").getRowCount());
+                previewSupplierWorkbook(ui, valid);
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "supplier-import-apply").isEnabled()));
+            assertEquals(before, f.snapshot());
+            edt(() -> {
+                click(ui.workspace, "supplier-import-apply");
+                assertFalse(find(ui.workspace, "supplier-import-apply").isEnabled());
+                return null;
+            });
+            waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "supplier-contact-status"))
+                    .getText().startsWith("2 leverantörer importerades.")));
+            assertEquals("2", f.value("SELECT COUNT(*) FROM supplier WHERE company_id=(SELECT id FROM company WHERE legacy_id=72)"));
+            assertEquals("0", f.value("SELECT COUNT(*) FROM supplier WHERE company_id=(SELECT id FROM company WHERE legacy_id=71)"));
+        }
+    }
+
+    private static void previewSupplierWorkbook(Host ui, Path file) {
+        text(ui.workspace, "supplier-import-file", file.toString());
+        click(ui.workspace, "supplier-import-preview");
+    }
+
+    @Test
     void purchasesAndReceivesStockInTheGuardedWorkspace(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("purchases");
         try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
