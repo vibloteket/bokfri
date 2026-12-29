@@ -424,7 +424,9 @@ fail-closed repository boundaries, not a new claim of complete business validati
 - [x] In receipt history, fetch the verified basis, enter invoice details,
   review the exact total and explicitly confirm the unbooked draft. Changing
   the inputs or the selected delivery invalidates confirmation. A successful
-  save refreshes the supplier invoice list. No posting or unlink/reversal UI.
+  save refreshes the supplier invoice list. Receipt history shows the linked
+  invoice number (or its SQL ID if the number is absent), and disables the draft
+  entry point for linked deliveries. No posting or unlink/reversal UI.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

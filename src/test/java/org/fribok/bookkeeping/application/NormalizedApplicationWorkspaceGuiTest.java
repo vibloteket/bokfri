@@ -336,6 +336,24 @@ class NormalizedApplicationWorkspaceGuiTest {
                 assertEquals("1", f.value("SELECT COUNT(*) FROM supplier_invoice WHERE reference_number='EXT-43'"
                         + " AND NOT entered AND NOT stock_influencing"));
                 assertFalse(edt(() -> find(ui.workspace, "purchase-invoice-save").isEnabled()));
+                edt(() -> {
+                    var table = (JTable) find(ui.workspace, "purchase-history-table");
+                    assertEquals("2", table.getValueAt(0, 5));
+                    assertEquals("2", table.getValueAt(1, 5));
+                    assertFalse(find(ui.workspace, "purchase-invoice-preview").isEnabled());
+                    table.setRowSelectionInterval(0, 0);
+                    assertFalse(find(ui.workspace, "purchase-invoice-preview").isEnabled());
+                    click(ui.workspace, "purchase-history-show");
+                    return null;
+                });
+                waitFor(() -> edt(() -> ((JTable) find(ui.workspace, "purchase-history-table")).getRowCount() == 2));
+                edt(() -> {
+                    var table = (JTable) find(ui.workspace, "purchase-history-table");
+                    assertEquals("2", table.getValueAt(0, 5));
+                    table.setRowSelectionInterval(1, 1);
+                    assertFalse(find(ui.workspace, "purchase-invoice-preview").isEnabled());
+                    return null;
+                });
             }
             assertFalse(java.nio.file.Files.exists(temp.resolve("purchases.lck")));
             try (var owner = new NormalizedApplicationOwner(
@@ -371,6 +389,9 @@ class NormalizedApplicationWorkspaceGuiTest {
                 var history = selected.purchaseHistory(pending.id());
                 assertEquals(List.of(2, 2, 3), history.stream().map(row -> row.number()).toList());
                 assertEquals(List.of(0, 1, 0), history.stream().map(row -> row.orderRow()).toList());
+                assertEquals(2, history.getFirst().invoice().number());
+                assertEquals(history.getFirst().invoice(), history.get(1).invoice());
+                assertNull(history.getLast().invoice());
                 assertEquals(LocalDate.of(2026, 3, 3), history.getLast().date());
                 var second = owner.select(72, 12);
                 assertEquals(0, second.purchaseStock("ITEM").onHand());
