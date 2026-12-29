@@ -274,6 +274,27 @@ class NormalizedApplicationWorkspaceGuiTest {
                     assertFalse(review.isCellEditable(1, 4));
                     return null;
                 });
+                edt(() -> {
+                    var history = find(ui.workspace, "purchase-history-panel");
+                    ((JTabbedPane) history.getParent()).setSelectedComponent(history);
+                    click(ui.workspace, "purchase-history-load");
+                    return null;
+                });
+                waitFor(() -> edt(() -> find(ui.workspace, "purchase-history-orders").isEnabled()));
+                edt(() -> {
+                    ((JComboBox<?>) find(ui.workspace, "purchase-history-orders")).setSelectedIndex(0);
+                    click(ui.workspace, "purchase-history-show");
+                    return null;
+                });
+                waitFor(() -> edt(() -> ((JTable) find(ui.workspace, "purchase-history-table")).getRowCount() == 2));
+                edt(() -> {
+                    var table = (JTable) find(ui.workspace, "purchase-history-table");
+                    assertEquals(1L, table.getValueAt(0, 2));
+                    assertEquals("ITEM-2", table.getValueAt(1, 3));
+                    assertEquals(3, table.getValueAt(1, 4));
+                    assertFalse(table.isCellEditable(1, 4));
+                    return null;
+                });
             }
             assertFalse(java.nio.file.Files.exists(temp.resolve("purchases.lck")));
             try (var owner = new NormalizedApplicationOwner(
@@ -284,6 +305,8 @@ class NormalizedApplicationWorkspaceGuiTest {
                 assertEquals(List.of(3, 0), pending.remaining());
                 assertEquals(4, selected.purchaseStock("ITEM").onHand());
                 assertEquals(6, selected.purchaseStock("ITEM").ordered());
+                assertEquals(List.of(2, 3), selected.purchaseHistory(pending.id()).stream()
+                        .map(row -> row.quantity()).toList());
                 var finalReceipt = selected.receivePurchase(pending, LocalDate.of(2026, 3, 3));
                 assertNull(finalReceipt.remainingOrder());
                 assertTrue(selected.pendingPurchases().isEmpty());
@@ -291,10 +314,17 @@ class NormalizedApplicationWorkspaceGuiTest {
                 assertEquals(3, selected.purchaseStock("ITEM").ordered());
                 assertEquals(3, selected.purchaseStock("ITEM-2").onHand());
                 assertEquals(0, selected.purchaseStock("ITEM-2").ordered());
+                assertEquals(pending.id(), selected.purchaseHistoryOrders().getFirst().id());
+                var history = selected.purchaseHistory(pending.id());
+                assertEquals(List.of(2, 2, 3), history.stream().map(row -> row.number()).toList());
+                assertEquals(List.of(0, 1, 0), history.stream().map(row -> row.orderRow()).toList());
+                assertEquals(LocalDate.of(2026, 3, 3), history.getLast().date());
                 var second = owner.select(72, 12);
                 assertEquals(0, second.purchaseStock("ITEM").onHand());
                 assertEquals(0, second.purchaseStock("ITEM").ordered());
                 assertEquals(0, second.purchaseStock("ITEM-2").onHand());
+                assertTrue(second.purchaseHistoryOrders().isEmpty());
+                assertTrue(second.purchaseHistory(pending.id()).isEmpty());
             }
         }
     }

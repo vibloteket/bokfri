@@ -45,6 +45,15 @@ public final class NormalizedPurchaseReceipt {
         public Receipt { stock = List.copyOf(stock); }
     }
 
+    /** Tracked orders remain selectable after their final delivery. */
+    public record HistoryOrder(long id, Integer number, LocalDate date, String supplier) {
+        @Override public String toString() { return id + " : " + number + " / " + date + " / " + supplier; }
+    }
+
+    /** The order row is null for a V23 receipt without recorded allocations. */
+    public record HistoryRow(long deliveryId, Integer number, LocalDate date, Integer orderRow,
+            String product, Integer quantity) {}
+
     private final Connection sql;
     private final int company;
     private final NormalizedRegisterStore registers;
@@ -102,6 +111,54 @@ public final class NormalizedPurchaseReceipt {
                         result.add(new Pending(orderId, number, date, supplier, lines, lastReceipt));
                     }
                 }
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /** Reads all tracked orders in this company, including completed orders. */
+    public List<HistoryOrder> historyOrders() throws SQLException {
+        var result = new ArrayList<HistoryOrder>();
+        try (var query = sql.prepareStatement("""
+                SELECT o.id,o.number,o.order_date,o.supplier_number
+                FROM purchase_receipt p JOIN purchase_order o ON o.id=p.purchase_order_id
+                JOIN company c ON c.id=p.company_id WHERE c.legacy_id=? ORDER BY o.id DESC
+                """)) {
+            query.setInt(1, company);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) result.add(new HistoryOrder(rows.getLong(1), rows.getObject(2, Integer.class),
+                        rows.getObject(3, LocalDate.class), rows.getString(4)));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /** Reads recorded allocation rows, or the linked V23 delivery as stored without guessing its order rows. */
+    public List<HistoryRow> history(long orderId) throws SQLException {
+        var result = new ArrayList<HistoryRow>();
+        try (var query = sql.prepareStatement("""
+                SELECT d.id,d.number,d.delivery_date,l.order_row_number,r.product_number,l.quantity,r.row_number
+                FROM purchase_receipt_line l JOIN company c ON c.id=l.company_id
+                JOIN indelivery d ON d.id=l.indelivery_id AND d.company_id=l.company_id
+                JOIN indelivery_row r ON r.indelivery_id=d.id AND r.row_number=l.delivery_row_number
+                WHERE c.legacy_id=? AND l.purchase_order_id=?
+                UNION ALL
+                SELECT d.id,d.number,d.delivery_date,CAST(NULL AS INTEGER),r.product_number,r.change_quantity,r.row_number
+                FROM purchase_receipt p JOIN company c ON c.id=p.company_id
+                JOIN indelivery d ON d.id=p.indelivery_id AND d.company_id=p.company_id
+                LEFT JOIN indelivery_row r ON r.indelivery_id=d.id
+                WHERE c.legacy_id=? AND p.purchase_order_id=?
+                  AND NOT EXISTS (SELECT 1 FROM purchase_receipt_line l WHERE l.indelivery_id=d.id)
+                ORDER BY 3,1,7
+                """)) {
+            query.setInt(1, company);
+            query.setLong(2, orderId);
+            query.setInt(3, company);
+            query.setLong(4, orderId);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) result.add(new HistoryRow(rows.getLong(1), rows.getObject(2, Integer.class),
+                        rows.getObject(3, LocalDate.class), rows.getObject(4, Integer.class), rows.getString(5),
+                        rows.getObject(6, Integer.class)));
             }
         }
         return List.copyOf(result);

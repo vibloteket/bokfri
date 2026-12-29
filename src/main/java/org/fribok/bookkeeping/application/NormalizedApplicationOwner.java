@@ -369,6 +369,16 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).pending());
         }
 
+        /** Lists tracked purchasing orders, including completed orders. Run off EDT. */
+        public List<NormalizedPurchaseReceipt.HistoryOrder> purchaseHistoryOrders() throws SQLException {
+            return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).historyOrders());
+        }
+
+        /** Reads the recorded receipt history for a scoped order. Run off EDT. */
+        public List<NormalizedPurchaseReceipt.HistoryRow> purchaseHistory(long id) throws SQLException {
+            return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).history(id));
+        }
+
         /** Reads the selected company's all-time stock projection for one article. Run off EDT. */
         public NormalizedPurchaseReceipt.Stock purchaseStock(String product) throws SQLException {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).stock(product));
