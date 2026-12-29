@@ -798,6 +798,20 @@ public final class NormalizedSupplierInvoiceStore {
 
     private void requireUnreferenced(Kind kind, int company, Integer number) throws SQLException {
         if (kind != Kind.INVOICE || number == null) return;
+        try (var tables = connection.getMetaData().getTables(null, "PUBLIC", "PURCHASE_RECEIPT_INVOICE", null)) {
+            if (tables.next()) {
+                try (var query = connection.prepareStatement("""
+                        SELECT 1 FROM purchase_receipt_invoice l JOIN supplier_invoice i ON i.id=l.supplier_invoice_id
+                        JOIN company c ON c.id=l.company_id WHERE c.legacy_id=? AND i.number=?
+                        """)) {
+                    query.setInt(1, company);
+                    query.setInt(2, number);
+                    try (var row = query.executeQuery()) {
+                        if (row.next()) throw new SQLException("Supplier invoice is linked to a receipt");
+                    }
+                }
+            }
+        }
         for (String reference :
                 List.of(
                         "outpayment_row.invoice_number",
