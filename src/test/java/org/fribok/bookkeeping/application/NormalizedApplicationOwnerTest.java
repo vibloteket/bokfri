@@ -8,6 +8,8 @@ import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentMetadataAdapter;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierJournalAdapter;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService.EmptyJournalException;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierDocumentMetadataService.Kind;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Line;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Stock;
@@ -911,6 +913,113 @@ class NormalizedApplicationOwnerTest {
                 assertThrows(IllegalArgumentException.class, () -> selected.createReceiptInvoiceDraft(basis, input));
             }
         }
+    }
+
+    @Test
+    void settlesReceiptInvoiceAcrossRestartWithoutChangingStock(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("receipt-settlement");
+        String existing = url + ";ifexists=true;shutdown=true";
+        var date = LocalDate.of(2026, 3, 1);
+        var firstDate = date.plusDays(2);
+        var finalDate = date.plusDays(3);
+        long orderId;
+        long invoiceId;
+        int invoiceNumber;
+        var stock = new Stock("ITEM", 4, 6);
+        var outgoing = NormalizedPaymentJournalService.Direction.OUT;
+        try (var guard = new LegacyGuard()) {
+            try (var f = new Fixture(url); var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPurchases(f);
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("INSERT INTO currency(code,exchange_rate) VALUES ('SEK',1)");
+                }
+                f.anchor.commit();
+                var selected = owner.select(71, 11);
+                var order = selected.createPurchase(purchaseDraft());
+                orderId = order.id();
+                selected.receivePurchase(order, date, List.of(2));
+                var delivery = selected.purchaseHistory(orderId).getFirst();
+                var invoice = selected.createReceiptInvoiceDraft(selected.purchaseInvoicePreview(orderId, delivery.deliveryId()),
+                        new Input(date, date.plusDays(30), "EXT-PAY", new BigDecimal("5.25"), 4010, "SEK", BigDecimal.ONE));
+                invoiceId = invoice.id();
+                invoiceNumber = invoice.number();
+                var partial = outgoingDraft(invoiceId, firstDate, "10");
+                assertThrows(IllegalArgumentException.class, () -> selected.previewPayment(partial));
+                var invoiceJournal = selected.suppliers().journal(SupplierJournalAdapter.Kind.INVOICE);
+                invoiceJournal.post(invoiceJournal.preview(date, date));
+                var payment = selected.previewPayment(partial);
+                assertAmount("26.25", payment.payment().lines().getFirst().invoice().outstanding());
+                selected.registerPayment(payment);
+                assertThrows(IllegalArgumentException.class, () -> selected.registerPayment(payment));
+                var journal = selected.previewPaymentJournal(outgoing, firstDate, firstDate);
+                selected.postPaymentJournal(journal);
+                assertThrows(IllegalArgumentException.class, () -> selected.postPaymentJournal(journal));
+                assertEquals(stock, selected.purchaseStock("ITEM"));
+            }
+            try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""), CLOCK);
+                    var db = DriverManager.getConnection(existing, "SA", "")) {
+                var selected = owner.select(71, 11);
+                assertEquals(List.of(3), selected.pendingPurchases().getFirst().remaining());
+                assertEquals(stock, selected.purchaseStock("ITEM"));
+                assertAmount("-16.25", ledgerBalance(db, 71, 2440));
+                assertAmount("-10", ledgerBalance(db, 71, 1930));
+                assertThrows(IllegalArgumentException.class,
+                        () -> selected.previewPayment(outgoingDraft(invoiceId, finalDate, "16.26")));
+                var payment = selected.previewPayment(outgoingDraft(invoiceId, finalDate, "16.25"));
+                assertAmount("16.25", payment.payment().lines().getFirst().invoice().outstanding());
+                selected.registerPayment(payment);
+                selected.postPaymentJournal(selected.previewPaymentJournal(outgoing, finalDate, finalDate));
+            }
+            try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""), CLOCK);
+                    var db = DriverManager.getConnection(existing, "SA", "")) {
+                var selected = owner.select(71, 11);
+                var payments = new NormalizedOutpaymentStore(db);
+                assertAmount("26.25", payments.outpaymentSum(71, invoiceNumber));
+                var outgoingPayments = payments.getOutpayments(71);
+                assertEquals(2, outgoingPayments.size());
+                assertTrue(outgoingPayments.stream().allMatch(SSOutpayment::isEntered));
+                assertTrue(outgoingPayments.stream().allMatch(payment -> payment.getRows().size() == 1
+                        && payment.getRows().getFirst().getInvoiceNr() == invoiceNumber));
+                assertAmount("0", ledgerBalance(db, 71, 2440));
+                assertAmount("-26.25", ledgerBalance(db, 71, 1930));
+                assertAmount("21", ledgerBalance(db, 71, 4010));
+                assertAmount("5.25", ledgerBalance(db, 71, 2641));
+                assertThrows(IllegalArgumentException.class,
+                        () -> selected.previewPayment(outgoingDraft(invoiceId, finalDate, "0.01")));
+                assertEquals(List.of(3), selected.pendingPurchases().getFirst().remaining());
+                assertEquals(stock, selected.purchaseStock("ITEM"));
+                assertEquals(invoiceId, selected.purchaseHistory(orderId).getFirst().invoice().id());
+                assertTrue(payments.getOutpayments(72).isEmpty());
+                assertAmount("0", ledgerBalance(db, 72, 2440));
+            }
+        }
+    }
+
+    private static NormalizedPaymentRegistrationService.Draft outgoingDraft(long invoice, LocalDate date, String amount) {
+        return new NormalizedPaymentRegistrationService.Draft(NormalizedPaymentRegistrationService.Direction.OUT,
+                date, "Receipt invoice settlement", List.of(new NormalizedPaymentRegistrationService.Allocation(
+                        invoice, new BigDecimal(amount), null)));
+    }
+
+    private static BigDecimal ledgerBalance(Connection db, int company, int account) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT COALESCE(SUM(COALESCE(r.debit,0)-COALESCE(r.credit,0)),0)
+                FROM voucher_row r JOIN account a ON a.id=r.account_id
+                JOIN accounting_year y ON y.id=r.accounting_year_id JOIN company c ON c.id=y.company_id
+                WHERE c.legacy_id=? AND a.number=?
+                """)) {
+            query.setInt(1, company);
+            query.setInt(2, account);
+            try (var result = query.executeQuery()) {
+                assertTrue(result.next());
+                return result.getBigDecimal(1);
+            }
+        }
+    }
+
+    private static void assertAmount(String expected, BigDecimal actual) {
+        assertEquals(0, new BigDecimal(expected).compareTo(actual), () -> "Expected " + expected + ", got " + actual);
     }
 
     private static OrderDraft purchaseDraft() {
