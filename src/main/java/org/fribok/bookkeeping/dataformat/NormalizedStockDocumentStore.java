@@ -66,6 +66,36 @@ public final class NormalizedStockDocumentStore {
         this.connection = Objects.requireNonNull(connection, "connection");
     }
 
+    public enum HistoryKind {
+        INVENTORY(Kind.INVENTORY), OUTDELIVERY(Kind.OUT);
+
+        private final Kind kind;
+        HistoryKind(Kind kind) { this.kind = kind; }
+    }
+
+    public record HistoryHeader(long id, Integer number, LocalDate date, String text) {}
+    public record HistoryLine(String product, Integer stockQuantity, Integer changeQuantity) {}
+    public record HistoryDocument(HistoryHeader header, List<HistoryLine> lines) {
+        public HistoryDocument { lines = List.copyOf(lines); }
+    }
+
+    /** Lists headers only; numbered and unnumbered documents use the same SQL identity. */
+    public List<HistoryHeader> history(int company, HistoryKind kind) throws SQLException {
+        return read(kind.kind, company, null, false).stream().map(NormalizedStockDocumentStore::historyHeader).toList();
+    }
+
+    /** Reads one company-scoped document with raw saved quantities, in row order. */
+    public Optional<HistoryDocument> historyDocument(int company, HistoryKind kind, long id) throws SQLException {
+        return read(kind.kind, company, id).stream().findFirst().map(value -> new HistoryDocument(
+                historyHeader(value), value.document().rows().stream()
+                        .map(row -> new HistoryLine(row.product(), row.stock(), row.change())).toList()));
+    }
+
+    private static HistoryHeader historyHeader(Stored<Snapshot> value) {
+        var snapshot = value.document();
+        return new HistoryHeader(value.id(), snapshot.number(), snapshot.date(), snapshot.text());
+    }
+
     /** Loads complete inventory snapshots for one company, in storage order. */
     public List<Stored<SSInventory>> getInventories(int company) throws SQLException {
         return read(Kind.INVENTORY, company, null).stream().map(value -> map(value,
@@ -142,6 +172,10 @@ public final class NormalizedStockDocumentStore {
     public void deleteOutdelivery(int company, long id) throws SQLException { delete(Kind.OUT, company, id); }
 
     private List<Stored<Snapshot>> read(Kind kind, int company, Long selectedId) throws SQLException {
+        return read(kind, company, selectedId, true);
+    }
+
+    private List<Stored<Snapshot>> read(Kind kind, int company, Long selectedId, boolean includeRows) throws SQLException {
         Map<Long, Stored<Snapshot>> stored = new LinkedHashMap<>();
         try (PreparedStatement statement = connection.prepareStatement("SELECT id,legacy_id,number,"
                 + kind.date + "," + kind.text + " FROM " + kind.table
@@ -157,7 +191,7 @@ public final class NormalizedStockDocumentStore {
                 }
             }
         }
-        if (!stored.isEmpty()) {
+        if (includeRows && !stored.isEmpty()) {
             try (PreparedStatement statement = connection.prepareStatement("SELECT r.* FROM " + kind.table
                     + "_row r JOIN " + kind.table + " p ON p.id=r." + kind.parent()
                     + " WHERE p.company_id=(SELECT id FROM company WHERE legacy_id=?)"

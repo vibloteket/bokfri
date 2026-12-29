@@ -460,6 +460,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   read-only company selection, listing physical, reserved, available and ordered
   quantities for stock articles including expired ones. Missing or duplicate
   article numbers show no counts; no inventory adjustment is available here.
+- [x] **Lagerhistorik** lists saved inventories and outbound delivery headers
+  for the active company, across accounting years. Rows are read by document
+  type and SQL ID and show saved quantities, including missing values. No stock
+  or document writes are available here.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
