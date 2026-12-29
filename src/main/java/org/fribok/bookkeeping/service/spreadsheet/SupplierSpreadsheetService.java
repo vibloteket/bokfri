@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import org.dhatim.fastexcel.reader.Row;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierAddress;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierImportRow;
 import se.swedsoft.bookkeeping.data.SSSupplier;
 import se.swedsoft.bookkeeping.importexport.util.SSImportException;
 
@@ -83,6 +86,33 @@ public final class SupplierSpreadsheetService {
     return out;
   }
 
+  /** Strict format-3 input. Never constructs a supplier with legacy company defaults. */
+  public List<SupplierImportRow> readForNormalizedImport(Path input) throws IOException {
+    var rows = FastExcelSupport.readFirstSheet(input);
+    if (rows.isEmpty()) throw new SSImportException("Excelbladet innehåller inga leverantörer.");
+    var c = columns(rows.getFirst(), true);
+    if (!c.containsKey(NUMBER) || !c.containsKey(NAME)) {
+      throw new SSImportException("Importfilen måste innehålla kolumnerna " + NUMBER + " och " + NAME + '.');
+    }
+    var result = new ArrayList<SupplierImportRow>();
+    for (var row : rows.subList(1, rows.size())) {
+      if (FastExcelSupport.empty(row)) continue;
+      if (row.stream().anyMatch(cell -> cell != null && !FastExcelSupport.text(row, cell.getColumnIndex()).isBlank()
+          && !c.containsValue(cell.getColumnIndex()))) {
+        throw new SSImportException("Data utan kolumnnamn på rad " + row.getRowNum());
+      }
+      result.add(new SupplierImportRow(row.getRowNum(),
+          new SupplierDraft(get(row, c, NUMBER), get(row, c, NAME), get(row, c, PHONE_1),
+              get(row, c, PHONE_2), get(row, c, EMAIL)),
+          get(row, c, FAX), get(row, c, HOMEPAGE), get(row, c, CONTACT), get(row, c, REGISTRATION_NUMBER),
+          get(row, c, OUR_CUSTOMER_NUMBER), get(row, c, BANKGIRO), get(row, c, PLUSGIRO),
+          new SupplierAddress(get(row, c, ADDRESS_NAME), get(row, c, ADDRESS_1), get(row, c, ADDRESS_2),
+              get(row, c, ZIP_CODE), get(row, c, CITY), get(row, c, COUNTRY))));
+    }
+    if (result.isEmpty()) throw new SSImportException("Excelbladet innehåller inga leverantörer.");
+    return List.copyOf(result);
+  }
+
   public Path write(List<SSSupplier> suppliers, Path output, boolean overwrite) throws IOException {
     return FastExcelSupport.write(
         output,
@@ -120,13 +150,19 @@ public final class SupplierSpreadsheetService {
   }
 
   private static Map<String, Integer> columns(Row row) {
+    return columns(row, false);
+  }
+
+  private static Map<String, Integer> columns(Row row, boolean strict) {
     Map<String, Integer> r = new LinkedHashMap<>();
     for (int c = 0; c < row.getCellCount(); c++) {
       String h = FastExcelSupport.text(row, c);
       if (!h.isBlank()) {
         if (!HEADINGS.contains(h))
           throw new SSImportException("Ogiltigt kolumnnamn i importfilen: " + h);
-        r.put(h, c);
+        if (r.put(h, c) != null && strict) {
+          throw new SSImportException("Dubbelt kolumnnamn i importfilen: " + h);
+        }
       }
     }
     return r;

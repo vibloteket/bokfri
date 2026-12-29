@@ -16,6 +16,7 @@ on:
       - 'database.config'
       - 'checkstyle.xml'
       - '.github/workflows/ci.yml'
+      - '.github/actions/**'
   push:
     branches:
       - main
@@ -66,6 +67,7 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Set up JDK
+      id: test_jdk
       uses: actions/setup-java@v5
       with:
         distribution: 'temurin'
@@ -138,17 +140,41 @@ jobs:
       run: mvn checkstyle:check -q
       continue-on-error: true
 
+    - name: Invoice dialog GUI regression
+      if: ${{ !cancelled() && runner.os == 'macOS' && steps.test_jdk.outcome == 'success' }}
+      uses: ./.github/actions/invoice-dialog
+      with:
+        runner-label: ${{ matrix.os }}
+
+    - name: Popup focus GUI regression
+      if: ${{ !cancelled() && runner.os == 'macOS' && steps.test_jdk.outcome == 'success' }}
+      uses: ./.github/actions/popup-focus
+      with:
+        runner-label: ${{ matrix.os }}
+
+    - name: Company settings and SRU GUI
+      if: ${{ !cancelled() && runner.os == 'macOS' && steps.test_jdk.outcome == 'success' }}
+      uses: ./.github/actions/vat-period
+      with:
+        runner-label: ${{ matrix.os }}
+
   release_invoice_dialog:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'tests'
     uses: ./.github/workflows/invoice-dialog.yml
+    with:
+      exclude_macos: true
 
   release_popup_focus:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'tests'
     uses: ./.github/workflows/popup-focus.yml
+    with:
+      exclude_macos: true
 
   release_company_settings_and_sru:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'tests'
     uses: ./.github/workflows/vat-period.yml
+    with:
+      exclude_macos: true
 
   build_and_publish:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'packages')

@@ -202,28 +202,11 @@ public final class NormalizedRegisterStore {
         if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
             throw new SQLException("Supplier creation requires a caller-owned serializable transaction");
         }
-        long companyId;
-        try (var query = connection.prepareStatement("SELECT id FROM company WHERE legacy_id=?")) {
-            query.setInt(1, companyLegacyId);
-            try (var row = query.executeQuery()) {
-                if (!row.next()) throw new SQLException("No company with legacy id " + companyLegacyId);
-                companyId = row.getLong(1);
-            }
-        }
+        long companyId = supplierCompanyId(companyLegacyId);
         if (supplierNumberInUse(companyId, draft.number())) return Optional.empty();
-        int outpaymentNumber;
-        try (var query = connection.prepareStatement("""
-                SELECT COALESCE(MAX(outpayment_number), 0) FROM supplier
-                WHERE company_id=? AND outpayment_number>0
-                """)) {
-            query.setLong(1, companyId);
-            try (var row = query.executeQuery()) {
-                row.next();
-                int last = row.getInt(1);
-                if (last == Integer.MAX_VALUE) throw new SQLException("No supplier outpayment number available");
-                outpaymentNumber = last + 1;
-            }
-        }
+        long next = nextSupplierOutpaymentNumber(companyId);
+        if (next > Integer.MAX_VALUE) throw new SQLException("No supplier outpayment number available");
+        int outpaymentNumber = (int) next;
         long supplierId;
         try (var insert = connection.prepareStatement("""
                 INSERT INTO supplier(legacy_id,company_id,number,name,phone,phone_2,email,outpayment_number)
@@ -246,6 +229,99 @@ public final class NormalizedRegisterStore {
         insertSupplierAddress(supplierId, companyLegacyId, address);
         return Optional.of(new SupplierContact(supplierId, draft.number(), draft.name(),
                 draft.phone(), draft.phone2(), draft.email()));
+    }
+
+    private long supplierCompanyId(int legacyId) throws SQLException {
+        try (var query = connection.prepareStatement("SELECT id FROM company WHERE legacy_id=?")) {
+            query.setInt(1, legacyId);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) throw new SQLException("No company with legacy id " + legacyId);
+                return row.getLong(1);
+            }
+        }
+    }
+
+    private long nextSupplierOutpaymentNumber(long companyId) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                SELECT COALESCE(MAX(outpayment_number), 0) FROM supplier
+                WHERE company_id=? AND outpayment_number>0
+                """)) {
+            query.setLong(1, companyId);
+            try (var row = query.executeQuery()) {
+                row.next();
+                return row.getLong(1) + 1;
+            }
+        }
+    }
+
+    /** Detached values for all fields supported by the supplier workbook. */
+    public record SupplierImportRow(int spreadsheetRow, SupplierDraft draft, String fax, String homepage,
+            String contact, String registrationNumber, String ourCustomerNumber, String bankgiro, String plusgiro,
+            SupplierAddress address) {
+        private boolean valid() {
+            return draft.valid() && fits(fax, 255) && fits(homepage, 4096) && fits(contact, 255)
+                    && fits(registrationNumber, 255) && fits(ourCustomerNumber, 255)
+                    && fits(bankgiro, 255) && fits(plusgiro, 255) && address.valid();
+        }
+    }
+
+    public record SupplierImportEntry(SupplierImportRow row, Integer outpaymentNumber, String error) {}
+
+    /** A read-only plan; no row may be skipped when applying it. */
+    public List<SupplierImportEntry> previewSupplierImport(int company, List<SupplierImportRow> rows) throws SQLException {
+        long companyId = supplierCompanyId(company);
+        long next = nextSupplierOutpaymentNumber(companyId);
+        var seen = new java.util.HashSet<String>();
+        var result = new ArrayList<SupplierImportEntry>();
+        for (var row : rows) {
+            var number = row.draft().number();
+            String error = !row.valid() ? "Leverantörsnummer eller namn saknas, eller ett fält är för långt."
+                    : !seen.add(number) ? "Dubbelt leverantörsnummer i filen."
+                    : supplierNumberInUse(companyId, number) ? "Leverantörsnumret används redan i registret eller historiken."
+                    : next > Integer.MAX_VALUE ? "Inga fler utbetalningsnummer kan tilldelas." : null;
+            result.add(new SupplierImportEntry(row, error == null ? (int) next++ : null, error));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Rechecks the reviewed plan and writes in the caller's serializable transaction. */
+    public int applySupplierImport(int company, List<SupplierImportEntry> expected) throws SQLException {
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Supplier import requires a caller-owned serializable transaction");
+        }
+        if (expected.isEmpty() || expected.stream().anyMatch(entry -> entry.error() != null)) {
+            throw new IllegalArgumentException("Rätta fel i importfilen innan den kan sparas.");
+        }
+        if (!expected.equals(previewSupplierImport(company, expected.stream().map(SupplierImportEntry::row).toList()))) {
+            throw new IllegalArgumentException("Leverantörsregistret har ändrats. Granska importen igen.");
+        }
+        for (var entry : expected) {
+            var row = entry.row();
+            var supplier = SSSupplier.forPersistence();
+            supplier.setNumber(row.draft().number());
+            supplier.setName(row.draft().name());
+            supplier.setPhone1(row.draft().phone());
+            supplier.setPhone2(row.draft().phone2());
+            supplier.setEMail(row.draft().email());
+            supplier.setTelefax(row.fax());
+            supplier.setHomepage(row.homepage());
+            supplier.setYourContact(row.contact());
+            supplier.setRegistrationNumber(row.registrationNumber());
+            supplier.setOurCustomerNr(row.ourCustomerNumber());
+            supplier.setBankGiro(row.bankgiro());
+            supplier.setPlusGiro(row.plusgiro());
+            supplier.setOutpaymentNumber(entry.outpaymentNumber());
+            var address = new SSAddress();
+            address.setName(row.address().recipient());
+            address.setAddress1(row.address().line1());
+            address.setAddress2(row.address().line2());
+            address.setZipCode(row.address().postalCode());
+            address.setCity(row.address().city());
+            address.setCountry(row.address().country());
+            supplier.setAddress(address);
+            addSupplier(company, supplier);
+        }
+        return expected.size();
     }
 
     private boolean supplierNumberInUse(long companyId, String number) throws SQLException {

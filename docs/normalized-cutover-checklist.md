@@ -447,6 +447,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   save refreshes the supplier invoice list. Receipt history shows the linked
   invoice number (or its SQL ID if the number is absent), and disables the draft
   entry point for linked deliveries. No posting or unlink/reversal UI.
+- [x] The guarded selection supports a write-free supplier XLSX preview and
+  atomic creation of the reviewed batch. Invalid rows, reused numbers (including
+  historical references), and stale payment numbering prevent the entire import.
+  The GUI and existing CLI imports are unchanged.
 - [x] **Lageröversikt** uses the existing all-time stock projection in a
   read-only company selection, listing physical, reserved, available and ordered
   quantities for stock articles including expired ones. Missing or duplicate

@@ -443,6 +443,96 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void supplierWorkbookImportRechecksPreviewAndRollsBackAsABatch(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)
+            throws Exception {
+        var file = temp.resolve("suppliers.xlsx");
+        var url = "jdbc:hsqldb:file:" + temp.resolve("suppliers");
+        writeSupplierWorkbook(file, List.of("0001", "0002"));
+        try (var guard = new LegacyGuard()) {
+            try (var f = new Fixture(url); var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("ALTER TABLE supplier_address ADD CONSTRAINT import_failure CHECK(name <> 'Address 0002')");
+                    sql.executeUpdate("UPDATE supplier_invoice SET supplier_number='OLD ' WHERE id=" + f.supplier);
+                }
+                f.anchor.commit();
+                var invalidFile = temp.resolve("invalid.xlsx");
+                writeSupplierWorkbook(invalidFile, List.of("OLD", "NEW", "NEW", ""));
+                var selected = owner.select(71, 11);
+                var before = f.snapshot();
+                var invalid = selected.previewSupplierImport(invalidFile);
+                assertEquals(List.of(2, 4, 5), invalid.entries().stream().filter(e -> e.error() != null)
+                        .map(e -> e.row().spreadsheetRow()).toList());
+                assertThrows(IllegalArgumentException.class, () -> selected.applySupplierImport(invalid));
+                var preview = selected.previewSupplierImport(file);
+                assertEquals(List.of(1, 2), preview.entries().stream().map(e -> e.outpaymentNumber()).toList());
+                assertEquals(before, f.snapshot());
+                assertThrows(SQLException.class, () -> selected.applySupplierImport(preview));
+                assertEquals(before, f.snapshot());
+                assertFalse(owner.isBlocked());
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("ALTER TABLE supplier_address DROP CONSTRAINT import_failure");
+                }
+                f.anchor.commit();
+                selected.createSupplier(supplierDraft("OTHER")).orElseThrow();
+                assertThrows(IllegalArgumentException.class, () -> selected.applySupplierImport(preview));
+                var fresh = selected.previewSupplierImport(file);
+                writeSupplierWorkbook(file, List.of("CHANGED-ON-DISK"));
+                assertEquals(2, selected.applySupplierImport(fresh));
+                assertThrows(IllegalArgumentException.class, () -> selected.applySupplierImport(fresh));
+                var other = owner.select(72, 12);
+                assertThrows(IllegalArgumentException.class, () -> other.applySupplierImport(fresh));
+                assertTrue(other.supplierContacts().isEmpty());
+            }
+            try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "")) {
+                var found = new NormalizedRegisterStore(db).getSuppliers(71).stream()
+                        .filter(supplier -> supplier.getNumber().startsWith("000")).toList();
+                assertEquals(List.of("0001", "0002"), found.stream().map(supplier -> supplier.getNumber()).toList());
+                var first = found.getFirst();
+                assertEquals(2, first.getOutpaymentNumber());
+                assertEquals("0123-4567", first.getBankgiro());
+                assertEquals("Address 0001", first.getAddress().getName());
+                assertNull(first.getStoredCurrency());
+            }
+        }
+    }
+
+    @Test
+    void supplierWorkbookImportFencesUncertainCommit(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)
+            throws Exception {
+        var file = temp.resolve("suppliers.xlsx");
+        writeSupplierWorkbook(file, List.of("0001", "0002"));
+        for (String failure : List.of("before", "after")) {
+            try (var f = new Fixture(); var guard = new LegacyGuard();
+                    var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                var selection = owner.select(71, 11);
+                var preview = selection.previewSupplierImport(file);
+                f.failure.set(failure);
+                assertThrows(SQLException.class, () -> selection.applySupplierImport(preview));
+                assertTrue(owner.isBlocked());
+                assertThrows(SQLException.class, () -> selection.applySupplierImport(preview));
+                assertEquals(failure.equals("after") ? "2" : "0", f.value("SELECT COUNT(*) FROM supplier"));
+            }
+        }
+    }
+
+    private static void writeSupplierWorkbook(java.nio.file.Path file, List<String> numbers) throws Exception {
+        try (var output = java.nio.file.Files.newOutputStream(file);
+                var workbook = new org.dhatim.fastexcel.Workbook(output, "Bokfri", "1.1")) {
+            var sheet = workbook.newWorksheet("Leverantörer");
+            sheet.value(0, 0, "Leverantörs-id");
+            sheet.value(0, 1, "Namn");
+            sheet.value(0, 2, "Bankgiro");
+            sheet.value(0, 3, "Adress.Namn");
+            for (int i = 0; i < numbers.size(); i++) {
+                sheet.value(i + 1, 0, numbers.get(i));
+                sheet.value(i + 1, 1, "Supplier " + numbers.get(i));
+                sheet.value(i + 1, 2, "0123-4567");
+                sheet.value(i + 1, 3, "Address " + numbers.get(i));
+            }
+        }
+    }
+
     private static NormalizedRegisterStore.SupplierDraft supplierDraft(String number) {
         return new NormalizedRegisterStore.SupplierDraft(number, "New supplier", "0123", null, null);
     }
