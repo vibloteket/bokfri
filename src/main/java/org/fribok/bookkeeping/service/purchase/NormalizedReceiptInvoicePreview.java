@@ -15,8 +15,8 @@ public final class NormalizedReceiptInvoicePreview {
         public BigDecimal amount() { return unitPrice.multiply(BigDecimal.valueOf(quantity)); }
     }
 
-    public record Preview(int orderNumber, int deliveryNumber, LocalDate deliveryDate, String supplierNumber,
-            String supplierName, String currency, List<Row> rows) {
+    public record Preview(long orderId, long deliveryId, int orderNumber, int deliveryNumber, LocalDate deliveryDate,
+            String supplierNumber, String supplierName, String currency, BigDecimal currencyRate, List<Row> rows) {
         public Preview { rows = List.copyOf(rows); }
         public BigDecimal subtotal() {
             return rows.stream().map(Row::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -33,7 +33,7 @@ public final class NormalizedReceiptInvoicePreview {
                        r.product_number,r.change_quantity,l.order_row_number,l.quantity,
                        ol.product_number,ol.unit_price,ol.quantity,
                        (SELECT SUM(a.quantity) FROM purchase_receipt_line a
-                          WHERE a.purchase_order_id=o.id AND a.order_row_number=l.order_row_number)
+                          WHERE a.purchase_order_id=o.id AND a.order_row_number=l.order_row_number),o.currency_rate
                 FROM purchase_receipt p JOIN purchase_order o ON o.id=p.purchase_order_id
                 JOIN company c ON c.id=o.company_id
                 JOIN indelivery d ON d.id=? AND d.company_id=c.id
@@ -58,6 +58,7 @@ public final class NormalizedReceiptInvoicePreview {
                 if (order <= 0 || delivery <= 0 || date == null || supplier == null || supplier.isBlank()) {
                     throw unavailable();
                 }
+                var rate = result.getBigDecimal(15);
                 var rows = new ArrayList<Row>();
                 do {
                     int received = result.getInt(8);
@@ -71,7 +72,8 @@ public final class NormalizedReceiptInvoicePreview {
                     }
                     rows.add(new Row(orderRow, product, received, price.stripTrailingZeros()));
                 } while (result.next());
-                return new Preview(order, delivery, date, supplier, supplierName, currency, rows);
+                return new Preview(orderId, deliveryId, order, delivery, date, supplier, supplierName, currency,
+                        rate == null ? null : rate.stripTrailingZeros(), rows);
             }
         }
     }
