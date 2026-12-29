@@ -8,6 +8,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.ProductDescription;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierImportEntry;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfileDetails;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
@@ -23,6 +24,7 @@ import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
+import org.fribok.bookkeeping.service.spreadsheet.SupplierSpreadsheetService;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.io.IOException;
@@ -471,6 +473,36 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     }
                 }
             }
+        }
+
+        /** Immutable, lease-bound result of the reviewed workbook. */
+        public final class SupplierImportPreview {
+            private final List<SupplierImportEntry> entries;
+
+            private SupplierImportPreview(List<SupplierImportEntry> entries) {
+                this.entries = entries;
+            }
+
+            public List<SupplierImportEntry> entries() { return entries; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the workbook and checks availability without saving anything. Run off EDT. */
+        public SupplierImportPreview previewSupplierImport(Path file) throws IOException, SQLException {
+            synchronized (state) {
+                requireLease(this);
+            }
+            var rows = new SupplierSpreadsheetService().readForNormalizedImport(file);
+            return readSelection(connection -> new SupplierImportPreview(
+                    new NormalizedRegisterStore(connection).previewSupplierImport(company.id(), rows)));
+        }
+
+        /** Imports only the reviewed rows, atomically. Run off EDT. */
+        public int applySupplierImport(SupplierImportPreview expected) throws SQLException {
+            Objects.requireNonNull(expected, "Expected supplier import");
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> new NormalizedRegisterStore(connection)
+                    .applySupplierImport(company.id(), expected.entries()));
         }
 
         /** Creates a supplier only in this lease's company. Empty means the number is already in use. Run off EDT. */

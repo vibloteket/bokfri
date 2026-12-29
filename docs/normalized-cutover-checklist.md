@@ -415,6 +415,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   allocations and stored order prices. Refuse missing or inconsistent links and
   already invoice-linked orders. Show an exact subtotal in the stored order
   currency (or explicitly unspecified). No VAT, invoice, or stock writes.
+- [x] The guarded selection supports a write-free supplier XLSX preview and
+  atomic creation of the reviewed batch. Invalid rows, reused numbers (including
+  historical references), and stale payment numbering prevent the entire import.
+  The GUI and existing CLI imports are unchanged.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
