@@ -23,6 +23,7 @@ import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceC
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
+import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoiceDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
@@ -391,6 +392,15 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Reads all-time stock counts for this company without writing. Run off EDT. */
         public List<NormalizedStockStore.OverviewRow> stockOverview() throws SQLException {
             return readSelection(connection -> new NormalizedStockStore(connection).overview(company.id()));
+        }
+
+        /** Creates one unbooked, stock-neutral invoice per reviewed delivery. Run off EDT. */
+        public NormalizedSupplierInvoiceCreation.Created createReceiptInvoiceDraft(NormalizedReceiptInvoicePreview.Preview expected,
+                NormalizedReceiptInvoiceDraft.Input input) throws SQLException {
+            return writeSelection(true, connection -> {
+                var accounting = yearAccounting(connection, this, company.id());
+                return NormalizedReceiptInvoiceDraft.create(connection, accounting, company.id(), year.id(), expected, input);
+            });
         }
 
         /** Reads the selected company's all-time stock projection for one article. Run off EDT. */

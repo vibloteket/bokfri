@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Leverantörsfakturautkast i skyddat format 3-läge**: Granska fakturauppgifter och skapa ett obokfört utkast från vald inleverans, utan att lagret räknas upp igen. Den kopplade fakturan visas i inleveranshistoriken.
 - **Lageröversikt i skyddat format 3-läge**: Se fysiskt, reserverat, disponibelt och beställt antal för valt företag utan att ändra lagret.
 - **Annullera restantal i skyddat format 3-läge**: Avsluta återstående antal på en inköpsorder utan att ändra lagersaldo eller tidigare inleveranser.
 - **Fakturaunderlag i skyddat format 3-läge**: Granska mottagna antal och belopp till lagrat orderpris för en vald inleverans, utan att skapa en faktura eller beräkna moms.

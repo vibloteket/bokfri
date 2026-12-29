@@ -3,10 +3,14 @@ package org.fribok.bookkeeping.gui.application;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryOrder;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryRow;
+import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.InvoiceLink;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Line;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Pending;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Stock;
+
+import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoiceDraft.Input;
+import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview.Preview;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
@@ -35,6 +39,8 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTable;
 import javax.swing.JTabbedPane;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.SwingWorker;
 
@@ -70,11 +76,24 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     private final JButton loadHistory = button("history-load");
     private final JButton showHistory = button("history-show");
     private final JButton invoicePreview = button("invoice-preview");
+    private final JTextField invoiceDate = field("invoice-date");
+    private final JTextField invoiceDue = field("invoice-due");
+    private final JTextField invoiceReference = field("invoice-reference");
+    private final JTextField invoiceVat = field("invoice-vat");
+    private final JTextField invoiceAccount = field("invoice-account");
+    private final JTextField invoiceCurrency = field("invoice-currency");
+    private final JTextField invoiceRate = field("invoice-rate");
+    private final JButton reviewInvoice = button("invoice-review");
+    private final JButton saveInvoice = button("invoice-save");
+    private final JPanel invoiceForm = new JPanel(new GridLayout(5, 4, 8, 4));
+    private final Consumer<Selection> invoiceCreated;
+    private Preview invoiceBasis;
+    private Input reviewedInput;
     private final JTable historyTable;
     private List<HistoryRow> displayedHistory = List.of();
     private final JLabel historyOrderStatus = new JLabel();
     private final DefaultTableModel historyRows = new DefaultTableModel(new Object[] {text("history-delivery"),
-            text("receipt-date"), text("history-order-row"), text("product"), text("quantity")}, 0) {
+            text("receipt-date"), text("history-order-row"), text("product"), text("quantity"), text("history-invoice")}, 0) {
         @Override public boolean isCellEditable(int row, int column) { return false; }
     };
     private final JTextArea status = new JTextArea(4, 60);
@@ -83,8 +102,9 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     private boolean busy;
     private long revision;
 
-    NormalizedPurchaseReceiptPanel() {
+    NormalizedPurchaseReceiptPanel(Consumer<Selection> invoiceCreated) {
         super(new BorderLayout(8, 8));
+        this.invoiceCreated = invoiceCreated;
         setName("workspace-purchase-receipts");
         orders.setName("purchase-orders");
         draftView.setName("purchase-draft-lines");
@@ -210,13 +230,47 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         panel.add(actions, BorderLayout.NORTH);
         historyTable.setName("purchase-history-table");
         historyTable.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
-        historyTable.getSelectionModel().addListSelectionListener(event -> controls());
+        historyTable.getSelectionModel().addListSelectionListener(event -> {
+            if (event.getValueIsAdjusting()) return;
+            if (invoiceBasis != null && (!hasHistoryRow()
+                    || displayedHistory.get(historyTable.getSelectedRow()).deliveryId() != invoiceBasis.deliveryId())) {
+                clearInvoiceBasis();
+                status.setText(text("history-tab"));
+            }
+            controls();
+        });
         panel.add(new JScrollPane(historyTable), BorderLayout.CENTER);
+        var detail = new JPanel(new BorderLayout());
         var historyNotes = new JPanel(new GridLayout(2, 1));
         historyOrderStatus.setName("purchase-history-order-status");
         historyNotes.add(historyOrderStatus);
         historyNotes.add(new JLabel(text("history-legend")));
-        panel.add(historyNotes, BorderLayout.SOUTH);
+        detail.add(historyNotes, BorderLayout.NORTH);
+        addField(invoiceForm, "invoice-date", invoiceDate);
+        addField(invoiceForm, "invoice-due", invoiceDue);
+        addField(invoiceForm, "invoice-reference", invoiceReference);
+        addField(invoiceForm, "invoice-vat", invoiceVat);
+        addField(invoiceForm, "invoice-account", invoiceAccount);
+        addField(invoiceForm, "invoice-currency", invoiceCurrency);
+        addField(invoiceForm, "invoice-rate", invoiceRate);
+        invoiceForm.add(reviewInvoice);
+        invoiceForm.add(saveInvoice);
+        detail.add(invoiceForm, BorderLayout.CENTER);
+        panel.add(detail, BorderLayout.SOUTH);
+        var edits = new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent event) { changed(); }
+            @Override public void removeUpdate(DocumentEvent event) { changed(); }
+            @Override public void changedUpdate(DocumentEvent event) { changed(); }
+            private void changed() {
+                if (reviewedInput == null) return;
+                reviewedInput = null;
+                status.setText(text("invoice-review-again"));
+                controls();
+            }
+        };
+        for (var field : invoiceFields()) field.getDocument().addDocumentListener(edits);
+        reviewInvoice.addActionListener(event -> reviewInvoice());
+        saveInvoice.addActionListener(event -> saveInvoice());
         historyOrders.addActionListener(event -> {
             clearHistory();
             var order = (HistoryOrder) historyOrders.getSelectedItem();
@@ -240,7 +294,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
             run(lease, () -> lease.purchaseHistory(order.id()), rows -> {
                 displayedHistory = rows;
                 for (var row : rows) historyRows.addRow(new Object[] {row.number(), row.date(),
-                        row.orderRow() == null ? null : (long) row.orderRow() + 1, row.product(), row.quantity()});
+                        row.orderRow() == null ? null : (long) row.orderRow() + 1, row.product(), row.quantity(), invoiceLabel(row.invoice())});
                 status.setText(text(rows.isEmpty() ? "history-empty" : "history-tab"));
             });
         });
@@ -249,6 +303,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     }
 
     private void clearHistory() {
+        clearInvoiceBasis();
         displayedHistory = List.of();
         historyRows.setRowCount(0);
     }
@@ -258,22 +313,102 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         return row >= 0 && row < displayedHistory.size();
     }
 
+    private boolean canPreviewInvoice() {
+        return hasHistoryRow() && displayedHistory.get(historyTable.getSelectedRow()).invoice() == null;
+    }
+
+    private static String invoiceLabel(InvoiceLink link) {
+        if (link == null) return "";
+        return link.number() == null ? MessageFormat.format(text("history-invoice-id"), Long.toString(link.id()))
+                : Integer.toString(link.number());
+    }
+
     private void previewInvoice() {
-        if (!available() || !hasHistoryRow() || !(historyOrders.getSelectedItem() instanceof HistoryOrder order)) return;
+        if (!available() || !canPreviewInvoice() || !(historyOrders.getSelectedItem() instanceof HistoryOrder order)) return;
         long delivery = displayedHistory.get(historyTable.getSelectedRow()).deliveryId();
         var lease = selection;
+        clearInvoiceBasis();
         run(lease, () -> lease.purchaseInvoicePreview(order.id(), delivery), preview -> {
+            invoiceBasis = preview;
+            invoiceCurrency.setText(preview.currency());
+            invoiceRate.setText(preview.currencyRate() == null ? "" : preview.currencyRate().toPlainString());
             String currency = preview.currency() == null ? text("invoice-no-currency") : preview.currency();
-            String header = MessageFormat.format(text("invoice-header"), Integer.toString(preview.orderNumber()),
-                    Integer.toString(preview.deliveryNumber()), preview.deliveryDate(), preview.supplierNumber(), currency);
-            String lines = preview.rows().stream().map(row -> MessageFormat.format(text("invoice-line"),
-                    Long.toString((long) row.orderRow() + 1), row.product(), Integer.toString(row.quantity()),
-                    row.unitPrice().toPlainString(), row.amount().stripTrailingZeros().toPlainString()))
-                    .collect(Collectors.joining("\n"));
-            status.setText(header + "\n" + lines + "\n" + MessageFormat.format(text("invoice-subtotal"),
+            status.setText(invoiceSummary(preview, currency) + "\n" + MessageFormat.format(text("invoice-subtotal"),
                     preview.subtotal().stripTrailingZeros().toPlainString(), currency));
             status.setCaretPosition(0);
         });
+    }
+
+    private static String invoiceSummary(Preview preview, String currency) {
+        String header = MessageFormat.format(text("invoice-header"), Integer.toString(preview.orderNumber()),
+                Integer.toString(preview.deliveryNumber()), preview.deliveryDate(), preview.supplierNumber(), currency);
+        String lines = preview.rows().stream().map(row -> MessageFormat.format(text("invoice-line"),
+                Long.toString((long) row.orderRow() + 1), row.product(), Integer.toString(row.quantity()),
+                row.unitPrice().toPlainString(), row.amount().stripTrailingZeros().toPlainString()))
+                .collect(Collectors.joining("\n"));
+        return header + "\n" + lines;
+    }
+
+    private void reviewInvoice() {
+        if (!available() || invoiceBasis == null) return;
+        try {
+            var input = new Input(LocalDate.parse(invoiceDate.getText().strip()),
+                    LocalDate.parse(invoiceDue.getText().strip()), invoiceReference.getText().strip(),
+                    decimal(invoiceVat), Integer.parseInt(invoiceAccount.getText().strip()),
+                    invoiceCurrency.getText().strip(), decimal(invoiceRate));
+            if (input.reference().isEmpty() || input.currency().isEmpty() || input.costAccount() <= 0
+                    || input.dueDate().isBefore(input.invoiceDate()) || input.vat().signum() < 0
+                    || input.currencyRate().signum() <= 0) {
+                throw new IllegalArgumentException();
+            }
+            reviewedInput = input;
+            var total = invoiceBasis.subtotal().add(input.vat());
+            status.setText(invoiceSummary(invoiceBasis, input.currency()) + "\n" + MessageFormat.format(
+                    text("invoice-confirm"), input.reference(), input.invoiceDate(), input.dueDate(),
+                    input.vat().toPlainString(), total.stripTrailingZeros().toPlainString(), input.currency(),
+                    input.costAccount(), input.currencyRate().toPlainString()));
+            status.setCaretPosition(0);
+        } catch (IllegalArgumentException | DateTimeParseException failure) {
+            reviewedInput = null;
+            status.setText(text("invoice-invalid"));
+        }
+        controls();
+    }
+
+    private static BigDecimal decimal(JTextField field) {
+        var value = new BigDecimal(field.getText().strip().replace(',', '.')).stripTrailingZeros();
+        if (value.scale() > 30 || (long) value.precision() - value.scale() > 70) throw new IllegalArgumentException();
+        return value;
+    }
+
+    private void saveInvoice() {
+        if (!available() || invoiceBasis == null || reviewedInput == null) return;
+        var lease = selection;
+        var basis = invoiceBasis;
+        var input = reviewedInput;
+        clearInvoiceBasis();
+        run(lease, () -> lease.createReceiptInvoiceDraft(basis, input), result -> {
+            var link = new InvoiceLink(result.id(), result.number());
+            displayedHistory = displayedHistory.stream().map(row -> row.deliveryId() == basis.deliveryId()
+                    ? new HistoryRow(row.deliveryId(), row.number(), row.date(), row.orderRow(), row.product(),
+                            row.quantity(), link) : row).toList();
+            for (int i = 0; i < displayedHistory.size(); i++) {
+                historyRows.setValueAt(invoiceLabel(displayedHistory.get(i).invoice()), i, 5);
+            }
+            status.setText(MessageFormat.format(text("invoice-created"), Integer.toString(result.number())));
+            invoiceCreated.accept(lease);
+        });
+    }
+
+    private void clearInvoiceBasis() {
+        invoiceBasis = null;
+        reviewedInput = null;
+        for (var field : invoiceFields()) field.setText("");
+    }
+
+    private JTextField[] invoiceFields() {
+        return new JTextField[] {invoiceDate, invoiceDue, invoiceReference, invoiceVat, invoiceAccount,
+                invoiceCurrency, invoiceRate};
     }
 
     private void addLine() {
@@ -396,7 +531,15 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         historyOrders.setEnabled(enabled && historyOrders.getItemCount() > 0);
         showHistory.setEnabled(enabled && historyOrders.getSelectedIndex() >= 0);
         historyTable.setEnabled(enabled);
-        invoicePreview.setEnabled(enabled && historyOrders.getSelectedIndex() >= 0 && hasHistoryRow());
+        invoicePreview.setEnabled(enabled && historyOrders.getSelectedIndex() >= 0 && canPreviewInvoice());
+        invoiceForm.setVisible(invoiceBasis != null);
+        for (var field : invoiceFields()) field.setEnabled(enabled && invoiceBasis != null);
+        if (invoiceBasis != null) {
+            invoiceCurrency.setEditable(invoiceBasis.currency() == null);
+            invoiceRate.setEditable(invoiceBasis.currencyRate() == null);
+        }
+        reviewInvoice.setEnabled(enabled && invoiceBasis != null);
+        saveInvoice.setEnabled(enabled && invoiceBasis != null && reviewedInput != null);
         review.setEnabled(receiving && cancellation == null);
         fillRemaining.setEnabled(receiving && cancellation == null);
         receive.setEnabled(receiving && cancellation == null);
