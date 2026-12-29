@@ -3,6 +3,7 @@ package org.fribok.bookkeeping.gui.application;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryOrder;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryRow;
+import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.InvoiceLink;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Line;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Pending;
@@ -88,7 +89,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     private final JTable historyTable;
     private List<HistoryRow> displayedHistory = List.of();
     private final DefaultTableModel historyRows = new DefaultTableModel(new Object[] {text("history-delivery"),
-            text("receipt-date"), text("history-order-row"), text("product"), text("quantity")}, 0) {
+            text("receipt-date"), text("history-order-row"), text("product"), text("quantity"), text("history-invoice")}, 0) {
         @Override public boolean isCellEditable(int row, int column) { return false; }
     };
     private final JTextArea status = new JTextArea(4, 60);
@@ -273,7 +274,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
             run(lease, () -> lease.purchaseHistory(order.id()), rows -> {
                 displayedHistory = rows;
                 for (var row : rows) historyRows.addRow(new Object[] {row.number(), row.date(),
-                        row.orderRow() == null ? null : (long) row.orderRow() + 1, row.product(), row.quantity()});
+                        row.orderRow() == null ? null : (long) row.orderRow() + 1, row.product(), row.quantity(), invoiceLabel(row.invoice())});
                 status.setText(text(rows.isEmpty() ? "history-empty" : "history-tab"));
             });
         });
@@ -292,8 +293,18 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         return row >= 0 && row < displayedHistory.size();
     }
 
+    private boolean canPreviewInvoice() {
+        return hasHistoryRow() && displayedHistory.get(historyTable.getSelectedRow()).invoice() == null;
+    }
+
+    private static String invoiceLabel(InvoiceLink link) {
+        if (link == null) return "";
+        return link.number() == null ? MessageFormat.format(text("history-invoice-id"), Long.toString(link.id()))
+                : Integer.toString(link.number());
+    }
+
     private void previewInvoice() {
-        if (!available() || !hasHistoryRow() || !(historyOrders.getSelectedItem() instanceof HistoryOrder order)) return;
+        if (!available() || !canPreviewInvoice() || !(historyOrders.getSelectedItem() instanceof HistoryOrder order)) return;
         long delivery = displayedHistory.get(historyTable.getSelectedRow()).deliveryId();
         var lease = selection;
         clearInvoiceBasis();
@@ -357,6 +368,13 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         var input = reviewedInput;
         clearInvoiceBasis();
         run(lease, () -> lease.createReceiptInvoiceDraft(basis, input), result -> {
+            var link = new InvoiceLink(result.id(), result.number());
+            displayedHistory = displayedHistory.stream().map(row -> row.deliveryId() == basis.deliveryId()
+                    ? new HistoryRow(row.deliveryId(), row.number(), row.date(), row.orderRow(), row.product(),
+                            row.quantity(), link) : row).toList();
+            for (int i = 0; i < displayedHistory.size(); i++) {
+                historyRows.setValueAt(invoiceLabel(displayedHistory.get(i).invoice()), i, 5);
+            }
             status.setText(MessageFormat.format(text("invoice-created"), Integer.toString(result.number())));
             invoiceCreated.accept(lease);
         });
@@ -477,7 +495,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         historyOrders.setEnabled(enabled && historyOrders.getItemCount() > 0);
         showHistory.setEnabled(enabled && historyOrders.getSelectedIndex() >= 0);
         historyTable.setEnabled(enabled);
-        invoicePreview.setEnabled(enabled && historyOrders.getSelectedIndex() >= 0 && hasHistoryRow());
+        invoicePreview.setEnabled(enabled && historyOrders.getSelectedIndex() >= 0 && canPreviewInvoice());
         invoiceForm.setVisible(invoiceBasis != null);
         for (var field : invoiceFields()) field.setEnabled(enabled && invoiceBasis != null);
         if (invoiceBasis != null) {

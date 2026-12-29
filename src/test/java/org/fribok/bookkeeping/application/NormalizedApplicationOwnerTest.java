@@ -799,6 +799,12 @@ class NormalizedApplicationOwnerTest {
                 assertEquals("ITEM", invoice.getRows().getFirst().getProductNr());
                 assertEquals(2, invoice.getRows().getFirst().getQuantity());
                 assertEquals("EXT-42", invoice.getReferencenumber());
+                try (var sql = db.createStatement()) {
+                    sql.executeUpdate("UPDATE supplier_invoice SET number=NULL WHERE id=" + invoiceId);
+                }
+                var link = owner.select(71, 11).purchaseHistory(orderId).getFirst().invoice();
+                assertEquals(invoiceId, link.id());
+                assertNull(link.number());
                 var selected = owner.select(71, 11);
                 var preview = selected.purchaseInvoicePreview(orderId, deliveryId);
                 assertThrows(IllegalArgumentException.class, () -> selected.createReceiptInvoiceDraft(preview, input));
