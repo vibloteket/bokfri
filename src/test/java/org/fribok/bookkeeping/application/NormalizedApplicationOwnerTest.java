@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.fribok.bookkeeping.dataformat.*;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore.Metadata;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentMetadataAdapter;
+import org.fribok.bookkeeping.gui.supplierinvoice.SupplierJournalAdapter;
+import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService.EmptyJournalException;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierDocumentMetadataService.Kind;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Line;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft;
@@ -818,6 +820,95 @@ class NormalizedApplicationOwnerTest {
                 assertNotEquals(invoiceId, selected.createReceiptInvoiceDraft(
                         selected.purchaseInvoicePreview(orderId, next.deliveryId()), secondInput).id());
                 assertEquals(new Stock("ITEM", 7, 3), selected.purchaseStock("ITEM"));
+            }
+        }
+    }
+
+    @Test
+    void journalsReceiptInvoiceWithoutMovingStockAndKeepsLinkAfterReopen(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("receipt-journal");
+        var date = LocalDate.of(2026, 3, 1);
+        var input = new Input(date, date.plusDays(30), "EXT-JOURNAL", new BigDecimal("5.25"),
+                4010, "SEK", BigDecimal.ONE);
+        long orderId;
+        long deliveryId;
+        long invoiceId;
+        int voucherNumber;
+        try (var guard = new LegacyGuard()) {
+            try (var f = new Fixture(url); var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPurchases(f);
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("INSERT INTO currency(code,exchange_rate) VALUES ('SEK',1)");
+                }
+                f.anchor.commit();
+                var selected = owner.select(71, 11);
+                var order = selected.createPurchase(purchaseDraft());
+                orderId = order.id();
+                var remaining = selected.receivePurchase(order, date, List.of(2)).remainingOrder();
+                deliveryId = selected.purchaseHistory(orderId).getFirst().deliveryId();
+                invoiceId = selected.createReceiptInvoiceDraft(selected.purchaseInvoicePreview(orderId, deliveryId), input).id();
+                var stock = selected.purchaseStock("ITEM");
+                var history = selected.purchaseHistory(orderId);
+                var journal = selected.suppliers().journal(SupplierJournalAdapter.Kind.INVOICE);
+                var preview = journal.preview(date, date);
+                assertEquals(List.of(invoiceId), preview.summary().documents().stream().map(row -> row.id()).toList());
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("ALTER TABLE voucher_row ADD CONSTRAINT test_receipt_post CHECK(row_number<0)");
+                }
+                f.anchor.commit();
+                var before = f.snapshot();
+                assertThrows(SQLException.class, () -> journal.post(preview));
+                assertEquals(before, f.snapshot());
+                assertFalse(owner.isBlocked());
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("ALTER TABLE voucher_row DROP CONSTRAINT test_receipt_post");
+                }
+                f.anchor.commit();
+                var saved = journal.post(preview);
+                voucherNumber = saved.voucherNumber();
+                assertEquals(List.of(invoiceId), saved.documentIds());
+                var posted = f.snapshot();
+                assertEquals(saved, journal.post(preview));
+                assertEquals(posted, f.snapshot());
+                assertEquals(stock, selected.purchaseStock("ITEM"));
+                assertEquals(remaining, selected.pendingPurchases().getFirst());
+                assertEquals(history, selected.purchaseHistory(orderId));
+            }
+            String existing = url + ";ifexists=true;shutdown=true";
+            try (var db = DriverManager.getConnection(existing, "SA", "");
+                    var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""), CLOCK)) {
+                var selected = owner.select(71, 11);
+                var invoice = new NormalizedSupplierInvoiceStore(db).findSupplierInvoice(71, invoiceId).orElseThrow().document();
+                assertTrue(invoice.isEntered());
+                assertFalse(invoice.isStockInfluencing());
+                assertNotNull(invoice.getVoucher());
+                assertFalse(invoice.getVoucher().getRows().isEmpty());
+                try (var query = db.prepareStatement("""
+                        SELECT a.number,r.debit,r.credit FROM voucher_row r
+                        JOIN voucher v ON v.id=r.voucher_id JOIN account a ON a.id=r.account_id
+                        JOIN accounting_year y ON y.id=v.accounting_year_id JOIN company c ON c.id=y.company_id
+                        WHERE c.legacy_id=71 AND y.legacy_id=11 AND v.number=?
+                        """)) {
+                    query.setInt(1, voucherNumber);
+                    try (var rows = query.executeQuery()) {
+                        var actual = new HashMap<Integer, String>();
+                        while (rows.next()) {
+                            var debit = rows.getBigDecimal(2);
+                            var amount = debit == null ? rows.getBigDecimal(3).negate() : debit;
+                            assertNull(actual.put(rows.getInt(1), amount.stripTrailingZeros().toPlainString()));
+                        }
+                        assertEquals(Map.of(4010, "21", 2641, "5.25", 2440, "-26.25"), actual);
+                    }
+                }
+                assertEquals(new Stock("ITEM", 4, 6), selected.purchaseStock("ITEM"));
+                var link = selected.purchaseHistory(orderId).getFirst();
+                assertEquals(deliveryId, link.deliveryId());
+                assertEquals(invoiceId, link.invoice().id());
+                assertThrows(EmptyJournalException.class,
+                        () -> selected.suppliers().journal(SupplierJournalAdapter.Kind.INVOICE).preview(date, date));
+                var basis = selected.purchaseInvoicePreview(orderId, deliveryId);
+                assertThrows(IllegalArgumentException.class, () -> selected.createReceiptInvoiceDraft(basis, input));
             }
         }
     }
