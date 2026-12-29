@@ -99,7 +99,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances = new NormalizedOpeningBalancesPanel();
         paymentJournals = new NormalizedPaymentJournalPanel();
         supplierContacts = new NormalizedSupplierContactsPanel();
-        purchasing = new NormalizedPurchaseReceiptPanel();
+        purchasing = new NormalizedPurchaseReceiptPanel(lease -> {
+            if (selected == lease && !closed && lease.isActive()) suppliers.refresh();
+        });
         purchasing.addPropertyChangeListener("busy", event -> {
             checkHealth();
             controls();
