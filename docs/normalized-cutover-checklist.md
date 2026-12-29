@@ -415,6 +415,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   allocations and stored order prices. Refuse missing or inconsistent links and
   already invoice-linked orders. Show an exact subtotal in the stored order
   currency (or explicitly unspecified). No VAT, invoice, or stock writes.
+- [x] **Lageröversikt** uses the existing all-time stock projection in a
+  read-only company selection, listing physical, reserved, available and ordered
+  quantities for stock articles including expired ones. Missing or duplicate
+  article numbers show no counts; no inventory adjustment is available here.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
