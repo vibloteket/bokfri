@@ -403,6 +403,11 @@ fail-closed repository boundaries, not a new claim of complete business validati
   preserve absent addresses on name-only saves, distinguish null and empty
   fields, and leave numbering, payment settings and document snapshots alone.
   This does not enable full register CRUD, imports or normal startup.
+- [x] In **Kundregister**, select a company-scoped customer by SQL ID and
+  edit the two phone fields and email. Exact comparisons reject stale edits,
+  including changes in trailing spaces. Missing and empty values remain distinct;
+  addresses, payment settings and invoice snapshots stay untouched. An uncertain
+  commit fences the workspace. No schema or normal startup changes.
 - [x] **Inköp och inleverans** creates a purchase order with one or more active
   non-parcel stock article lines and receives the full reviewed order once.
   V23 links the order and delivery within one company. The transaction verifies

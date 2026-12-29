@@ -5,6 +5,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.CustomerContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.ProductDescription;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
@@ -449,6 +450,19 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             if (date == null || year.from() == null || year.to() == null || date.isBefore(year.from()) || date.isAfter(year.to())) {
                 throw new IllegalArgumentException("Datumet måste ligga i valt räkenskapsår.");
             }
+        }
+
+        /** Lists company-scoped customer contacts. Run off EDT. */
+        public List<CustomerContact> customerContacts() throws SQLException {
+            return readSelection(connection -> new NormalizedRegisterStore(connection).customerContacts(company.id()));
+        }
+
+        /** Saves contact fields only if the reviewed customer snapshot is current. Run off EDT. */
+        public boolean updateCustomerContact(CustomerContact expected, String phone, String phone2, String email)
+                throws SQLException {
+            Objects.requireNonNull(expected, "Expected customer contact");
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
+                    .updateCustomerContact(company.id(), expected, phone, phone2, email));
         }
 
         /** Lists exact base descriptions for the active company. Run off EDT. */

@@ -73,6 +73,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedOpeningBalancesPanel openingBalances;
     private final NormalizedPaymentJournalPanel paymentJournals;
     private final NormalizedSupplierContactsPanel supplierContacts;
+    private final NormalizedCustomerContactsPanel customerContacts;
     private final NormalizedPeriodicInvoicePanel periodicInvoices;
     private final NormalizedProductDescriptionPanel productDescriptions;
     private final NormalizedPurchaseReceiptPanel purchasing;
@@ -103,6 +104,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         supplierContacts = new NormalizedSupplierContactsPanel();
         stockOverview = new NormalizedStockOverviewPanel();
         stockOverview.addPropertyChangeListener("busy", event -> controls());
+        customerContacts = new NormalizedCustomerContactsPanel();
+        customerContacts.addPropertyChangeListener("busy", event -> {
+            checkHealth();
+            controls();
+        });
         purchasing = new NormalizedPurchaseReceiptPanel(lease -> {
             if (selected == lease && !closed && lease.isActive()) suppliers.refresh();
         });
@@ -366,6 +372,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances.replaceSelection(lease);
         paymentJournals.replaceSelection(lease);
         supplierContacts.replaceSelection(lease);
+        customerContacts.replaceSelection(lease);
         periodicInvoices.replaceSelection(lease);
         productDescriptions.replaceSelection(lease);
         purchasing.replaceSelection(lease);
@@ -386,6 +393,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             tabs.addTab(SSBundle.getBundle().getString("normalized.openingbalances.tab"), openingBalances);
             tabs.addTab(SSBundle.getBundle().getString("normalized.paymentjournal.tab"), paymentJournals);
             tabs.addTab(NormalizedSupplierContactsPanel.text("tab"), supplierContacts);
+            tabs.addTab(NormalizedCustomerContactsPanel.text("tab"), customerContacts);
             tabs.addTab(SSBundle.getBundle().getString("normalized.periodic.tab"), periodicInvoices);
             tabs.addTab(NormalizedProductDescriptionPanel.text("tab"), productDescriptions);
             tabs.addTab(NormalizedPurchaseReceiptPanel.text("tab"), purchasing);
@@ -420,6 +428,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !reports.isBusy()
                 && !openingBalances.isBusy()
                 && !paymentJournals.isBusy()
+                && !customerContacts.isBusy()
                 && !supplierContacts.isBusy()
                 && !periodicInvoices.isBusy()
                 && !productDescriptions.isBusy()
@@ -450,6 +459,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances.close();
         paymentJournals.close();
         supplierContacts.close();
+        customerContacts.replaceSelection(null);
         periodicInvoices.close();
         productDescriptions.replaceSelection(null);
         purchasing.replaceSelection(null);
@@ -476,6 +486,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !reports.isBusy()
                         && !openingBalances.isBusy()
                         && !paymentJournals.isBusy()
+                        && !customerContacts.isBusy()
                         && !supplierContacts.isBusy()
                         && !periodicInvoices.isBusy()
                         && !productDescriptions.isBusy()
@@ -490,6 +501,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances.setHostAvailable(active);
         paymentJournals.setHostAvailable(active);
         supplierContacts.setHostAvailable(active);
+        customerContacts.setHostAvailable(active);
         periodicInvoices.setHostAvailable(active);
         productDescriptions.setHostAvailable(active);
         purchasing.setHostAvailable(active);

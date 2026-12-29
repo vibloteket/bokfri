@@ -1234,6 +1234,53 @@ class NormalizedApplicationOwnerTest {
     }
 
     @Test
+    void customerContactWritesAreScopedAndFenceUnknownCommits() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedCustomerContacts(f);
+            var first = owner.select(71, 11);
+            var expected = first.customerContacts().getFirst();
+            var other = owner.select(72, 12);
+            assertFalse(other.updateCustomerContact(expected, "other", null, null));
+            assertThrows(SQLException.class, () -> first.updateCustomerContact(expected, "retired", null, null));
+            var active = owner.select(71, 11);
+            assertThrows(IllegalArgumentException.class,
+                    () -> active.updateCustomerContact(expected, "x".repeat(256), null, null));
+            assertEquals(expected, active.customerContacts().getFirst());
+            f.failure.set("after");
+            assertThrows(SQLException.class, () -> active.updateCustomerContact(expected, "updated", "", expected.email()));
+            assertTrue(owner.isBlocked());
+            assertThrows(SQLException.class, active::customerContacts);
+            assertThrows(SQLException.class, active.suppliers()::documents);
+            assertEquals("updated", f.value("SELECT phone FROM customer WHERE legacy_id=71"));
+            assertEquals("Old  ", f.value("SELECT phone FROM customer WHERE legacy_id=72"));
+        }
+    }
+
+    static void seedCustomerContacts(Fixture f) throws SQLException {
+        try (var sql = f.anchor.createStatement()) {
+            sql.executeUpdate("""
+                    INSERT INTO customer(legacy_id,company_id,number,name,phone,email,bankgiro,
+                        eu_sale_commodity,eu_sale_third_party_commodity,vat_free_sale,hide_unit_price)
+                    SELECT legacy_id,id,'DUP',name,'Old  ','first' || CHAR(13) || CHAR(10) || 'second',
+                        '555-1234',FALSE,FALSE,FALSE,FALSE FROM company
+                    """);
+            sql.executeUpdate("""
+                    INSERT INTO customer(legacy_id,company_id,number,name,phone,
+                        eu_sale_commodity,eu_sale_third_party_commodity,vat_free_sale,hide_unit_price)
+                    SELECT 73,id,'DUP','Second customer','Leave alone',FALSE,FALSE,FALSE,FALSE
+                    FROM company WHERE legacy_id=71
+                    """);
+            sql.executeUpdate("""
+                    INSERT INTO customer_address(customer_id,company_id,address_type,city)
+                    SELECT id,company_id,'invoice','Uppsala' FROM customer WHERE legacy_id=71
+                    """);
+            sql.executeUpdate("UPDATE customer_invoice SET customer_number='DUP' WHERE id=" + f.customer);
+        }
+        f.anchor.commit();
+    }
+
+    @Test
     void articleDescriptionsRejectForeignAndStaleSnapshotsAndFenceUncertainCommit() throws Exception {
         try (var f = new Fixture(); var guard = new LegacyGuard();
                 var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
