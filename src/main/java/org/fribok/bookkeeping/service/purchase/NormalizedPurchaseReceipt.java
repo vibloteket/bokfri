@@ -52,7 +52,10 @@ public final class NormalizedPurchaseReceipt {
 
     /** The order row is null for a V23 receipt without recorded allocations. */
     public record HistoryRow(long deliveryId, Integer number, LocalDate date, Integer orderRow,
-            String product, Integer quantity) {}
+            String product, Integer quantity, InvoiceLink invoice) {}
+
+    /** The stable SQL identity is retained even if a linked invoice has no display number. */
+    public record InvoiceLink(long id, Integer number) {}
 
     private final Connection sql;
     private final int company;
@@ -138,13 +141,16 @@ public final class NormalizedPurchaseReceipt {
     public List<HistoryRow> history(long orderId) throws SQLException {
         var result = new ArrayList<HistoryRow>();
         try (var query = sql.prepareStatement("""
-                SELECT d.id,d.number,d.delivery_date,l.order_row_number,r.product_number,l.quantity,r.row_number
+                SELECT d.id,d.number,d.delivery_date,l.order_row_number,r.product_number,l.quantity,r.row_number,i.id,i.number
                 FROM purchase_receipt_line l JOIN company c ON c.id=l.company_id
                 JOIN indelivery d ON d.id=l.indelivery_id AND d.company_id=l.company_id
                 JOIN indelivery_row r ON r.indelivery_id=d.id AND r.row_number=l.delivery_row_number
+                LEFT JOIN purchase_receipt_invoice link ON link.indelivery_id=d.id
+                    AND link.company_id=c.id AND link.purchase_order_id=l.purchase_order_id
+                LEFT JOIN supplier_invoice i ON i.id=link.supplier_invoice_id AND i.company_id=c.id
                 WHERE c.legacy_id=? AND l.purchase_order_id=?
                 UNION ALL
-                SELECT d.id,d.number,d.delivery_date,CAST(NULL AS INTEGER),r.product_number,r.change_quantity,r.row_number
+                SELECT d.id,d.number,d.delivery_date,CAST(NULL AS INTEGER),r.product_number,r.change_quantity,r.row_number,CAST(NULL AS BIGINT),CAST(NULL AS INTEGER)
                 FROM purchase_receipt p JOIN company c ON c.id=p.company_id
                 JOIN indelivery d ON d.id=p.indelivery_id AND d.company_id=p.company_id
                 LEFT JOIN indelivery_row r ON r.indelivery_id=d.id
@@ -157,9 +163,13 @@ public final class NormalizedPurchaseReceipt {
             query.setInt(3, company);
             query.setLong(4, orderId);
             try (var rows = query.executeQuery()) {
-                while (rows.next()) result.add(new HistoryRow(rows.getLong(1), rows.getObject(2, Integer.class),
-                        rows.getObject(3, LocalDate.class), rows.getObject(4, Integer.class), rows.getString(5),
-                        rows.getObject(6, Integer.class)));
+                while (rows.next()) {
+                    var invoiceId = rows.getObject(8, Long.class);
+                    var invoice = invoiceId == null ? null : new InvoiceLink(invoiceId, rows.getObject(9, Integer.class));
+                    result.add(new HistoryRow(rows.getLong(1), rows.getObject(2, Integer.class),
+                            rows.getObject(3, LocalDate.class), rows.getObject(4, Integer.class), rows.getString(5),
+                            rows.getObject(6, Integer.class), invoice));
+                }
             }
         }
         return List.copyOf(result);

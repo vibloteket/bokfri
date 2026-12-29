@@ -299,6 +299,10 @@ class NormalizedApplicationWorkspaceGuiTest {
         try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
             try (var f = new NormalizedApplicationOwnerTest.Fixture(url); var ui = new Host(f)) {
                 NormalizedApplicationOwnerTest.seedPurchases(f);
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("INSERT INTO currency(code,exchange_rate) VALUES ('SEK',1)");
+                }
+                f.anchor.commit();
                 ready(ui);
                 apply(ui, 71, 11);
                 loaded(ui, 71, 1);
@@ -377,12 +381,70 @@ class NormalizedApplicationWorkspaceGuiTest {
                 });
                 waitFor(() -> edt(() -> purchaseStatus(ui).contains("Summa till orderpris: 48")
                         && purchaseStatus(ui).contains("Ingen faktura skapad")));
+                edt(() -> {
+                    assertFalse(find(ui.workspace, "purchase-invoice-save").isEnabled());
+                    text(ui.workspace, "purchase-invoice-date", "2026-03-02");
+                    text(ui.workspace, "purchase-invoice-due", "2026-04-02");
+                    text(ui.workspace, "purchase-invoice-reference", "EXT-42");
+                    text(ui.workspace, "purchase-invoice-vat", "12,00");
+                    text(ui.workspace, "purchase-invoice-account", "4010");
+                    text(ui.workspace, "purchase-invoice-currency", "SEK");
+                    text(ui.workspace, "purchase-invoice-rate", "1");
+                    click(ui.workspace, "purchase-invoice-review");
+                    assertTrue(purchaseStatus(ui).contains("totalt 60 SEK"));
+                    assertTrue(find(ui.workspace, "purchase-invoice-save").isEnabled());
+                    text(ui.workspace, "purchase-invoice-reference", "EXT-43");
+                    assertFalse(find(ui.workspace, "purchase-invoice-save").isEnabled());
+                    click(ui.workspace, "purchase-invoice-review");
+                    return null;
+                });
+                assertEquals("1", f.value("SELECT COUNT(*) FROM supplier_invoice"));
+                edt(() -> {
+                    click(ui.workspace, "purchase-invoice-save");
+                    return null;
+                });
+                waitFor(() -> edt(() -> purchaseStatus(ui).contains("Lagersaldot är oförändrat")));
+                waitFor(() -> edt(() -> ((JTable) find(ui.workspace, "normalized-supplier-invoices")).getRowCount() == 2));
+                assertEquals("1", f.value("SELECT COUNT(*) FROM purchase_receipt_invoice"));
+                assertEquals("1", f.value("SELECT COUNT(*) FROM supplier_invoice WHERE reference_number='EXT-43'"
+                        + " AND NOT entered AND NOT stock_influencing"));
+                assertFalse(edt(() -> find(ui.workspace, "purchase-invoice-save").isEnabled()));
+                edt(() -> {
+                    var table = (JTable) find(ui.workspace, "purchase-history-table");
+                    assertEquals("2", table.getValueAt(0, 5));
+                    assertEquals("2", table.getValueAt(1, 5));
+                    assertFalse(find(ui.workspace, "purchase-invoice-preview").isEnabled());
+                    table.setRowSelectionInterval(0, 0);
+                    assertFalse(find(ui.workspace, "purchase-invoice-preview").isEnabled());
+                    click(ui.workspace, "purchase-history-show");
+                    return null;
+                });
+                waitFor(() -> edt(() -> ((JTable) find(ui.workspace, "purchase-history-table")).getRowCount() == 2));
+                edt(() -> {
+                    var table = (JTable) find(ui.workspace, "purchase-history-table");
+                    assertEquals("2", table.getValueAt(0, 5));
+                    table.setRowSelectionInterval(1, 1);
+                    assertFalse(find(ui.workspace, "purchase-invoice-preview").isEnabled());
+                    return null;
+                });
             }
             assertFalse(java.nio.file.Files.exists(temp.resolve("purchases.lck")));
             try (var owner = new NormalizedApplicationOwner(
                     () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
                     NormalizedApplicationOwnerTest.CLOCK)) {
                 var selected = owner.select(71, 11);
+                try (var db = DriverManager.getConnection(url + ";ifexists=true", "SA", "");
+                     var sql = db.createStatement(); var rows = sql.executeQuery("""
+                        SELECT i.reference_number, i.tax_sum, i.entered, i.stock_influencing
+                        FROM purchase_receipt_invoice l JOIN supplier_invoice i ON i.id=l.supplier_invoice_id
+                        """)) {
+                    assertTrue(rows.next());
+                    assertEquals("EXT-43", rows.getString(1));
+                    assertEquals(0, new BigDecimal("12").compareTo(rows.getBigDecimal(2)));
+                    assertFalse(rows.getBoolean(3));
+                    assertFalse(rows.getBoolean(4));
+                    assertFalse(rows.next());
+                }
                 var pending = selected.pendingPurchases().getFirst();
                 assertEquals(List.of(3, 0), pending.remaining());
                 assertEquals(4, selected.purchaseStock("ITEM").onHand());
@@ -400,6 +462,9 @@ class NormalizedApplicationWorkspaceGuiTest {
                 var history = selected.purchaseHistory(pending.id());
                 assertEquals(List.of(2, 2, 3), history.stream().map(row -> row.number()).toList());
                 assertEquals(List.of(0, 1, 0), history.stream().map(row -> row.orderRow()).toList());
+                assertEquals(2, history.getFirst().invoice().number());
+                assertEquals(history.getFirst().invoice(), history.get(1).invoice());
+                assertNull(history.getLast().invoice());
                 assertEquals(LocalDate.of(2026, 3, 3), history.getLast().date());
                 var second = owner.select(72, 12);
                 assertEquals(0, second.purchaseStock("ITEM").onHand());
