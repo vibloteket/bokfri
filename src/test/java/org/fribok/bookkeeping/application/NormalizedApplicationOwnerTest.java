@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import se.swedsoft.bookkeeping.data.*;
 import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
 
+import org.fribok.bookkeeping.service.stock.NormalizedOutboundDelivery;
+
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
@@ -1339,6 +1341,105 @@ class NormalizedApplicationOwnerTest {
         var item = selected.stockOverview().stream().filter(row -> "ITEM".equals(row.number())).findFirst().orElseThrow();
         assertEquals(List.of(physical, 0, physical, ordered),
                 List.of(item.onHand(), item.reserved(), item.available(), item.ordered()));
+    }
+
+    @Test
+    void outboundDeliveryChecksAvailableStockAndPersistsOnlyTheReviewedRows(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("dispatch");
+        long id;
+        try (var guard = new LegacyGuard()) {
+            try (var f = new Fixture(url); var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPurchases(f);
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("UPDATE indelivery_row SET change_quantity=8");
+                    sql.executeUpdate("""
+                            INSERT INTO customer_order(legacy_id,company_id,tax_free,eu_sale_commodity,
+                                eu_sale_third_party_commodity,printed,hide_unit_price)
+                            SELECT 1,id,FALSE,FALSE,FALSE,FALSE,FALSE FROM company WHERE legacy_id=71
+                            """);
+                    sql.executeUpdate("""
+                            INSERT INTO customer_order_row(order_id,company_id,row_number,product_number,quantity)
+                            SELECT id,company_id,0,'ITEM',4 FROM customer_order
+                            """);
+                    sql.executeUpdate("""
+                            INSERT INTO outdelivery(legacy_id,company_id,number)
+                            SELECT legacy_id,id,CASE WHEN legacy_id=71 THEN 5 ELSE 99 END FROM company
+                            """);
+                    sql.executeUpdate("ALTER TABLE outdelivery_row ADD CONSTRAINT dispatch_test CHECK(row_number=0)");
+                }
+                f.anchor.commit();
+                var date = LocalDate.of(2026, 3, 5);
+                var selection = owner.select(71, 11);
+                var draft = new NormalizedOutboundDelivery.Draft(date, "Dispatch ", List.of(
+                        new NormalizedOutboundDelivery.Line("ITEM", 1), new NormalizedOutboundDelivery.Line("ITEM", 3)));
+                var before = f.snapshot();
+                assertThrows(IllegalArgumentException.class, () -> selection.previewOutboundDelivery(
+                        new NormalizedOutboundDelivery.Draft(date, null, List.of(
+                                new NormalizedOutboundDelivery.Line("ITEM", 3), new NormalizedOutboundDelivery.Line("ITEM", 2)))));
+                assertThrows(IllegalArgumentException.class, () -> selection.previewOutboundDelivery(
+                        new NormalizedOutboundDelivery.Draft(date.minusYears(1), null, draft.lines())));
+                var preview = selection.previewOutboundDelivery(draft);
+                assertEquals(6, preview.value().number());
+                var balance = preview.value().balances().getFirst();
+                assertEquals(List.of(8, 4, 3, 4), List.of(balance.onHand(), balance.reserved(), balance.ordered(), balance.dispatch()));
+                assertEquals(before, f.snapshot());
+                assertThrows(SQLException.class, () -> selection.createOutboundDelivery(preview));
+                assertEquals(before, f.snapshot());
+                assertFalse(owner.isBlocked());
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("ALTER TABLE outdelivery_row DROP CONSTRAINT dispatch_test");
+                    sql.executeUpdate("UPDATE indelivery_row SET change_quantity=9");
+                }
+                f.anchor.commit();
+                assertThrows(IllegalArgumentException.class, () -> selection.createOutboundDelivery(preview));
+                var other = owner.select(72, 12);
+                assertThrows(IllegalArgumentException.class, () -> other.createOutboundDelivery(preview));
+                assertThrows(SQLException.class, () -> selection.createOutboundDelivery(preview));
+                var active = owner.select(71, 11);
+                var fresh = active.previewOutboundDelivery(draft);
+                var beforeSave = f.snapshot();
+                var saved = active.createOutboundDelivery(fresh);
+                id = saved.id();
+                assertEquals(6, saved.number());
+                assertThrows(IllegalArgumentException.class, () -> active.createOutboundDelivery(fresh));
+                var after = f.snapshot();
+                after.put("OUTDELIVERY", beforeSave.get("OUTDELIVERY"));
+                after.put("OUTDELIVERY_ROW", beforeSave.get("OUTDELIVERY_ROW"));
+                assertEquals(beforeSave, after);
+            }
+            String existing = url + ";ifexists=true;shutdown=true";
+            try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""), CLOCK)) {
+                var selection = owner.select(71, 11);
+                var kind = org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryKind.OUTDELIVERY;
+                var stored = selection.stockHistoryDocument(kind, id).orElseThrow();
+                assertEquals("Dispatch ", stored.header().text());
+                assertEquals(List.of(1, 3), stored.lines().stream().map(line -> line.changeQuantity()).toList());
+                var stock = selection.stockOverview().stream().filter(row -> "ITEM".equals(row.number())).findFirst().orElseThrow();
+                assertEquals(List.of(5, 4, 1, 3), List.of(stock.onHand(), stock.reserved(), stock.available(), stock.ordered()));
+                assertTrue(owner.select(72, 12).stockHistoryDocument(kind, id).isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void outboundDeliveryFencesUnknownCommitBeforeAndAfterDurability() throws Exception {
+        for (String failure : List.of("before", "after")) {
+            try (var f = new Fixture(); var guard = new LegacyGuard();
+                    var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPurchases(f);
+                var selection = owner.select(71, 11);
+                var preview = selection.previewOutboundDelivery(new NormalizedOutboundDelivery.Draft(
+                        LocalDate.of(2026, 3, 5), null, List.of(new NormalizedOutboundDelivery.Line("ITEM", 1))));
+                f.failure.set(failure);
+                assertThrows(SQLException.class, () -> selection.createOutboundDelivery(preview));
+                assertTrue(owner.isBlocked());
+                assertThrows(SQLException.class, () -> selection.createOutboundDelivery(preview));
+                String count = failure.equals("after") ? "1" : "0";
+                assertEquals(count, f.value("SELECT COUNT(*) FROM outdelivery"));
+                assertEquals(count, f.value("SELECT COUNT(*) FROM outdelivery_row"));
+            }
+        }
     }
 
     static void seedPurchases(Fixture f) throws SQLException {

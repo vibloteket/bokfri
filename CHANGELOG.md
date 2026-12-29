@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Fristående utleverans i skyddat format 3-läge**: Granska lagersaldot och bekräfta en utleverans utan orderkoppling eller bokföring.
 - **Lagerhistorik i skyddat format 3-läge**: Granska sparade inventeringar och utleveranser utan att ändra lagret.
 - **Leverantörsfakturautkast i skyddat format 3-läge**: Granska fakturauppgifter och skapa ett obokfört utkast från vald inleverans, utan att lagret räknas upp igen. Den kopplade fakturan visas i inleveranshistoriken.
 - **Lageröversikt i skyddat format 3-läge**: Se fysiskt, reserverat, disponibelt och beställt antal för valt företag utan att ändra lagret.

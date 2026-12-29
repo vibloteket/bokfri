@@ -460,10 +460,20 @@ fail-closed repository boundaries, not a new claim of complete business validati
   read-only company selection, listing physical, reserved, available and ordered
   quantities for stock articles including expired ones. Missing or duplicate
   article numbers show no counts; no inventory adjustment is available here.
+- [x] The guarded selection previews a physical count for one active stock
+  article without writing. Confirmation rechecks stock and numbering in a
+  serializable transaction and saves the previous balance and count difference.
+  Reservations, purchase orders and accounting are unchanged. No GUI action yet.
 - [x] **Lagerhistorik** lists saved inventories and outbound delivery headers
   for the active company, across accounting years. Rows are read by document
   type and SQL ID and show saved quantities, including missing values. No stock
   or document writes are available here.
+- [x] The guarded selection previews a standalone outbound delivery and saves
+  it only after rechecking stock and numbering in a serializable transaction.
+  Repeated article rows count together against physical and available stock, but
+  remain separate in the stored document. Orders, reservations and accounting
+  rows are unchanged. In **Ny utleverans**, review the numbered draft and stock
+  before explicitly confirming. Edits and selection changes invalidate the review.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

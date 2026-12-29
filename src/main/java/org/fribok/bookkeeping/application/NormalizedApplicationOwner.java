@@ -29,9 +29,11 @@ import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceC
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
+import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoiceDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
 import org.fribok.bookkeeping.service.spreadsheet.SupplierSpreadsheetService;
+import org.fribok.bookkeeping.service.stock.NormalizedOutboundDelivery;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.io.IOException;
@@ -396,6 +398,33 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return readSelection(connection -> NormalizedReceiptInvoicePreview.read(connection, company.id(), orderId, deliveryId));
         }
 
+        /** Immutable inventory preview bound to its company and accounting year. */
+        public final class InventoryCountPreview {
+            private final NormalizedInventoryCount.Preview value;
+
+            private InventoryCountPreview(NormalizedInventoryCount.Preview value) { this.value = value; }
+            public NormalizedInventoryCount.Preview value() { return value; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the current physical balance without writing. Run off EDT. */
+        public InventoryCountPreview previewInventoryCount(NormalizedInventoryCount.Draft draft) throws SQLException {
+            return readSelection(connection -> {
+                requireStockDocumentDate(connection, draft.date());
+                return new InventoryCountPreview(new NormalizedInventoryCount(connection, company.id()).preview(draft));
+            });
+        }
+
+        /** Confirms the reviewed count only if stock and numbering still match. Run off EDT. */
+        public NormalizedInventoryCount.Created createInventoryCount(InventoryCountPreview expected) throws SQLException {
+            Objects.requireNonNull(expected, "Expected inventory count");
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                requireStockDocumentDate(connection, expected.value().draft().date());
+                return new NormalizedInventoryCount(connection, company.id()).create(expected.value());
+            });
+        }
+
         /** Lists stored inventory or outbound delivery headers for the active company. Run off EDT. */
         public List<HistoryHeader> stockHistory(HistoryKind kind) throws SQLException {
             return readSelection(connection -> new NormalizedStockDocumentStore(connection).history(company.id(), kind));
@@ -405,6 +434,33 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public Optional<HistoryDocument> stockHistoryDocument(HistoryKind kind, long id) throws SQLException {
             return readSelection(connection -> new NormalizedStockDocumentStore(connection)
                     .historyDocument(company.id(), kind, id));
+        }
+
+        /** Immutable preview bound to the exact company/year selection that read it. */
+        public final class OutboundDeliveryPreview {
+            private final NormalizedOutboundDelivery.Preview value;
+
+            private OutboundDeliveryPreview(NormalizedOutboundDelivery.Preview value) { this.value = value; }
+            public NormalizedOutboundDelivery.Preview value() { return value; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads a standalone dispatch preview without writing. Run off EDT. */
+        public OutboundDeliveryPreview previewOutboundDelivery(NormalizedOutboundDelivery.Draft draft) throws SQLException {
+            return readSelection(connection -> {
+                requireStockDocumentDate(connection, draft.date());
+                return new OutboundDeliveryPreview(new NormalizedOutboundDelivery(connection, company.id()).preview(draft));
+            });
+        }
+
+        /** Saves the confirmed dispatch after an exact reread inside the write transaction. Run off EDT. */
+        public NormalizedOutboundDelivery.Created createOutboundDelivery(OutboundDeliveryPreview expected) throws SQLException {
+            Objects.requireNonNull(expected, "Expected outbound delivery");
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                requireStockDocumentDate(connection, expected.value().draft().date());
+                return new NormalizedOutboundDelivery(connection, company.id()).create(expected.value());
+            });
         }
 
         /** Reads all-time stock counts for this company without writing. Run off EDT. */
@@ -430,7 +486,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public NormalizedPurchaseReceipt.Pending createPurchase(NormalizedPurchaseReceipt.OrderDraft draft)
                 throws SQLException {
             return writeSelection(true, connection -> {
-                requirePurchaseDate(connection, draft.date());
+                requireStockDocumentDate(connection, draft.date());
                 return new NormalizedPurchaseReceipt(connection, company.id()).create(draft);
             });
         }
@@ -446,7 +502,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 LocalDate date, List<Integer> amounts) throws SQLException {
             var reviewedAmounts = List.copyOf(amounts);
             return writeSelection(true, connection -> {
-                requirePurchaseDate(connection, date);
+                requireStockDocumentDate(connection, date);
                 return new NormalizedPurchaseReceipt(connection, company.id()).receive(expected, date, reviewedAmounts);
             });
         }
@@ -460,7 +516,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
-        private void requirePurchaseDate(Connection connection, LocalDate date) throws SQLException {
+        private void requireStockDocumentDate(Connection connection, LocalDate date) throws SQLException {
             yearAccounting(connection, this, company.id());
             if (date == null || year.from() == null || year.to() == null || date.isBefore(year.from()) || date.isAfter(year.to())) {
                 throw new IllegalArgumentException("Datumet måste ligga i valt räkenskapsår.");
