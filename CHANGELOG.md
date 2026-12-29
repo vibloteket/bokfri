@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Format 3**: Stöd i datalagret för ett obokfört leverantörsfakturautkast per verifierad inleverans, utan att lagret räknas upp igen. Inget nytt GUI-kommando.
 - **Fakturaunderlag i skyddat format 3-läge**: Granska mottagna antal och belopp till lagrat orderpris för en vald inleverans, utan att skapa en faktura eller beräkna moms.
 - **Inleveranshistorik i skyddat format 3-läge**: Se sparade inleveranser per inköpsorder, även när ordern är färdig. Äldre inleveranser visas utan gissade orderrader.
 - **Inköp i skyddat format 3-läge**: Skapa en inköpsorder med flera lagerartiklar, ta emot hela ordern eller delar av den och se kvarstående antal per orderrad. Inleveransen bokför ingen faktura.

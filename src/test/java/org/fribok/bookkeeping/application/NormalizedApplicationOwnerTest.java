@@ -9,6 +9,7 @@ import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierDocument
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Line;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Stock;
+import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoiceDraft.Input;
 import org.junit.jupiter.api.Test;
 
 import se.swedsoft.bookkeeping.data.*;
@@ -734,6 +735,84 @@ class NormalizedApplicationOwnerTest {
             }
             f.anchor.commit();
             assertThrows(IllegalArgumentException.class, () -> active.purchaseInvoicePreview(order.id(), first.deliveryId()));
+        }
+    }
+
+    @Test
+    void receiptDraftIsStockNeutralAndLinkedOnceAfterReopen(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)
+            throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("receipt-invoice");
+        long orderId;
+        long deliveryId;
+        long invoiceId;
+        var date = LocalDate.of(2026, 3, 1);
+        var input = new Input(date, date.plusDays(30), "EXT-42", new BigDecimal("5.25"), 4010, "SEK", BigDecimal.ONE);
+        try (var guard = new LegacyGuard()) {
+            try (var f = new Fixture(url); var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPurchases(f);
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("INSERT INTO currency(code,exchange_rate) VALUES ('SEK',1)");
+                }
+                f.anchor.commit();
+                var selected = owner.select(71, 11);
+                var order = selected.createPurchase(purchaseDraft());
+                orderId = order.id();
+                var remaining = selected.receivePurchase(order, date, List.of(2)).remainingOrder();
+                deliveryId = selected.purchaseHistory(orderId).getFirst().deliveryId();
+                var preview = selected.purchaseInvoicePreview(orderId, deliveryId);
+                var stock = selected.purchaseStock("ITEM");
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("ALTER TABLE purchase_receipt_invoice ADD CONSTRAINT test_link CHECK(indelivery_id<0)");
+                }
+                f.anchor.commit();
+                var before = f.snapshot();
+                assertThrows(SQLException.class, () -> selected.createReceiptInvoiceDraft(preview, input));
+                assertEquals(before, f.snapshot());
+                assertFalse(owner.isBlocked());
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("ALTER TABLE purchase_receipt_invoice DROP CONSTRAINT test_link");
+                    sql.executeUpdate("UPDATE purchase_order_row SET unit_price=11 WHERE purchase_order_id=" + orderId);
+                }
+                f.anchor.commit();
+                assertThrows(IllegalArgumentException.class, () -> selected.createReceiptInvoiceDraft(preview, input));
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("UPDATE purchase_order_row SET unit_price=10.50 WHERE purchase_order_id=" + orderId);
+                }
+                f.anchor.commit();
+                var created = selected.createReceiptInvoiceDraft(preview, input);
+                invoiceId = created.id();
+                assertEquals(0, new BigDecimal("26.25").compareTo(created.total()));
+                assertEquals(stock, selected.purchaseStock("ITEM"));
+                assertEquals(remaining, selected.pendingPurchases().getFirst());
+                assertEquals(before.get("VOUCHER"), f.snapshot().get("VOUCHER"));
+                assertThrows(SQLException.class, () -> new NormalizedSupplierInvoiceStore(f.anchor)
+                        .validateSupplierInvoiceDeletion(71, created.id()));
+                var foreign = owner.select(72, 12);
+                assertThrows(IllegalArgumentException.class, () -> foreign.createReceiptInvoiceDraft(preview, input));
+            }
+            String existing = url + ";ifexists=true;shutdown=true";
+            try (var db = DriverManager.getConnection(existing, "SA", "");
+                    var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""), CLOCK)) {
+                var invoice = new NormalizedSupplierInvoiceStore(db).findSupplierInvoice(71, invoiceId).orElseThrow().document();
+                assertFalse(invoice.isEntered());
+                assertFalse(invoice.isStockInfluencing());
+                assertEquals("ITEM", invoice.getRows().getFirst().getProductNr());
+                assertEquals(2, invoice.getRows().getFirst().getQuantity());
+                assertEquals("EXT-42", invoice.getReferencenumber());
+                var selected = owner.select(71, 11);
+                var preview = selected.purchaseInvoicePreview(orderId, deliveryId);
+                assertThrows(IllegalArgumentException.class, () -> selected.createReceiptInvoiceDraft(preview, input));
+                assertEquals(new Stock("ITEM", 4, 6), selected.purchaseStock("ITEM"));
+                var remaining = selected.pendingPurchases().getFirst();
+                selected.receivePurchase(remaining, date.plusDays(1));
+                var next = selected.purchaseHistory(orderId).getLast();
+                assertNotEquals(deliveryId, next.deliveryId());
+                var secondInput = new Input(date.plusDays(1), date.plusDays(31), "EXT-43", BigDecimal.ZERO,
+                        4010, "SEK", BigDecimal.ONE);
+                assertNotEquals(invoiceId, selected.createReceiptInvoiceDraft(
+                        selected.purchaseInvoicePreview(orderId, next.deliveryId()), secondInput).id());
+                assertEquals(new Stock("ITEM", 7, 3), selected.purchaseStock("ITEM"));
+            }
         }
     }
 
