@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Multi-line purchase orders and full receipts; no accounting or invoice writes. */
+/** Multi-line purchase orders and partial receipts; no accounting or invoice writes. */
 public final class NormalizedPurchaseReceipt {
     public record Line(String product, int quantity, BigDecimal unitPrice) {
         public Line {
@@ -31,12 +31,17 @@ public final class NormalizedPurchaseReceipt {
     public record OrderDraft(String supplier, LocalDate date, List<Line> lines) {
         public OrderDraft { lines = List.copyOf(lines); }
     }
-    public record Pending(long id, int number, LocalDate date, String supplier, List<Line> lines) {
+    public record Progress(int rowNumber, Line line, int received) {
+        public int remaining() { return line.quantity() - received; }
+    }
+    public record Pending(long id, int number, LocalDate date, String supplier, List<Progress> lines,
+            LocalDate lastReceiptDate) {
         public Pending { lines = List.copyOf(lines); }
+        public List<Integer> remaining() { return lines.stream().map(Progress::remaining).toList(); }
         @Override public String toString() { return number + " / " + date + " / " + supplier; }
     }
     public record Stock(String product, int onHand, int ordered) {}
-    public record Receipt(int number, List<Stock> stock) {
+    public record Receipt(int number, List<Stock> stock, Pending remainingOrder) {
         public Receipt { stock = List.copyOf(stock); }
     }
 
@@ -58,7 +63,11 @@ public final class NormalizedPurchaseReceipt {
     private List<Pending> pending(Long id) throws SQLException {
         var result = new ArrayList<Pending>();
         String sqlText = """
-                SELECT o.id,o.number,o.order_date,o.supplier_number,r.product_number,r.quantity,r.unit_price
+                SELECT o.id,o.number,o.order_date,o.supplier_number,r.product_number,r.quantity,r.unit_price,r.row_number,
+                       COALESCE((SELECT SUM(l.quantity) FROM purchase_receipt_line l
+                           WHERE l.purchase_order_id=o.id AND l.order_row_number=r.row_number),0),
+                       (SELECT MAX(d.delivery_date) FROM purchase_receipt_line l
+                           JOIN indelivery d ON d.id=l.indelivery_id WHERE l.purchase_order_id=o.id)
                 FROM purchase_receipt p JOIN purchase_order o ON o.id=p.purchase_order_id
                 JOIN company c ON c.id=p.company_id
                 JOIN purchase_order_row r ON r.purchase_order_id=o.id
@@ -79,12 +88,19 @@ public final class NormalizedPurchaseReceipt {
                     int number = row.getInt(2);
                     var date = row.getObject(3, LocalDate.class);
                     String supplier = row.getString(4);
-                    var lines = new ArrayList<Line>();
+                    var lastReceipt = row.getObject(10, LocalDate.class);
+                    var lines = new ArrayList<Progress>();
+                    boolean valid = true;
                     do {
-                        lines.add(new Line(row.getString(5), row.getInt(6), row.getBigDecimal(7)));
+                        var line = new Line(row.getString(5), row.getInt(6), row.getBigDecimal(7));
+                        long received = row.getLong(9);
+                        if (received < 0 || received > line.quantity()) valid = false;
+                        else lines.add(new Progress(row.getInt(8), line, (int) received));
                         hasRow = row.next();
                     } while (hasRow && row.getLong(1) == orderId);
-                    result.add(new Pending(orderId, number, date, supplier, lines));
+                    if (valid && lines.stream().anyMatch(line -> line.remaining() > 0)) {
+                        result.add(new Pending(orderId, number, date, supplier, lines, lastReceipt));
+                    }
                 }
             }
         }
@@ -149,17 +165,31 @@ public final class NormalizedPurchaseReceipt {
             insert.setLong(1, id);
             if (insert.executeUpdate() != 1) throw new SQLException("Inköpsordern kunde inte registreras för inleverans.");
         }
-        return new Pending(id, order.getNumber(), draft.date(), supplier.getNumber(), draft.lines());
+        return pending(id).stream().findFirst().orElseThrow(() -> new SQLException("Inköpsordern kunde inte läsas tillbaka."));
     }
 
-    /** Receives the full reviewed quantity exactly once and verifies the resulting stock projection. */
-    public Receipt receive(Pending expected, LocalDate date) throws SQLException {
+    /** Receives the requested quantities in reviewed row order and verifies stock for every affected article. */
+    public Receipt receive(Pending expected, LocalDate date, List<Integer> amounts) throws SQLException {
         requireTransaction();
         if (!pending(expected.id()).contains(expected)) {
             throw new IllegalArgumentException("Ordern har ändrats eller är redan inlevererad. Läs in igen.");
         }
-        if (date.isBefore(expected.date())) throw new IllegalArgumentException("Inleveransdatum får inte vara före orderdatum.");
-        var quantities = quantities(expected.lines());
+        if (date.isBefore(expected.date()) || (expected.lastReceiptDate() != null && date.isBefore(expected.lastReceiptDate()))) {
+            throw new IllegalArgumentException("Inleveransdatum får inte vara före orderdatum eller tidigare inleverans.");
+        }
+        if (amounts.size() != expected.lines().size()) throw new IllegalArgumentException("Ange antal för varje orderrad.");
+        var quantities = new LinkedHashMap<String, Integer>();
+        boolean complete = true;
+        for (int i = 0; i < amounts.size(); i++) {
+            int amount = amounts.get(i);
+            var line = expected.lines().get(i);
+            if (amount < 0 || amount > line.remaining()) {
+                throw new IllegalArgumentException("Mottaget antal får inte överstiga kvarstående antal på raden.");
+            }
+            if (amount != line.remaining()) complete = false;
+            if (amount > 0) quantities.merge(line.line().product(), amount, NormalizedPurchaseReceipt::checkedSum);
+        }
+        if (quantities.isEmpty()) throw new IllegalArgumentException("Ange ett positivt antal på minst en rad.");
         var products = registers.getProducts(company);
         var selected = new LinkedHashMap<String, SSProduct>();
         for (String number : quantities.keySet()) selected.put(number, product(products, number));
@@ -175,24 +205,32 @@ public final class NormalizedPurchaseReceipt {
         delivery.setNumber(nextNumber("indelivery", null));
         delivery.setLocalDate(date);
         delivery.setText("Inköpsorder " + expected.number());
-        for (var line : expected.lines()) {
+        for (int i = 0; i < amounts.size(); i++) {
+            if (amounts.get(i) == 0) continue;
             var row = new SSIndeliveryRow();
-            row.setProductNr(line.product());
-            row.setChange(line.quantity());
+            row.setProductNr(expected.lines().get(i).line().product());
+            row.setChange(amounts.get(i));
             delivery.getRows().add(row);
         }
         long id = new NormalizedStockDocumentStore(sql).addIndelivery(company, delivery);
-        try (var link = sql.prepareStatement("UPDATE purchase_receipt SET indelivery_id=? WHERE purchase_order_id=? "
-                    + "AND indelivery_id IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)");
-             var close = sql.prepareStatement("UPDATE purchase_order SET stock_influencing=FALSE WHERE id=? "
-                    + "AND stock_influencing AND invoice_number IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
-            link.setLong(1, id);
-            link.setLong(2, expected.id());
-            link.setInt(3, company);
-            close.setLong(1, expected.id());
-            close.setInt(2, company);
-            if (link.executeUpdate() != 1 || close.executeUpdate() != 1) throw new SQLException("Ordern kunde inte avslutas.");
+        try (var insert = sql.prepareStatement("""
+                INSERT INTO purchase_receipt_line(purchase_order_id,order_row_number,company_id,indelivery_id,
+                    delivery_row_number,quantity) SELECT ?,?,id,?,?,? FROM company WHERE legacy_id=?
+                """)) {
+            int deliveryRow = 0;
+            for (int i = 0; i < amounts.size(); i++) {
+                int amount = amounts.get(i);
+                if (amount == 0) continue;
+                insert.setLong(1, expected.id());
+                insert.setInt(2, expected.lines().get(i).rowNumber());
+                insert.setLong(3, id);
+                insert.setInt(4, deliveryRow++);
+                insert.setInt(5, amount);
+                insert.setInt(6, company);
+                if (insert.executeUpdate() != 1) throw new SQLException("Inleveransraden kunde inte kopplas till ordern.");
+            }
         }
+        if (complete) closeOrder(expected.id(), id);
         var after = new NormalizedStockStore(sql).read(company, products);
         for (var stock : expectedStock) {
             var product = selected.get(stock.product());
@@ -200,7 +238,23 @@ public final class NormalizedPurchaseReceipt {
                 throw new SQLException("Lagersaldot kunde inte verifieras för artikel " + stock.product());
             }
         }
-        return new Receipt(delivery.getNumber(), expectedStock);
+        Pending remaining = complete ? null : pending(expected.id()).stream().findFirst()
+                .orElseThrow(() -> new SQLException("Orderns kvarstående antal kunde inte verifieras."));
+        return new Receipt(delivery.getNumber(), expectedStock, remaining);
+    }
+
+    private void closeOrder(long orderId, long deliveryId) throws SQLException {
+        try (var link = sql.prepareStatement("UPDATE purchase_receipt SET indelivery_id=? WHERE purchase_order_id=? "
+                    + "AND indelivery_id IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)");
+             var close = sql.prepareStatement("UPDATE purchase_order SET stock_influencing=FALSE WHERE id=? "
+                    + "AND stock_influencing AND invoice_number IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
+            link.setLong(1, deliveryId);
+            link.setLong(2, orderId);
+            link.setInt(3, company);
+            close.setLong(1, orderId);
+            close.setInt(2, company);
+            if (link.executeUpdate() != 1 || close.executeUpdate() != 1) throw new SQLException("Ordern kunde inte avslutas.");
+        }
     }
 
     private static Map<String, Integer> quantities(List<Line> lines) {

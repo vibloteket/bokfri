@@ -389,9 +389,16 @@ fail-closed repository boundaries, not a new claim of complete business validati
   the increase in on-hand stock and matching decrease in ordered stock per article.
   Repeated article numbers are summed for stock checks without merging document rows. Existing
   orders have no receipt tracking and stay untouched. There is no invoice posting,
-  partial receipt, cancellation, editing, import, or normal startup integration.
-  The guarded workspace requires V23 explicitly; it does not upgrade a V22 catalog
-  on open. The existing current-schema requirement for normalized restore also applies.
+  cancellation, editing, import, or normal startup integration.
+  The workspace and normalized restore require the current schema; opening does
+  not upgrade older catalogs.
+- [x] V24 adds partial receipts to the guarded purchasing tab. The review shows
+  ordered, previously received and remaining quantities per order row. Explicit
+  positive receipts write delivery rows and their scoped allocations atomically;
+  stale reviews and over-receipts are refused. Ordered stock falls by the quantity
+  delivered and the order closes only when all rows are complete. Existing V23
+  completed orders stay closed; no allocation history is inferred. Pre-V24 stock
+  reads keep their old behavior. Normal startup and invoice conversion are unchanged.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

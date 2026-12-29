@@ -630,6 +630,47 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void partialPurchaseTracksRepeatedArticlesByRowAndRefusesStaleOrExcessReceipts() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            var selected = owner.select(71, 11);
+            var date = LocalDate.of(2026, 3, 1);
+            var order = selected.createPurchase(new OrderDraft("SUP", date,
+                    List.of(new Line("ITEM", 5, BigDecimal.TEN), new Line("ITEM", 1, BigDecimal.ONE))));
+            var before = f.snapshot();
+            for (var invalid : List.of(List.of(0, 0), List.of(-1, 0), List.of(1), List.of(1, 2))) {
+                assertThrows(IllegalArgumentException.class, () -> selected.receivePurchase(order, date, invalid));
+            }
+            assertEquals(before, f.snapshot());
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE purchase_receipt_line ADD CONSTRAINT test_second_allocation CHECK(order_row_number<>1)");
+            }
+            f.anchor.commit();
+            assertThrows(SQLException.class, () -> selected.receivePurchase(order, date, List.of(2, 1)));
+            assertEquals(before, f.snapshot());
+            assertFalse(owner.isBlocked());
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("ALTER TABLE purchase_receipt_line DROP CONSTRAINT test_second_allocation");
+            }
+            f.anchor.commit();
+            var partial = selected.receivePurchase(order, date.plusDays(2), List.of(2, 1));
+            assertEquals(List.of(new Stock("ITEM", 5, 6)), partial.stock());
+            var pending = partial.remainingOrder();
+            assertEquals(List.of(3, 0), pending.remaining());
+            assertEquals(pending, selected.pendingPurchases().getFirst());
+            assertThrows(IllegalArgumentException.class, () -> selected.receivePurchase(order, date.plusDays(2), List.of(2, 1)));
+            assertThrows(IllegalArgumentException.class, () -> selected.receivePurchase(pending, date, List.of(3, 0)));
+            assertThrows(IllegalArgumentException.class, () -> selected.receivePurchase(pending, date.plusDays(2), List.of(3, 1)));
+            var completed = selected.receivePurchase(pending, date.plusDays(3));
+            assertEquals(List.of(new Stock("ITEM", 8, 3)), completed.stock());
+            assertNull(completed.remainingOrder());
+            assertTrue(selected.pendingPurchases().isEmpty());
+            assertEquals("3", f.value("SELECT COUNT(*) FROM purchase_receipt_line"));
+        }
+    }
+
     private static OrderDraft purchaseDraft() {
         return new OrderDraft("SUP", LocalDate.of(2026, 3, 1), List.of(new Line("ITEM", 5, new BigDecimal("10.50"))));
     }

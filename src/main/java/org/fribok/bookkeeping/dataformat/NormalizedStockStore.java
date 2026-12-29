@@ -31,8 +31,14 @@ public final class NormalizedStockStore {
         sales(company, "customer_invoice", "invoice_id", "stock_influencing=TRUE", true, -1, register, quantity);
         sales(company, "customer_credit_invoice", "credit_invoice_id", "stock_influencing=TRUE", true, 1,
                 register, quantity);
+        String orderedAmount = "r.quantity";
+        // Pre-V24 catalogs keep the original projection. New allocations affect only their order row.
+        try (var tables = connection.getMetaData().getTables(null, "PUBLIC", "PURCHASE_RECEIPT_LINE", null)) {
+            if (tables.next()) orderedAmount += " - COALESCE((SELECT SUM(l.quantity) FROM purchase_receipt_line l"
+                    + " WHERE l.purchase_order_id=d.id AND l.order_row_number=r.row_number),0)";
+        }
         sales(company, "purchase_order", "purchase_order_id", "invoice_number IS NULL AND stock_influencing=TRUE",
-                false, 1, register, ordered);
+                false, 1, register, ordered, orderedAmount);
         sales(company, "supplier_invoice", "supplier_invoice_id", "stock_influencing=TRUE", false, 1,
                 register, quantity);
         sales(company, "supplier_credit_invoice", "supplier_credit_invoice_id", "stock_influencing=TRUE", false, -1,
@@ -45,7 +51,12 @@ public final class NormalizedStockStore {
 
     private void sales(int company, String table, String parent, String filter, boolean stockOnly, int sign,
             Map<String, SSProduct> products, Map<String, Integer> counts) throws SQLException {
-        query(company, table, parent, "quantity", filter, (number, value) -> {
+        sales(company, table, parent, filter, stockOnly, sign, products, counts, "r.quantity");
+    }
+
+    private void sales(int company, String table, String parent, String filter, boolean stockOnly, int sign,
+            Map<String, SSProduct> products, Map<String, Integer> counts, String amount) throws SQLException {
+        query(company, table, parent, amount, filter, (number, value) -> {
             SSProduct product = products.get(number);
             if (stockOnly && product == null) return;
             if (product != null && product.isParcel()) {
@@ -60,13 +71,13 @@ public final class NormalizedStockStore {
 
     private void changes(int company, String table, String parent, int sign, Map<String, Integer> counts)
             throws SQLException {
-        query(company, table, parent, "change_quantity", "TRUE", (number, value) ->
+        query(company, table, parent, "r.change_quantity", "TRUE", (number, value) ->
                 counts.merge(number, sign * value.intValueExact(), Integer::sum));
     }
 
     private void query(int company, String table, String parent, String amount, String filter, StockRow consumer)
             throws SQLException {
-        String sql = "SELECT r.product_number,r." + amount + " FROM " + table + " d JOIN company c ON c.id=d.company_id"
+        String sql = "SELECT r.product_number," + amount + " FROM " + table + " d JOIN company c ON c.id=d.company_id"
                 + " JOIN " + table + "_row r ON r." + parent + "=d.id WHERE c.legacy_id=? AND (" + filter + ")"
                 + " ORDER BY d.legacy_id,r.row_number";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
