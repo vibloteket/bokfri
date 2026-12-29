@@ -516,7 +516,7 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
-    private static void writeSupplierWorkbook(java.nio.file.Path file, List<String> numbers) throws Exception {
+    static void writeSupplierWorkbook(java.nio.file.Path file, List<String> numbers) throws Exception {
         try (var output = java.nio.file.Files.newOutputStream(file);
                 var workbook = new org.dhatim.fastexcel.Workbook(output, "Bokfri", "1.1")) {
             var sheet = workbook.newWorksheet("Leverantörer");
