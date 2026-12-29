@@ -2,6 +2,7 @@ package org.fribok.bookkeeping.gui.application;
 
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryOrder;
+import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryRow;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Line;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Pending;
@@ -68,6 +69,9 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     private final JComboBox<HistoryOrder> historyOrders = new JComboBox<>();
     private final JButton loadHistory = button("history-load");
     private final JButton showHistory = button("history-show");
+    private final JButton invoicePreview = button("invoice-preview");
+    private final JTable historyTable;
+    private List<HistoryRow> displayedHistory = List.of();
     private final JLabel historyOrderStatus = new JLabel();
     private final DefaultTableModel historyRows = new DefaultTableModel(new Object[] {text("history-delivery"),
             text("receipt-date"), text("history-order-row"), text("product"), text("quantity")}, 0) {
@@ -109,6 +113,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         addField(form, "order-date", orderDate);
         form.add(addLine);
         form.add(balance);
+        historyTable = new JTable(historyRows);
         var purchasing = new JPanel(new BorderLayout(8, 8));
         purchasing.add(form, BorderLayout.NORTH);
         var center = new JPanel(new GridLayout(2, 1, 8, 8));
@@ -201,17 +206,19 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         actions.add(loadHistory);
         actions.add(historyOrders);
         actions.add(showHistory);
+        actions.add(invoicePreview);
         panel.add(actions, BorderLayout.NORTH);
-        var table = new JTable(historyRows);
-        table.setName("purchase-history-table");
-        panel.add(new JScrollPane(table), BorderLayout.CENTER);
+        historyTable.setName("purchase-history-table");
+        historyTable.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        historyTable.getSelectionModel().addListSelectionListener(event -> controls());
+        panel.add(new JScrollPane(historyTable), BorderLayout.CENTER);
         var historyNotes = new JPanel(new GridLayout(2, 1));
         historyOrderStatus.setName("purchase-history-order-status");
         historyNotes.add(historyOrderStatus);
         historyNotes.add(new JLabel(text("history-legend")));
         panel.add(historyNotes, BorderLayout.SOUTH);
         historyOrders.addActionListener(event -> {
-            historyRows.setRowCount(0);
+            clearHistory();
             var order = (HistoryOrder) historyOrders.getSelectedItem();
             historyOrderStatus.setText(order != null && order.remainderCancelled() ? text("cancelled-history") : "");
             controls();
@@ -229,14 +236,44 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         showHistory.addActionListener(event -> {
             if (!available() || !(historyOrders.getSelectedItem() instanceof HistoryOrder order)) return;
             var lease = selection;
-            historyRows.setRowCount(0);
+            clearHistory();
             run(lease, () -> lease.purchaseHistory(order.id()), rows -> {
+                displayedHistory = rows;
                 for (var row : rows) historyRows.addRow(new Object[] {row.number(), row.date(),
                         row.orderRow() == null ? null : (long) row.orderRow() + 1, row.product(), row.quantity()});
                 status.setText(text(rows.isEmpty() ? "history-empty" : "history-tab"));
             });
         });
+        invoicePreview.addActionListener(event -> previewInvoice());
         return panel;
+    }
+
+    private void clearHistory() {
+        displayedHistory = List.of();
+        historyRows.setRowCount(0);
+    }
+
+    private boolean hasHistoryRow() {
+        int row = historyTable.getSelectedRow();
+        return row >= 0 && row < displayedHistory.size();
+    }
+
+    private void previewInvoice() {
+        if (!available() || !hasHistoryRow() || !(historyOrders.getSelectedItem() instanceof HistoryOrder order)) return;
+        long delivery = displayedHistory.get(historyTable.getSelectedRow()).deliveryId();
+        var lease = selection;
+        run(lease, () -> lease.purchaseInvoicePreview(order.id(), delivery), preview -> {
+            String currency = preview.currency() == null ? text("invoice-no-currency") : preview.currency();
+            String header = MessageFormat.format(text("invoice-header"), Integer.toString(preview.orderNumber()),
+                    Integer.toString(preview.deliveryNumber()), preview.deliveryDate(), preview.supplierNumber(), currency);
+            String lines = preview.rows().stream().map(row -> MessageFormat.format(text("invoice-line"),
+                    Long.toString((long) row.orderRow() + 1), row.product(), Integer.toString(row.quantity()),
+                    row.unitPrice().toPlainString(), row.amount().stripTrailingZeros().toPlainString()))
+                    .collect(Collectors.joining("\n"));
+            status.setText(header + "\n" + lines + "\n" + MessageFormat.format(text("invoice-subtotal"),
+                    preview.subtotal().stripTrailingZeros().toPlainString(), currency));
+            status.setCaretPosition(0);
+        });
     }
 
     private void addLine() {
@@ -292,7 +329,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
                 amounts.add(Integer.parseInt(receiptRows.getValueAt(i, 4).toString().strip()));
             }
             run(lease, () -> lease.receivePurchase(order, date, amounts), receipt -> {
-                historyRows.setRowCount(0);
+                clearHistory();
                 orders.removeAllItems();
                 if (receipt.remainingOrder() != null) orders.addItem(receipt.remainingOrder());
                 String statusKey = receipt.remainingOrder() == null ? "received" : "received-partial";
@@ -325,7 +362,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         selection = lease;
         cancellation = null;
         historyOrders.removeAllItems();
-        historyRows.setRowCount(0);
+        clearHistory();
         orders.removeAllItems();
         draft.clear();
         for (var field : fields()) field.setText("");
@@ -358,6 +395,8 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         loadHistory.setEnabled(enabled);
         historyOrders.setEnabled(enabled && historyOrders.getItemCount() > 0);
         showHistory.setEnabled(enabled && historyOrders.getSelectedIndex() >= 0);
+        historyTable.setEnabled(enabled);
+        invoicePreview.setEnabled(enabled && historyOrders.getSelectedIndex() >= 0 && hasHistoryRow());
         review.setEnabled(receiving && cancellation == null);
         fillRemaining.setEnabled(receiving && cancellation == null);
         receive.setEnabled(receiving && cancellation == null);

@@ -411,6 +411,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   explicit confirmation. No delivery, allocation or accounting rows change. The
   closed order stays in receipt history with its remainder marked cancelled. Uses
   the existing tracked-order state; no schema update or legacy-order changes.
+- [x] Preview a selected delivery from receipt history using recorded V24 row
+  allocations and stored order prices. Refuse missing or inconsistent links and
+  already invoice-linked orders. Show an exact subtotal in the stored order
+  currency (or explicitly unspecified). No VAT, invoice, or stock writes.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
