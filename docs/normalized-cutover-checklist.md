@@ -132,6 +132,26 @@ source/fixture evidence and an acceptance test.
 
 - [ ] Expand each matrix row into its GUI actions and required repository/service
   operations; explicitly list missing operations rather than assuming CLI parity.
+#### Priority action audit: registers, purchasing and corrections
+
+This audit separates the ordinary desktop from the guarded workspace and the
+format-3 CLI. It records reachable actions on `main` after #426 and #434, not
+capabilities of open PRs or proof of end-to-end parity.
+
+| Action | Ordinary desktop path | Guarded format 3 / CLI | Evidence still needed before cutover |
+| --- | --- | --- | --- |
+| Open an existing company or initialize a new catalogue | `Bookkeeping.startupDatabase` uses `DataFormatManager.checkAndInitialize` and then `SSDB.startupLocal`; the legacy opener rejects format 3 and new catalogues use format 2 | `BokfriRuntime.open` detects and opens existing format 3 without starting the legacy store; `NormalizedDocumentWorkspace` has no production desktop caller | Install a production format-3 owner without falling through to legacy startup; verify packaged first run and migration separately |
+| Register maintenance and spreadsheets | `SSCustomerFrame`, `SSSupplierFrame` and `SSProductFrame` still read and delete through `SSDB`; `SSSpreadsheetExchange` reads and applies register imports through the same singleton | Guarded supplier creation and selected supplier fields; article base description only. CLI customer/supplier/product commands list, show, create and exchange spreadsheets via `BokfriRuntime` and the normalized register store when opened on format 3 | Port desktop create/edit/delete and spreadsheet flows not covered by the guarded panels. Verify duplicate and historical keys, numbering, field preservation and failed imports before claiming parity |
+| Purchase order, receipt and stock | `SSPurchaseOrderFrame` and `SSIndeliveryFrame` still use legacy order/delivery queries and deletes; `SSInventoryDialog` writes through `SSDB` | Guarded tracked multi-line orders, partial/full receipt, remainder cancellation, receipt history and read-only invoice basis. The stock projection is per article; this is not a general inventory editor | Exercise migrated orders and supported corrections without guessing allocations for older receipts. Port inventory and outbound delivery workflows and compare ordered/on-hand quantities after restart |
+| Accounting corrections | Ordinary screens still run on the legacy bootstrap | `NormalizedVoucherReversalPanel` explicitly reverses eligible standalone vouchers. Guarded document workspaces provide supplier/customer credit workflows; CLI `voucher` has no general reversal command | Keep direct booked edits distinct from a new reversal or credit. Verify journal/VAT, dimensions, totals and rollback against equivalent legacy cases across restarts |
+| Periodic series and own reports | `SSPeriodicInvoiceDialog` and `SSOwnReportDialog` still write through `SSDB` | Guarded installment generation and report title editing; own-report CLI reads and exports PDF | Port full series lifecycle and report definition editing; confirm the generated documents, totals and output after reopen |
+| Backup and recovery | Ordinary desktop still opens only legacy storage | Guarded `NormalizedBackupDialog` backs up or restores to a copy; CLI `backup verify/restore --normalized-only` rejects legacy metadata, and restore requires a new target directory | Keep restore-to-copy distinct from activating a recovered catalogue. Prove normal desktop backup, recovery and subsequent restart using packaged builds |
+
+Next implementation candidate: a guarded spreadsheet import for one register,
+with an explicit company-scoped preview, stale and duplicate checks, and an
+all-or-nothing transaction. Reuse parsing where possible, not the legacy Swing
+import callback. Keep the remaining G1–G4 items open.
+
 - [x] Read supplier contacts by stable SQL identity and update only the two phone
   fields and email after an exact scoped snapshot check in a caller-owned serializable
   transaction. A file test verifies duplicate numbers, IDs above 32 bits, null/blank
@@ -415,6 +435,18 @@ fail-closed repository boundaries, not a new claim of complete business validati
   allocations and stored order prices. Refuse missing or inconsistent links and
   already invoice-linked orders. Show an exact subtotal in the stored order
   currency (or explicitly unspecified). No VAT, invoice, or stock writes.
+- [x] V25 provides a selection-scoped service to create an unbooked supplier
+  invoice from a reviewed V24 delivery. Re-read the exact receipt and order
+  prices/rate in the save transaction, require explicit invoice inputs, and
+  persist a unique company-scoped delivery-to-invoice link. Neither ordered
+  stock nor on-hand stock changes, and later deliveries on the same order remain
+  independent. The linked invoice cannot be deleted through the generic route.
+- [x] In receipt history, fetch the verified basis, enter invoice details,
+  review the exact total and explicitly confirm the unbooked draft. Changing
+  the inputs or the selected delivery invalidates confirmation. A successful
+  save refreshes the supplier invoice list. Receipt history shows the linked
+  invoice number (or its SQL ID if the number is absent), and disables the draft
+  entry point for linked deliveries. No posting or unlink/reversal UI.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
