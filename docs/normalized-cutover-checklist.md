@@ -447,6 +447,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   save refreshes the supplier invoice list. Receipt history shows the linked
   invoice number (or its SQL ID if the number is absent), and disables the draft
   entry point for linked deliveries. No posting or unlink/reversal UI.
+- [x] The guarded selection supports a write-free supplier XLSX preview and
+  atomic creation of the reviewed batch. Invalid rows, reused numbers (including
+  historical references), and stale payment numbering prevent the entire import.
+  The GUI and existing CLI imports are unchanged.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
