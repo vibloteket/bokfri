@@ -46,7 +46,7 @@ public final class NormalizedPurchaseReceipt {
     }
 
     /** Tracked orders remain selectable after their final delivery. */
-    public record HistoryOrder(long id, Integer number, LocalDate date, String supplier) {
+    public record HistoryOrder(long id, Integer number, LocalDate date, String supplier, boolean remainderCancelled) {
         @Override public String toString() { return id + " : " + number + " / " + date + " / " + supplier; }
     }
 
@@ -120,14 +120,15 @@ public final class NormalizedPurchaseReceipt {
     public List<HistoryOrder> historyOrders() throws SQLException {
         var result = new ArrayList<HistoryOrder>();
         try (var query = sql.prepareStatement("""
-                SELECT o.id,o.number,o.order_date,o.supplier_number
+                SELECT o.id,o.number,o.order_date,o.supplier_number,
+                       (p.indelivery_id IS NULL AND o.invoice_number IS NULL AND NOT o.stock_influencing)
                 FROM purchase_receipt p JOIN purchase_order o ON o.id=p.purchase_order_id
                 JOIN company c ON c.id=p.company_id WHERE c.legacy_id=? ORDER BY o.id DESC
                 """)) {
             query.setInt(1, company);
             try (var rows = query.executeQuery()) {
                 while (rows.next()) result.add(new HistoryOrder(rows.getLong(1), rows.getObject(2, Integer.class),
-                        rows.getObject(3, LocalDate.class), rows.getString(4)));
+                        rows.getObject(3, LocalDate.class), rows.getString(4), rows.getBoolean(5)));
             }
         }
         return List.copyOf(result);
@@ -300,17 +301,56 @@ public final class NormalizedPurchaseReceipt {
         return new Receipt(delivery.getNumber(), expectedStock, remaining);
     }
 
+    /** Cancels only the outstanding quantities on the reviewed order; no delivery or ledger writes. */
+    public List<Stock> cancelRemainder(Pending expected) throws SQLException {
+        requireTransaction();
+        if (!pending(expected.id()).contains(expected)) {
+            throw new IllegalArgumentException("Ordern har ändrats eller är redan avslutad. Läs in igen.");
+        }
+        var quantities = new LinkedHashMap<String, Integer>();
+        for (var row : expected.lines()) {
+            if (row.remaining() > 0) {
+                quantities.merge(row.line().product(), row.remaining(), NormalizedPurchaseReceipt::checkedSum);
+            }
+        }
+        var products = registers.getProducts(company);
+        var selected = new LinkedHashMap<String, SSProduct>();
+        for (var number : quantities.keySet()) selected.put(number, product(products, number));
+        var stock = new NormalizedStockStore(sql);
+        var before = stock.read(company, products);
+        disableOrderedStock(expected.id());
+        var after = stock.read(company, products);
+        var result = new ArrayList<Stock>();
+        for (var entry : quantities.entrySet()) {
+            var product = selected.get(entry.getKey());
+            int onHand = before.getQuantity(product);
+            int ordered = checkedSum(before.getOrdered(product), -entry.getValue());
+            if (after.getQuantity(product) != onHand || after.getOrdered(product) != ordered) {
+                throw new SQLException("Lagersaldot kunde inte verifieras efter annullering.");
+            }
+            result.add(new Stock(entry.getKey(), onHand, ordered));
+        }
+        return List.copyOf(result);
+    }
+
     private void closeOrder(long orderId, long deliveryId) throws SQLException {
         try (var link = sql.prepareStatement("UPDATE purchase_receipt SET indelivery_id=? WHERE purchase_order_id=? "
-                    + "AND indelivery_id IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)");
-             var close = sql.prepareStatement("UPDATE purchase_order SET stock_influencing=FALSE WHERE id=? "
-                    + "AND stock_influencing AND invoice_number IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
+                    + "AND indelivery_id IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
             link.setLong(1, deliveryId);
             link.setLong(2, orderId);
             link.setInt(3, company);
+            if (link.executeUpdate() != 1) throw new SQLException("Ordern kunde inte avslutas.");
+        }
+        disableOrderedStock(orderId);
+    }
+
+    private void disableOrderedStock(long orderId) throws SQLException {
+        // A tracked, unlinked order with stock influencing disabled has a cancelled remainder.
+        try (var close = sql.prepareStatement("UPDATE purchase_order SET stock_influencing=FALSE WHERE id=? "
+                + "AND stock_influencing AND invoice_number IS NULL AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
             close.setLong(1, orderId);
             close.setInt(2, company);
-            if (link.executeUpdate() != 1 || close.executeUpdate() != 1) throw new SQLException("Ordern kunde inte avslutas.");
+            if (close.executeUpdate() != 1) throw new SQLException("Ordern kunde inte avslutas.");
         }
     }
 

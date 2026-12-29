@@ -394,7 +394,7 @@ fail-closed repository boundaries, not a new claim of complete business validati
   the increase in on-hand stock and matching decrease in ordered stock per article.
   Repeated article numbers are summed for stock checks without merging document rows. Existing
   orders have no receipt tracking and stay untouched. There is no invoice posting,
-  cancellation, editing, import, or normal startup integration.
+  editing, import, or normal startup integration.
   The workspace and normalized restore require the current schema; opening does
   not upgrade older catalogs.
 - [x] V24 adds partial receipts to the guarded purchasing tab. The review shows
@@ -408,6 +408,18 @@ fail-closed repository boundaries, not a new claim of complete business validati
   quantities per tracked order, including finished orders. V24 shows its stored
   allocations. V23's linked delivery is shown as stored, without inventing order
   row associations. The read uses the active company lease and does not change stock.
+- [x] In **Artikelregister**, edit only the base article description by stable
+  SQL ID and active company. Distinguish missing and empty descriptions, and
+  reject stale edits. Prices, stock, translations and stored documents remain
+  untouched. No schema or normal-startup changes.
+- [x] Cancel the reviewed outstanding quantities of a tracked purchase order after
+  explicit confirmation. No delivery, allocation or accounting rows change. The
+  closed order stays in receipt history with its remainder marked cancelled. Uses
+  the existing tracked-order state; no schema update or legacy-order changes.
+- [x] Preview a selected delivery from receipt history using recorded V24 row
+  allocations and stored order prices. Refuse missing or inconsistent links and
+  already invoice-linked orders. Show an exact subtotal in the stored order
+  currency (or explicitly unspecified). No VAT, invoice, or stock writes.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,

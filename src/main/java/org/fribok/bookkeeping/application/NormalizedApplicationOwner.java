@@ -6,6 +6,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.CustomerContact;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.ProductDescription;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
@@ -21,6 +22,7 @@ import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneratio
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
+import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
@@ -380,6 +382,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).history(id));
         }
 
+        /** Previews received quantities at stored order prices without creating an invoice. Run off EDT. */
+        public NormalizedReceiptInvoicePreview.Preview purchaseInvoicePreview(long orderId, long deliveryId)
+                throws SQLException {
+            return readSelection(connection -> NormalizedReceiptInvoicePreview.read(connection, company.id(), orderId, deliveryId));
+        }
+
         /** Reads the selected company's all-time stock projection for one article. Run off EDT. */
         public NormalizedPurchaseReceipt.Stock purchaseStock(String product) throws SQLException {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).stock(product));
@@ -410,6 +418,15 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Cancels the reviewed remainder; the order and prior deliveries stay in history. Run off EDT. */
+        public List<NormalizedPurchaseReceipt.Stock> cancelPurchaseRemainder(NormalizedPurchaseReceipt.Pending expected)
+                throws SQLException {
+            return writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                return new NormalizedPurchaseReceipt(connection, company.id()).cancelRemainder(expected);
+            });
+        }
+
         private void requirePurchaseDate(Connection connection, LocalDate date) throws SQLException {
             yearAccounting(connection, this, company.id());
             if (date == null || year.from() == null || year.to() == null || date.isBefore(year.from()) || date.isAfter(year.to())) {
@@ -426,8 +443,20 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public boolean updateCustomerContact(CustomerContact expected, String phone, String phone2, String email)
                 throws SQLException {
             Objects.requireNonNull(expected, "Expected customer contact");
-            return updateRegister(connection -> new NormalizedRegisterStore(connection)
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
                     .updateCustomerContact(company.id(), expected, phone, phone2, email));
+        }
+
+        /** Lists exact base descriptions for the active company. Run off EDT. */
+        public List<ProductDescription> productDescriptions() throws SQLException {
+            return readSelection(connection -> new NormalizedRegisterStore(connection).productDescriptions(company.id()));
+        }
+
+        /** Saves only the reviewed article description. Run off EDT. */
+        public boolean updateProductDescription(ProductDescription expected, String value) throws SQLException {
+            Objects.requireNonNull(expected, "Expected article description");
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
+                    .updateProductDescription(company.id(), expected, value));
         }
 
         /** Lists this company's supplier contacts in a rollback-only read. Run off the EDT. */
@@ -490,18 +519,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public boolean updateSupplierContact(SupplierContact expected, String phone, String phone2, String email)
                 throws SQLException {
             Objects.requireNonNull(expected, "Expected supplier contact");
-            return updateRegister(connection -> new NormalizedRegisterStore(connection)
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
                     .updateSupplierContact(company.id(), expected, phone, phone2, email));
         }
 
         /** Saves name, contact person and address only if the reviewed profile is current. Run off EDT. */
         public boolean updateSupplierProfile(SupplierProfile expected, SupplierProfileDetails details) throws SQLException {
             Objects.requireNonNull(expected, "Expected supplier profile");
-            return updateRegister(connection -> new NormalizedRegisterStore(connection)
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
                     .updateSupplierProfile(company.id(), expected, details));
         }
 
-        private boolean updateRegister(LeaseOperation<Boolean> update) throws SQLException {
+        private boolean compareAndSaveRegister(LeaseOperation<Boolean> update) throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {

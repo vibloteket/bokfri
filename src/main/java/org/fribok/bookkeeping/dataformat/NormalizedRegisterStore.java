@@ -586,6 +586,48 @@ public final class NormalizedRegisterStore {
 
     // ------------------------------------------------------------------ products
 
+    /** Exact description snapshot, keyed by stable SQL identity. */
+    public record ProductDescription(long id, String number, String description) {}
+
+    /** Lists only the selected company's base article descriptions. */
+    public List<ProductDescription> productDescriptions(int company) throws SQLException {
+        return productDescriptions(company, null);
+    }
+
+    private List<ProductDescription> productDescriptions(int company, Long id) throws SQLException {
+        String sql = """
+                SELECT p.id,p.number,p.description FROM product p JOIN company c ON c.id=p.company_id
+                WHERE c.legacy_id=?
+                """ + (id == null ? "" : " AND p.id=?") + " ORDER BY p.id";
+        var result = new ArrayList<ProductDescription>();
+        try (var query = connection.prepareStatement(sql)) {
+            query.setInt(1, company);
+            if (id != null) query.setLong(2, id);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) result.add(new ProductDescription(rows.getLong(1), rows.getString(2), rows.getString(3)));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /** Updates only the base description after an exact scoped comparison in the caller's transaction. */
+    public boolean updateProductDescription(int company, ProductDescription expected, String description) throws SQLException {
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Product description editing requires a caller-owned serializable transaction");
+        }
+        if (!fits(description, 4096)) throw new IllegalArgumentException("Beskrivningen får ha högst 4096 tecken.");
+        if (!productDescriptions(company, expected.id()).contains(expected)) return false;
+        if (Objects.equals(expected.description(), description)) return true;
+        try (var update = connection.prepareStatement("""
+                UPDATE product SET description=? WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                """)) {
+            update.setString(1, description);
+            update.setLong(2, expected.id());
+            update.setInt(3, company);
+            return update.executeUpdate() == 1;
+        }
+    }
+
     public List<SSProduct> getProducts(int companyLegacyId) throws SQLException {
         Map<String, SSUnit> units = unitsByName();
         Map<Integer, SSProduct> byLegacyId = new LinkedHashMap<>();

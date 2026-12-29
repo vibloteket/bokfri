@@ -696,10 +696,95 @@ class NormalizedApplicationOwnerTest {
             assertEquals(LocalDate.of(2026, 1, 2), row.date());
             assertEquals("ITEM", row.product());
             assertEquals(2, row.quantity());
+            assertThrows(IllegalArgumentException.class, () -> selected.purchaseInvoicePreview(tracked.id(), row.deliveryId()));
             var other = owner.select(72, 12);
             assertTrue(other.purchaseHistory(tracked.id()).isEmpty());
             assertThrows(SQLException.class, () -> selected.purchaseHistory(tracked.id()));
             assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
+    void receiptInvoicePreviewUsesExactAllocatedQuantitiesAndStoredOrderPrices() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            var selected = owner.select(71, 11);
+            var date = LocalDate.of(2026, 3, 1);
+            var order = selected.createPurchase(new OrderDraft("SUP", date,
+                    List.of(new Line("ITEM", 5, new BigDecimal("10.125")),
+                            new Line("ITEM", 3, new BigDecimal("0.10")))));
+            var remaining = selected.receivePurchase(order, date, List.of(2, 1)).remainingOrder();
+            selected.receivePurchase(remaining, date.plusDays(1));
+            var first = selected.purchaseHistory(order.id()).getFirst();
+            var before = f.snapshot();
+            var preview = selected.purchaseInvoicePreview(order.id(), first.deliveryId());
+            assertEquals("SUP", preview.supplierNumber());
+            assertEquals("Company 71", preview.supplierName());
+            assertEquals(List.of(0, 1), preview.rows().stream().map(row -> row.orderRow()).toList());
+            assertEquals(List.of(2, 1), preview.rows().stream().map(row -> row.quantity()).toList());
+            assertEquals(0, new BigDecimal("20.35").compareTo(preview.subtotal()));
+            var second = owner.select(72, 12);
+            assertThrows(IllegalArgumentException.class, () -> second.purchaseInvoicePreview(order.id(), first.deliveryId()));
+            assertEquals(before, f.snapshot());
+            var active = owner.select(71, 11);
+            assertThrows(IllegalArgumentException.class, () -> active.purchaseInvoicePreview(order.id(), -1));
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE indelivery_row SET change_quantity=9 WHERE row_number=1 AND indelivery_id=" + first.deliveryId());
+            }
+            f.anchor.commit();
+            assertThrows(IllegalArgumentException.class, () -> active.purchaseInvoicePreview(order.id(), first.deliveryId()));
+        }
+    }
+
+    @Test
+    void cancelsOnlyTheReviewedRemainderAndKeepsExistingDeliveries() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            var selected = owner.select(71, 11);
+            var date = LocalDate.of(2026, 3, 1);
+            var order = selected.createPurchase(new OrderDraft("SUP", date,
+                    List.of(new Line("ITEM", 5, BigDecimal.TEN), new Line("ITEM", 1, BigDecimal.ONE),
+                            new Line("ITEM-2", 4, BigDecimal.ONE))));
+            var remaining = selected.receivePurchase(order, date, List.of(2, 0, 0)).remainingOrder();
+            assertThrows(IllegalArgumentException.class, () -> selected.cancelPurchaseRemainder(order));
+            var other = owner.select(72, 12);
+            assertThrows(IllegalArgumentException.class, () -> other.cancelPurchaseRemainder(remaining));
+            assertThrows(SQLException.class, () -> selected.cancelPurchaseRemainder(remaining));
+            var active = owner.select(71, 11);
+            var before = f.snapshot();
+            var history = active.purchaseHistory(order.id());
+            assertEquals(List.of(new Stock("ITEM", 4, 3), new Stock("ITEM-2", 0, 0)),
+                    active.cancelPurchaseRemainder(remaining));
+            assertTrue(active.pendingPurchases().isEmpty());
+            assertTrue(active.purchaseHistoryOrders().getFirst().remainderCancelled());
+            assertEquals(history, active.purchaseHistory(order.id()));
+            assertThrows(IllegalArgumentException.class, () -> active.cancelPurchaseRemainder(remaining));
+            assertThrows(IllegalArgumentException.class, () -> active.receivePurchase(remaining, date));
+            var after = f.snapshot();
+            after.put("PURCHASE_ORDER", before.get("PURCHASE_ORDER"));
+            assertEquals(before, after, "Only the order's stock flag changes");
+        }
+    }
+
+    @Test
+    void unknownCancellationCommitFencesTheSharedOwner() throws Exception {
+        for (String failure : List.of("before", "after")) {
+            try (var f = new Fixture(); var guard = new LegacyGuard();
+                    var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPurchases(f);
+                var selected = owner.select(71, 11);
+                var order = selected.createPurchase(purchaseDraft());
+                f.failure.set(failure);
+                assertThrows(SQLException.class, () -> selected.cancelPurchaseRemainder(order));
+                assertTrue(owner.isBlocked());
+                assertThrows(SQLException.class, () -> selected.cancelPurchaseRemainder(order));
+                assertThrows(SQLException.class, selected.customers()::documents);
+                assertEquals(failure.equals("after") ? "0" : "1", f.value(
+                        "SELECT COUNT(*) FROM purchase_order WHERE stock_influencing AND id=" + order.id()));
+                assertEquals("1", f.value("SELECT COUNT(*) FROM indelivery"));
+            }
         }
     }
 
@@ -752,6 +837,29 @@ class NormalizedApplicationOwnerTest {
             sql.executeUpdate("UPDATE customer_invoice SET customer_number='DUP' WHERE id=" + f.customer);
         }
         f.anchor.commit();
+    }
+
+    @Test
+    void articleDescriptionsRejectForeignAndStaleSnapshotsAndFenceUncertainCommit() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            var selected = owner.select(71, 11);
+            var expected = selected.productDescriptions().getFirst();
+            assertFalse(owner.select(72, 12).updateProductDescription(expected, "Foreign"));
+            assertThrows(SQLException.class, () -> selected.updateProductDescription(expected, "Retired"));
+            var active = owner.select(71, 11);
+            assertThrows(IllegalArgumentException.class, () -> active.updateProductDescription(expected, "x".repeat(4097)));
+            assertTrue(active.updateProductDescription(expected, "Stock item "));
+            assertFalse(active.updateProductDescription(expected, "Stale"));
+            var fresh = active.productDescriptions().getFirst();
+            f.failure.set("after");
+            assertThrows(SQLException.class, () -> active.updateProductDescription(fresh, null));
+            assertTrue(owner.isBlocked());
+            assertThrows(SQLException.class, active::productDescriptions);
+            assertNull(f.value("SELECT description FROM product WHERE legacy_id=71"));
+            assertEquals("Stock item", f.value("SELECT description FROM product WHERE legacy_id=72"));
+        }
     }
 
     static void seedPurchases(Fixture f) throws SQLException {
