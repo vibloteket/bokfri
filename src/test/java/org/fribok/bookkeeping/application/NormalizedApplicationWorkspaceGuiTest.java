@@ -660,6 +660,96 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void stockHistoryDisplaysExactStoredRowsAndClearsOnCompanyChange(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("stock-history");
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(url);
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("""
+                        INSERT INTO inventory(id,legacy_id,company_id,number,inventory_date,inventory_text)
+                        SELECT 2147483650+legacy_id,legacy_id,id,7,DATE '2020-01-02','Count '||legacy_id FROM company
+                        """);
+                sql.executeUpdate("INSERT INTO inventory_row VALUES (2147483721, 4, 'OLD ', NULL, -2)");
+                sql.executeUpdate("INSERT INTO inventory_row VALUES (2147483721, 1, 'OLD ', 9, 0)");
+                sql.executeUpdate("""
+                        INSERT INTO outdelivery(id,legacy_id,company_id,delivery_text)
+                        SELECT 2147483721,1,id,'Dispatch' FROM company WHERE legacy_id=71
+                        """);
+                sql.executeUpdate("INSERT INTO outdelivery_row VALUES (2147483721, 0, 'OLD ', 3)");
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            try (var ui = new Host(f)) {
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                edt(() -> {
+                    ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                            .setSelectedComponent(find(ui.workspace, "workspace-stock-history"));
+                    click(ui.workspace, "stock-history-load");
+                    return null;
+                });
+                waitFor(() -> edt(() -> table(ui, "stock-history-documents").getRowCount() == 1));
+                edt(() -> {
+                    var headers = table(ui, "stock-history-documents");
+                    assertEquals(2147483721L, headers.getValueAt(0, 0));
+                    assertEquals(LocalDate.of(2020, 1, 2), headers.getValueAt(0, 2));
+                    headers.setRowSelectionInterval(0, 0);
+                    click(ui.workspace, "stock-history-show");
+                    return null;
+                });
+                waitFor(() -> edt(() -> table(ui, "stock-history-lines").getRowCount() == 2));
+                edt(() -> {
+                    var lines = table(ui, "stock-history-lines");
+                    assertEquals("OLD ", lines.getValueAt(0, 0));
+                    assertEquals(9, lines.getValueAt(0, 1));
+                    assertEquals(0, lines.getValueAt(0, 2));
+                    assertNull(lines.getValueAt(1, 1));
+                    assertEquals(-2, lines.getValueAt(1, 2));
+                    assertFalse(lines.isCellEditable(0, 2));
+                    ((JComboBox<?>) find(ui.workspace, "stock-history-kind")).setSelectedIndex(1);
+                    assertEquals(0, lines.getRowCount());
+                    click(ui.workspace, "stock-history-load");
+                    return null;
+                });
+                waitFor(() -> edt(() -> table(ui, "stock-history-documents").getRowCount() == 1));
+                edt(() -> {
+                    var headers = table(ui, "stock-history-documents");
+                    assertNull(headers.getValueAt(0, 1));
+                    headers.setRowSelectionInterval(0, 0);
+                    click(ui.workspace, "stock-history-show");
+                    return null;
+                });
+                waitFor(() -> edt(() -> table(ui, "stock-history-lines").getRowCount() == 1));
+                edt(() -> {
+                    assertEquals(3, table(ui, "stock-history-lines").getValueAt(0, 2));
+                    assertEquals("Dispatch", ((JTextArea) find(ui.workspace, "stock-history-note")).getText());
+                    return null;
+                });
+                apply(ui, 72, 12);
+                loaded(ui, 72, 0);
+                edt(() -> {
+                    assertEquals(0, table(ui, "stock-history-documents").getRowCount());
+                    assertEquals(0, table(ui, "stock-history-lines").getRowCount());
+                    assertFalse(find(ui.workspace, "stock-history-show").isEnabled());
+                    return null;
+                });
+            }
+            assertEquals(before, f.snapshot());
+        }
+        String existing = url + ";ifexists=true;shutdown=true";
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""),
+                        NormalizedApplicationOwnerTest.CLOCK)) {
+            var kind = org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryKind.INVENTORY;
+            assertTrue(owner.select(72, 12).stockHistoryDocument(kind, 2147483721L).isEmpty());
+            var document = owner.select(71, 11).stockHistoryDocument(kind, 2147483721L).orElseThrow();
+            assertEquals("Count 71", document.header().text());
+            assertEquals(2, document.lines().size());
+        }
+    }
+
     private static void selectStockOverview(Host ui) {
         ((JTabbedPane) find(ui.workspace, "workspace-documents"))
                 .setSelectedComponent(find(ui.workspace, "workspace-stock-overview"));

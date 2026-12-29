@@ -14,6 +14,10 @@ import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfileDetails;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
+import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore;
+import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryDocument;
+import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryHeader;
+import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryKind;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
@@ -390,6 +394,17 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public NormalizedReceiptInvoicePreview.Preview purchaseInvoicePreview(long orderId, long deliveryId)
                 throws SQLException {
             return readSelection(connection -> NormalizedReceiptInvoicePreview.read(connection, company.id(), orderId, deliveryId));
+        }
+
+        /** Lists stored inventory or outbound delivery headers for the active company. Run off EDT. */
+        public List<HistoryHeader> stockHistory(HistoryKind kind) throws SQLException {
+            return readSelection(connection -> new NormalizedStockDocumentStore(connection).history(company.id(), kind));
+        }
+
+        /** Reads the selected document by type and SQL ID in the active company. Run off EDT. */
+        public Optional<HistoryDocument> stockHistoryDocument(HistoryKind kind, long id) throws SQLException {
+            return readSelection(connection -> new NormalizedStockDocumentStore(connection)
+                    .historyDocument(company.id(), kind, id));
         }
 
         /** Reads all-time stock counts for this company without writing. Run off EDT. */
