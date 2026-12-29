@@ -750,6 +750,69 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void inventoryCountRequiresFreshReviewAndSavesTheConfirmedDifference() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            NormalizedApplicationOwnerTest.seedPurchases(f);
+            var before = f.snapshot();
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            previewInventory(ui, "0");
+            assertEquals(before, f.snapshot());
+            edt(() -> {
+                var review = ((JTextArea) find(ui.workspace, "inventory-count-review")).getText();
+                assertTrue(review.contains("Tidigare saldo: 2"));
+                assertTrue(review.contains("Räknat antal: 0"));
+                assertTrue(review.contains("Differens: -2"));
+                text(ui.workspace, "inventory-count-counted", "3");
+                assertFalse(find(ui.workspace, "inventory-count-confirm").isEnabled());
+                assertEquals("", ((JTextArea) find(ui.workspace, "inventory-count-review")).getText());
+                click(ui.workspace, "inventory-count-preview");
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "inventory-count-confirm").isEnabled()));
+            apply(ui, 72, 12);
+            loaded(ui, 72, 0);
+            edt(() -> {
+                assertFalse(find(ui.workspace, "inventory-count-confirm").isEnabled());
+                assertEquals("", ((JTextArea) find(ui.workspace, "inventory-count-review")).getText());
+                return null;
+            });
+            assertEquals(before, f.snapshot());
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            previewInventory(ui, "3");
+            edt(() -> {
+                click(ui.workspace, "inventory-count-confirm");
+                assertFalse(find(ui.workspace, "inventory-count-confirm").isEnabled());
+                return null;
+            });
+            waitFor(() -> edt(() -> ((javax.swing.JLabel) find(ui.workspace, "inventory-count-status"))
+                    .getText().startsWith("Inventering 1 sparades.")));
+            assertEquals("2", f.value("SELECT stock_quantity FROM inventory_row"));
+            assertEquals("1", f.value("SELECT change_quantity FROM inventory_row"));
+            var after = f.snapshot();
+            after.put("INVENTORY", before.get("INVENTORY"));
+            after.put("INVENTORY_ROW", before.get("INVENTORY_ROW"));
+            assertEquals(before, after);
+        }
+    }
+
+    private static void previewInventory(Host ui, String count) throws Exception {
+        edt(() -> {
+            ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                    .setSelectedComponent(find(ui.workspace, "workspace-inventory-count"));
+            text(ui.workspace, "inventory-count-date", "2026-03-05");
+            text(ui.workspace, "inventory-count-article", "ITEM");
+            text(ui.workspace, "inventory-count-counted", count);
+            click(ui.workspace, "inventory-count-preview");
+            return null;
+        });
+        waitFor(() -> edt(() -> find(ui.workspace, "inventory-count-confirm").isEnabled()));
+    }
+
     private static void selectStockOverview(Host ui) {
         ((JTabbedPane) find(ui.workspace, "workspace-documents"))
                 .setSelectedComponent(find(ui.workspace, "workspace-stock-overview"));
