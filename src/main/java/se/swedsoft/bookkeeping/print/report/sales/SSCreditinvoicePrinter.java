@@ -157,8 +157,7 @@ public class SSCreditinvoicePrinter extends SSPrinter {
         addParameter("creditinvoice.deliveryterm", iCreditInvoice.getDeliveryTerm(), true);
         addParameter("creditinvoice.deliveryway", iCreditInvoice.getDeliveryWay(), true);
         addParameter("creditinvoice.paymentterm", iCreditInvoice.getPaymentTerm(), true);
-        addParameter("creditinvoice.delayinterest", iCreditInvoice.getDelayInterest(),
-                true);
+        addParameter("creditinvoice.delayinterest", formatReportDecimal(iCreditInvoice.getDelayInterest()));
         addParameter("creditinvoice.currency", iCreditInvoice.getCurrency(), true);
         addParameter("creditinvoice.customernr", iCreditInvoice.getCustomerNr());
         addParameter("creditinvoice.yourcontact", iCreditInvoice.getYourContactPerson());
@@ -172,9 +171,9 @@ public class SSCreditinvoicePrinter extends SSPrinter {
                     true);
         }
 
-        addParameter("creditinvoice.taxrate1", iCreditInvoice.getTaxRate1().toString());
-        addParameter("creditinvoice.taxrate2", iCreditInvoice.getTaxRate2().toString());
-        addParameter("creditinvoice.taxrate3", iCreditInvoice.getTaxRate3().toString());
+        addParameter("creditinvoice.taxrate1", formatReportDecimal(iCreditInvoice.getTaxRate1()));
+        addParameter("creditinvoice.taxrate2", formatReportDecimal(iCreditInvoice.getTaxRate2()));
+        addParameter("creditinvoice.taxrate3", formatReportDecimal(iCreditInvoice.getTaxRate3()));
 
         if (iCustomer != null) {
             addParameter("creditinvoice.vatnumber", iCustomer.getVATNumber());

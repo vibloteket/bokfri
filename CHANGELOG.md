@@ -34,6 +34,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Egna rapporter i format 3**: I den skyddade rapportvyn kan rapportens titel ändras utan att ändra innehållet eller budgeten. Om definitionen har ändrats sedan den lästes måste titeln läsas in igen (#75).
 
 ### Fixed
+- **Datum och belopp i PDF**: Räkenskapsschemat och svenska standardrapporter använder svensk beloppsformatering och tydliga datum i gemensamma rapporthuvuden, oberoende av datorns språk (#304).
 - **Paketerad CLI**: Utvecklingsbyggets CLI använder samma separata datamapp som dess grafiska gränssnitt, inte den ordinarie utgåvans datamapp.
 - **Säkerhetskopiering i CLI för format 3**: HSQLDB tar en sammanhängande ögonblicksbild medan databasen är låst. Säkerhetskopian får inte skrivas i den aktiva databaskatalogen (#75).
 - **Leverantörskredit i format 3**: CLI och GUI använder samma validering. CLI avvisar tvetydiga fakturanummer, kreditdatum utanför valt räkenskapsår och belopp över återstående saldo (#75).

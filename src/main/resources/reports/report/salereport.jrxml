@@ -45,8 +45,8 @@
 			<element kind="textField" uuid="d0bae00c-5973-33a8-a4e0-58db484d242d" stretchType="NoStretch" x="140" y="0" width="200" height="14" fontSize="8.0" linkType="None" linkTarget="Self" bold="true">
 				<expression><![CDATA[$F{product.description}]]></expression>
 			</element>
-			<element kind="textField" uuid="1d495f1d-8681-3cf7-abf9-37707ffb79bd" stretchType="NoStretch" x="20" y="14" width="80" height="14" fontSize="8.0" pattern="#,##0.##" linkType="None" linkTarget="Self" blankWhenNull="true" hTextAlign="Left">
-				<expression><![CDATA[$F{product.count}]]></expression>
+			<element kind="textField" uuid="1d495f1d-8681-3cf7-abf9-37707ffb79bd" stretchType="NoStretch" x="20" y="14" width="80" height="14" fontSize="8.0" linkType="None" linkTarget="Self" blankWhenNull="true" hTextAlign="Left">
+				<expression><![CDATA[se.swedsoft.bookkeeping.print.ReportFormats.decimal($F{product.count}, $P{REPORT_LOCALE})]]></expression>
 			</element>
 			<element kind="textField" uuid="63e02144-f081-3fa6-a49d-631fe059ac4a" stretchType="NoStretch" x="80" y="14" width="70" height="14" fontSize="8.0" pattern="#,##0.00" linkType="None" linkTarget="Self" blankWhenNull="true" hTextAlign="Left">
 				<expression><![CDATA[$F{product.monthly}]]></expression>

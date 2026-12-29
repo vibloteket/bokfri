@@ -8,6 +8,7 @@ import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
+import se.swedsoft.bookkeeping.print.ReportFormats;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -438,13 +439,13 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                             + "\n"
                                             + text("totals")
                                             + " : "
-                                            + report.openingTotal()
+                                            + pdfDecimal(report.openingTotal())
                                             + " / "
-                                            + report.debitTotal()
+                                            + pdfDecimal(report.debitTotal())
                                             + " / "
-                                            + report.creditTotal()
+                                            + pdfDecimal(report.creditTotal())
                                             + " / "
-                                            + report.closingTotal());
+                                            + pdfDecimal(report.closingTotal()));
                             status.setText(text("generated") + " " + report.rows().size());
                         });
             } else if (selectedKind() == Kind.BALANCE) {
@@ -469,19 +470,19 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                             + "\n"
                                             + text("assets")
                                             + " "
-                                            + report.assets()
+                                            + pdfDecimal(report.assets())
                                             + " / "
                                             + text("liabilities")
                                             + " "
-                                            + report.liabilitiesAndEquity()
+                                            + pdfDecimal(report.liabilitiesAndEquity())
                                             + " / "
                                             + text("currentresult")
                                             + " "
-                                            + report.currentResult()
+                                            + pdfDecimal(report.currentResult())
                                             + " / "
                                             + text("difference")
                                             + " "
-                                            + report.difference());
+                                            + pdfDecimal(report.difference()));
                             status.setText(text("generated"));
                         });
             } else if (selectedKind() == Kind.INCOME) {
@@ -506,7 +507,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                             + "\n"
                                             + text("result")
                                             + " "
-                                            + report.result());
+                                            + pdfDecimal(report.result()));
                             status.setText(text("generated"));
                         });
             } else if (selectedKind() == Kind.OWN) {
@@ -561,7 +562,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                             + "\n"
                                             + text("vatnet")
                                             + " "
-                                            + value.report().vatToPayOrRefund()
+                                            + pdfDecimal(value.report().vatToPayOrRefund())
                                             + "\n"
                                             + text("vatsettlementdescription")
                                             + " "
@@ -569,9 +570,9 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                             + "\n"
                                             + text("totals")
                                             + " : "
-                                            + value.debitTotal()
+                                            + pdfDecimal(value.debitTotal())
                                             + " / "
-                                            + value.creditTotal()
+                                            + pdfDecimal(value.creditTotal())
                                             + settlementFindings(value.findings())
                                             + settlementAmounts(value.amountFindings()));
                             status.setText(text("generated") + " " + value.rows().size());
@@ -603,7 +604,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                             + "\n"
                                             + text("vatnet")
                                             + " "
-                                            + report.vatToPayOrRefund());
+                                            + pdfDecimal(report.vatToPayOrRefund()));
                             status.setText(text("generated") + " " + report.boxes().size());
                         });
             } else if (selectedKind() == Kind.LEDGER) {
@@ -647,11 +648,11 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                             + "\n"
                                             + text("opening")
                                             + " : "
-                                            + report.opening()
+                                            + pdfDecimal(report.opening())
                                             + " / "
                                             + text("closing")
                                             + " : "
-                                            + report.closing());
+                                            + pdfDecimal(report.closing()));
                             status.setText(text("generated") + " " + report.rows().size());
                         });
             }
@@ -677,6 +678,10 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                 + text("ownmeaning"));
         ownLayoutSnapshot = snapshot;
         status.setText(text("generated") + " " + model.getRowCount());
+    }
+
+    private static String pdfDecimal(BigDecimal amount) {
+        return ReportFormats.decimal(amount, ReportFormats.SWEDISH);
     }
 
     private static String ownAmount(Map<Integer, BigDecimal> amounts, int account) {
@@ -710,7 +715,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                                                 : "credit"));
             }
             if (finding.amount() != null) {
-                value.append(" : ").append(finding.amount().toPlainString());
+                value.append(" : ").append(pdfDecimal(finding.amount()));
             }
         }
         return value.toString();
@@ -841,7 +846,16 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         for (int row = 0; row < model.getRowCount(); row++) {
             var cells = new java.util.ArrayList<String>();
             for (int col = 0; col < model.getColumnCount(); col++) {
-                cells.add(String.valueOf(model.getValueAt(row, col)));
+                Object cell = model.getValueAt(row, col);
+                if (cell instanceof BigDecimal amount) {
+                    cells.add(pdfDecimal(amount));
+                } else if ((selectedKind() == Kind.OWN && col > 0)
+                        || (selectedKind() == Kind.VAT_SETTLEMENT_PREVIEW && (col == 2 || col == 3))) {
+                    String amount = String.valueOf(cell);
+                    cells.add(amount.isEmpty() ? "" : pdfDecimal(new BigDecimal(amount)));
+                } else {
+                    cells.add(String.valueOf(cell));
+                }
             }
             values.add(cells);
         }

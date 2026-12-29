@@ -184,8 +184,8 @@ public final class PdfGallery {
         cliInYear("invoice", "pdf", Integer.toString(invoiceNumber),
                 "--output", pdf.toString()).success();
         verifyPdf(pdf, List.of("K100", "Exempelkund ÅÄÖ AB",
-                "Leveransvägen 27", "lastkaj 4", "Galleriartikel decimal", "2.25st", "0.5",
-                "Mycket litet belopp", "ORDER-XYZ"));
+                "Leveransvägen 27", "lastkaj 4", "Galleriartikel decimal", "2,25st", "0,5",
+                "Mycket litet belopp", "ORDER-XYZ", "2026-03-15", "12,75%"));
         renderPages(pdf, scenario);
         return invoiceNumber;
     }
@@ -198,7 +198,7 @@ public final class PdfGallery {
         cliInYear("invoice", "pdf", Integer.toString(invoiceNumber), "--language", "en-US",
                 "--output", pdf.toString()).success();
         verifyPdf(pdf, List.of("INVOICE", "Invoice date", "Invoice number", "Delivery address",
-                "Product No", "Quantity", "Net sum", "TO PAY"));
+                "Product No", "Quantity", "Net sum", "TO PAY", "2.25st", "3/15/26"));
         verifyPdfLacks(pdf, List.of("FAKTURA", "Fakturadatum", "ATT BETALA"));
         renderPages(pdf, scenario);
     }
@@ -326,7 +326,7 @@ public final class PdfGallery {
             if (hidePrices) arguments.add("--hide-unit-price");
             cliInYear(arguments.toArray(String[]::new)).success();
             List<String> expected = new java.util.ArrayList<>(List.of("FÖLJESEDEL", "K100",
-                    "Leveransvägen 27", "Galleriartikel decimal", "2.25"));
+                    "Leveransvägen 27", "Galleriartikel decimal", "2,25"));
             if (!hidePrices) expected.add("125,00");
             verifyPdf(pdf, expected);
             if (hidePrices) {
@@ -343,7 +343,7 @@ public final class PdfGallery {
         Path pdf = scenario.resolve("picking-list.pdf");
         cliInYear("invoice", "picking-list", Integer.toString(invoiceNumber),
                 "--output", pdf.toString()).success();
-        verifyPdf(pdf, List.of("PLOCKLISTA", "K100", "Galleriartikel decimal", "2.25",
+        verifyPdf(pdf, List.of("PLOCKLISTA", "K100", "Galleriartikel decimal", "2,25",
                 "2,812", "1,688"));
         verifyWeightVolumeLayout(pdf);
         renderPages(pdf, scenario);
@@ -355,7 +355,7 @@ public final class PdfGallery {
         Path pdf = scenario.resolve("sales-report.pdf");
         cliInYear("sales-report", "--from", "2026-01-01", "--to", "2026-12-31",
                 "--output", pdf.toString()).success();
-        verifyPdf(pdf, List.of("Försäljningsrapport", "P100", "Galleriartikel decimal", "2.25"));
+        verifyPdf(pdf, List.of("Försäljningsrapport", "P100", "Galleriartikel decimal", "2,25"));
         renderPages(pdf, scenario);
     }
 
@@ -431,7 +431,13 @@ public final class PdfGallery {
                 "--output", pdf.toString()).success();
         verifyPdf(pdf, List.of("ORDER-AMOUNTS", "Minsta belopp", "Stort belopp",
                 "246,90", "12,50", "Halvtimme", "Kvartsenhet", "Moms 25%", "Moms 12%", "Moms 6%",
-                "270", "061,73", "12,00", "1,35"));
+                "12,00", "1,35"));
+        try (PDDocument document = Loader.loadPDF(pdf.toFile())) {
+            String amounts = normalizePdfText(new PDFTextStripper().getText(document));
+            for (String value : List.of("1 234 567,89", "270 061,73", "-0,45", "1 350 444,00 SEK")) {
+                require(amounts.contains(value), "Amounts invoice clips or omits: " + value);
+            }
+        }
         int pages = renderPages(pdf, scenario);
         require(pages == 1, "Amounts invoice unexpectedly rendered " + pages + " pages");
         return invoiceNumber;
@@ -478,9 +484,9 @@ public final class PdfGallery {
 
     private static void generateReceivablesBeforePaymentScenario() throws Exception {
         generateReceivablesReport("accounts-receivable-before-payment", "accounts-receivable",
-                "2026-03-16", List.of("K100", "Exempelkund ÅÄÖ AB", "402.00"));
+                "2026-03-16", List.of("K100", "Exempelkund ÅÄÖ AB", "402,00"));
         generateReceivablesReport("customer-claims-before-payment", "customer-claims",
-                "2026-03-16", List.of("K100", "Exempelkund ÅÄÖ AB", "402.00"));
+                "2026-03-16", List.of("K100", "Exempelkund ÅÄÖ AB", "402,00"));
     }
 
     private static void generateInpaymentScenarios(int invoiceNumber) throws Exception {
@@ -501,7 +507,7 @@ public final class PdfGallery {
         Path listPdf = listScenario.resolve("inpayment-list.pdf");
         cliInYear("inpayment", "pdf-list", "--output", listPdf.toString()).success();
         verifyPdf(listPdf, List.of("Inbetalnings nr", Integer.toString(inpaymentNumber),
-                "Full betalning av gallerifaktura", "302.00"));
+                "Full betalning av gallerifaktura", "302,00"));
         renderPages(listPdf, listScenario);
 
         Path journalScenario = output.resolve("inpayment-journal");
@@ -513,7 +519,7 @@ public final class PdfGallery {
                 "Inpayment journal has an unexpected debit total: " + journal.stdout());
         require(journal.stdout().contains("\"creditTotal\":\"302.00\""),
                 "Inpayment journal does not balance: " + journal.stdout());
-        verifyPdf(journalPdf, List.of("Inbetalningsjournal", "1510", "1930", "302.00"));
+        verifyPdf(journalPdf, List.of("Inbetalningsjournal", "1510", "1930", "302,00"));
         String journalText = extractPdfText(journalPdf);
         require(journalText.indexOf("1930") < journalText.indexOf("Summa redovisningsvaluta"),
                 "Inpayment journal total appears before the final account row");
@@ -522,9 +528,9 @@ public final class PdfGallery {
 
     private static void generateReceivablesAfterPaymentScenario() throws Exception {
         generateReceivablesReport("accounts-receivable-after-payment", "accounts-receivable",
-                "2026-04-15", List.of("0.00"));
+                "2026-04-15", List.of("0,00"));
         generateReceivablesReport("customer-claims-after-payment", "customer-claims",
-                "2026-04-15", List.of("0.00"));
+                "2026-04-15", List.of("0,00"));
     }
 
     private static void generateReceivablesReport(String scenarioName, String command,
@@ -603,7 +609,7 @@ public final class PdfGallery {
                 "General ledger output does not describe account 3001");
         require(!ledger.stdout().contains("\"rows\":[]"),
                 "General ledger for account 3001 contains no transactions");
-        verifyPdf(pdf, List.of("3001", "Fakturajournal", "321.26"));
+        verifyPdf(pdf, List.of("3001", "Fakturajournal", "321,26"));
         renderPages(pdf, scenario);
     }
 
@@ -621,7 +627,7 @@ public final class PdfGallery {
                 "Income statement has an unexpected result: " + report.stdout());
         require(!report.stdout().contains("\"rows\":[]"),
                 "Income statement contains no rows");
-        verifyPdf(pdf, List.of("Resultatrapport", "3001", "321.26", "3740", "0.42"));
+        verifyPdf(pdf, List.of("Resultatrapport", "3001", "321,26", "3740", "0,42"));
         renderPages(pdf, scenario);
     }
 
@@ -653,9 +659,9 @@ public final class PdfGallery {
         renderPages(vatPdf, vatScenario);
 
         generatePeriodReport("sale-values", "sale-values",
-                List.of("Försäljningsvärden", "2026-03", "1,081,645.71"));
+                List.of("Försäljningsvärden", "2026-03", "1 081 645,71"));
         generatePeriodReport("supplier-revenue", "supplier-revenue",
-                List.of("Leverantörsomsättning", "L100", "Exempelleverantör ÅÄÖ AB", "600.00"));
+                List.of("Leverantörsomsättning", "L100", "Exempelleverantör ÅÄÖ AB", "600,00"));
     }
 
     private static void generatePayablesScenarios() throws Exception {
@@ -698,9 +704,9 @@ public final class PdfGallery {
         renderPages(journalPdf, journalScenario);
 
         generatePayablesReport("accounts-payable-before-settlement", "accounts-payable",
-                "2026-06-02", List.of("L100", "Exempelleverantör ÅÄÖ AB", "1,000.00"));
+                "2026-06-02", List.of("L100", "Exempelleverantör ÅÄÖ AB", "1 000,00"));
         generatePayablesReport("supplier-debts-before-settlement", "supplier-debts",
-                "2026-06-02", List.of("L100", "Exempelleverantör ÅÄÖ AB", "1,000.00"));
+                "2026-06-02", List.of("L100", "Exempelleverantör ÅÄÖ AB", "1 000,00"));
 
         Path credit = json("supplier-credit-invoice.json", """
                 {"supplierInvoiceNumber":%d,"date":"2026-06-10","amount":"250.00"}
@@ -734,7 +740,7 @@ public final class PdfGallery {
         Files.createDirectories(listScenario);
         Path listPdf = listScenario.resolve("outpayment-list.pdf");
         cliInYear("outpayment", "pdf-list", "--output", listPdf.toString()).success();
-        verifyPdf(listPdf, List.of("Utbetalningslista", "Slutbetalning av leverantörsfaktura", "750.00"));
+        verifyPdf(listPdf, List.of("Utbetalningslista", "Slutbetalning av leverantörsfaktura", "750,00"));
         renderPages(listPdf, listScenario);
 
         Path paymentJournalScenario = output.resolve("outpayment-journal");
@@ -745,16 +751,16 @@ public final class PdfGallery {
         require(paymentJournal.stdout().contains("\"debitTotal\":\"750.00\"")
                         && paymentJournal.stdout().contains("\"creditTotal\":\"750.00\""),
                 "Outpayment journal does not balance: " + paymentJournal.stdout());
-        verifyPdf(paymentJournalPdf, List.of("Utbetalningsjournal", "1930", "2440", "750.00"));
+        verifyPdf(paymentJournalPdf, List.of("Utbetalningsjournal", "1930", "2440", "750,00"));
         require(extractPdfText(paymentJournalPdf).indexOf("1930")
                         < extractPdfText(paymentJournalPdf).indexOf("Summa redovisningsvaluta"),
                 "Outpayment journal total appears before the final account row");
         renderPages(paymentJournalPdf, paymentJournalScenario);
 
         generatePayablesReport("accounts-payable-after-settlement", "accounts-payable",
-                "2026-07-02", List.of("0.00"));
+                "2026-07-02", List.of("0,00"));
         generatePayablesReport("supplier-debts-after-settlement", "supplier-debts",
-                "2026-07-02", List.of("0.00"));
+                "2026-07-02", List.of("0,00"));
     }
 
     private static void generatePayablesReport(String scenarioName, String command,
@@ -769,16 +775,16 @@ public final class PdfGallery {
 
     private static void generateDocumentRegisterScenarios() throws Exception {
         generateDocumentRegister("invoice-list", new String[]{"invoice", "list"},
-                List.of("Fakturalista", "K100", "Exempelkund ÅÄÖ AB", "402.00"));
+                List.of("Fakturalista", "K100", "Exempelkund ÅÄÖ AB", "402,00"));
         generateDocumentRegister("credit-invoice-list", new String[]{"credit-invoice", "list"},
-                List.of("Kreditfakturalista", "K100", "Exempelkund ÅÄÖ AB", "100.00"));
+                List.of("Kreditfakturalista", "K100", "Exempelkund ÅÄÖ AB", "100,00"));
         generateDocumentRegister("supplier-list", new String[]{"supplier", "list"},
                 List.of("L100", "Exempelleverantör ÅÄÖ AB"));
         generateDocumentRegister("supplier-invoice-list", new String[]{"supplier-invoice", "list"},
-                List.of("Leverantörsfakturalista", "L100", "Exempelleverantör ÅÄÖ AB", "1,000.00"));
+                List.of("Leverantörsfakturalista", "L100", "Exempelleverantör ÅÄÖ AB", "1 000,00"));
         generateDocumentRegister("supplier-credit-invoice-list",
                 new String[]{"supplier-credit-invoice", "list"},
-                List.of("Leverantörskreditfakturalista", "L100", "250.00"));
+                List.of("Leverantörskreditfakturalista", "L100", "250,00"));
     }
 
     private static void generateDocumentRegister(String scenarioName, String[] command,
@@ -802,13 +808,13 @@ public final class PdfGallery {
 
     private static void generateReferenceReportScenarios() throws Exception {
         generateDocumentRegister("product-list", new String[]{"product", "list"},
-                List.of("Produkter", "P100", "Galleriartikel decimal", "125.00"));
+                List.of("Produkter", "P100", "Galleriartikel decimal", "125,00"));
         generateDocumentRegister("account-plan", new String[]{"account-plan", "pdf"},
                 List.of("Kontoplan", "1510", "Kundfordringar", "3001"));
         generatePeriodReport("customer-revenue", "customer-revenue",
-                List.of("Kundomsättning", "K100", "Exempelkund ÅÄÖ AB", "1,081,645.71"));
+                List.of("Kundomsättning", "K100", "Exempelkund ÅÄÖ AB", "1 081 645,71"));
         generatePeriodReport("product-revenue", "product-revenue",
-                List.of("Produktomsättning", "P100", "Galleriartikel decimal", "211.29"));
+                List.of("Produktomsättning", "P100", "Galleriartikel decimal", "211,29"));
     }
 
     private static void generatePeriodReport(String scenarioName, String command,
@@ -870,11 +876,11 @@ public final class PdfGallery {
             yearId = firstInt(cliWithCompany("year", "create", "--file", year.toString()).stdout(), "id");
 
             generatePeriodReport("income-statement-empty", "income-statement",
-                    "2026-01-01", "2026-01-31", List.of("Resultatrapport", "0.00"));
+                    "2026-01-01", "2026-01-31", List.of("Resultatrapport", "0,00"));
             verifyPdfLacks(output.resolve("income-statement-empty/income-statement-empty.pdf"),
                     List.of("null"));
             generateDatedReport("balance-sheet-empty", "balance-sheet", "2026-01-31",
-                    List.of("Balansrapport", "0.00"));
+                    List.of("Balansrapport", "0,00"));
             verifyPdfLacks(output.resolve("balance-sheet-empty/balance-sheet-empty.pdf"),
                     List.of("null"));
 
@@ -889,9 +895,9 @@ public final class PdfGallery {
             }
 
             generatePeriodReport("income-statement-negative", "income-statement",
-                    "2026-02-01", "2026-02-28", List.of("Resultatrapport", "6110", "-600.00"));
+                    "2026-02-01", "2026-02-28", List.of("Resultatrapport", "6110", "-600,00"));
             generateDatedReport("balance-sheet-negative", "balance-sheet", "2026-02-28",
-                    List.of("Balansrapport", "1930", "-600.00"));
+                    List.of("Balansrapport", "1930", "-600,00"));
 
             Path ledgerScenario = output.resolve("general-ledger-long");
             Files.createDirectories(ledgerScenario);
@@ -902,7 +908,7 @@ public final class PdfGallery {
                     "Edge ledger has an unexpected closing balance: " + ledger.stdout());
             verifyPdf(ledgerPdf, List.of("Huvudbok", "1930", "Lång huvudboksbeskrivning som",
                     "verifierar flera rader och stabil", "textplacering 1", "textplacering 2",
-                    "textplacering 3", "600.00"));
+                    "textplacering 3", "600,00"));
             renderPages(ledgerPdf, ledgerScenario);
 
             Path customer = json("edge-customer.json", """
@@ -979,7 +985,7 @@ public final class PdfGallery {
                 "Balance sheet has an unexpected current result: " + report.stdout());
         require(!report.stdout().contains("\"rows\":[]"),
                 "Balance sheet contains no rows");
-        verifyPdf(pdf, List.of("Balansrapport", "1510", "402.00"));
+        verifyPdf(pdf, List.of("Balansrapport", "1510", "402,00"));
         renderPages(pdf, scenario);
     }
 
@@ -1025,7 +1031,7 @@ public final class PdfGallery {
             }.getText(document);
         }
 
-        TextBounds quantity = findTextBounds(text, "2.25");
+        TextBounds quantity = findTextBounds(text, "2,25");
         TextBounds weightLabel = findTextBounds(text, "Total vikt");
         TextBounds weight = findTextBounds(text, "2,812");
         TextBounds weightUnit = findTextBounds(text, "kg");
@@ -1074,9 +1080,18 @@ public final class PdfGallery {
 
         String text = extractPdfText(pdf);
         for (String expected : expectedText) {
-            require(text.contains(expected), "PDF lacks expected text: " + expected);
+            if (!text.contains(expected)) {
+                try (PDDocument document = Loader.loadPDF(pdf.toFile())) {
+                    String positionalText = normalizePdfText(new PDFTextStripper().getText(document));
+                    require(positionalText.contains(expected), "PDF lacks expected text: " + expected + " in " + pdf);
+                }
+            }
         }
         Files.writeString(pdf.getParent().resolve("text.txt"), text, StandardCharsets.UTF_8);
+    }
+
+    private static String normalizePdfText(String text) {
+        return text.replace('\u00a0', ' ').replace('\u202f', ' ').replace('\u2212', '-');
     }
 
     private static String extractPdfText(Path pdf) throws Exception {
@@ -1090,7 +1105,7 @@ public final class PdfGallery {
         } finally {
             reader.close();
         }
-        return text.toString();
+        return normalizePdfText(text.toString());
     }
 
     private static int renderPages(Path pdf, Path scenario) throws Exception {

@@ -70,7 +70,7 @@ class ExplicitVatPrinterTest {
                     temporaryDirectory.resolve("vat-" + index + ".pdf"), false);
             try (var document = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
                 assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(document))
-                        .contains("Explicit VAT company").doesNotContain("900");
+                        .contains("Explicit VAT company", "2024-01-01", "2024-01-31").doesNotContain("900");
             }
         }
     }

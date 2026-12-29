@@ -6,6 +6,7 @@ import se.swedsoft.bookkeeping.calc.math.SSInvoiceMath;
 import se.swedsoft.bookkeeping.data.*;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.util.model.SSDefaultTableModel;
+import se.swedsoft.bookkeeping.print.ReportFormats;
 import se.swedsoft.bookkeeping.print.SSPrinter;
 import se.swedsoft.bookkeeping.print.report.sales.SSSalePrinterUtils;
 
@@ -21,7 +22,6 @@ import java.util.*;
  */
 public class SSQuarterReportPrinter extends SSPrinter {
 
-    private Locale iLocale;
 
     private LocalDate iFrom;
 
@@ -35,21 +35,18 @@ public class SSQuarterReportPrinter extends SSPrinter {
 
     /**
      *
-     * @param iLocale
      * @param iFrom
      * @param iTo
      */
-    public SSQuarterReportPrinter(Locale iLocale, LocalDate iFrom, LocalDate iTo) {
+    public SSQuarterReportPrinter(LocalDate iFrom, LocalDate iTo) {
         // Get all orders
         iCustomers = SSDB.getInstance().getCustomers();
-        this.iLocale = iLocale;
         this.iFrom = iFrom;
         this.iTo = iTo;
 
-        ResourceBundle iBundle = ResourceBundle.getBundle("reports.quarterreport"); // ", iLocale);
+        ResourceBundle iBundle = ResourceBundle.getBundle("reports.quarterreport");
 
         setBundle(iBundle);
-        setLocale(iLocale);
 
         setPageHeader("quarterreport.jrxml");
         setDetail("quarterreport.jrxml");
@@ -170,7 +167,7 @@ public class SSQuarterReportPrinter extends SSPrinter {
      * @return
      */
     private String getPeriodText() {
-        String[] iMonths = new DateFormatSymbols().getMonths();
+        String[] iMonths = DateFormatSymbols.getInstance(ReportFormats.SWEDISH).getMonths();
 
         String iMonthFrom = iMonths[iFrom.getMonthValue() - 1];
         String iMonthTo = iMonths[iTo.getMonthValue() - 1];
@@ -246,7 +243,6 @@ public class SSQuarterReportPrinter extends SSPrinter {
         sb.append(", iEuSaleCommodity=").append(iEuSaleCommodity);
         sb.append(", iEuSaleThirdPartCommodity=").append(iEuSaleThirdPartCommodity);
         sb.append(", iFrom=").append(iFrom);
-        sb.append(", iLocale=").append(iLocale);
         sb.append(", iTo=").append(iTo);
         sb.append('}');
         return sb.toString();

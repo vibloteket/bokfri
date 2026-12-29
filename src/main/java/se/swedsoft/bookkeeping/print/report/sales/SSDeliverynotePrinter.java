@@ -147,7 +147,7 @@ public class SSDeliverynotePrinter extends SSPrinter {
         addParameter("order.deliveryterm", iOrder.getDeliveryTerm(), true);
         addParameter("order.deliveryway", iOrder.getDeliveryWay(), true);
         addParameter("order.paymentterm", iOrder.getPaymentTerm(), true);
-        addParameter("order.delayinterest", iOrder.getDelayInterest(), true);
+        addParameter("order.delayinterest", formatReportDecimal(iOrder.getDelayInterest()));
         addParameter("order.currency", iOrder.getCurrency(), true);
         addParameter("order.estimateddelivery", iOrder.getEstimatedDelivery(), true);
 

@@ -81,8 +81,8 @@ class NormalizedApplicationVatSettlementAmountsGuiTest {
                 assertTrue(old.contains(text("vatamountfinding.FRACTIONAL_CENT")), old);
                 assertTrue(old.contains(text("vatamountproposedrow") + " 1"), old);
                 assertTrue(old.contains(text("vatamountproposedrow") + " 4"), old);
-                assertTrue(old.contains("0.991"), old);
-                assertTrue(old.contains("0.981"), old);
+                assertTrue(old.contains("0,991"), old);
+                assertTrue(old.contains("0,981"), old);
                 NormalizedApplicationVatSettlementAmountsTest.repair(f);
                 h.click("check-sources");
                 h.waitStatus("vatsourceschanged");
@@ -106,8 +106,8 @@ class NormalizedApplicationVatSettlementAmountsGuiTest {
                             value.contains(
                                     (text("vatamountproposedrow") + " 4").replaceAll("\\s+", "")),
                             value);
-                    assertTrue(value.contains("0.991"), value);
-                    assertTrue(value.contains("0.981"), value);
+                    assertTrue(value.contains("0,991"), value);
+                    assertTrue(value.contains("0,981"), value);
                     assertTrue(value.contains("NOTPOSTED"), value);
                     assertFalse(
                             value.contains(text("vatsourceschanged").replaceAll("\\s+", "")),

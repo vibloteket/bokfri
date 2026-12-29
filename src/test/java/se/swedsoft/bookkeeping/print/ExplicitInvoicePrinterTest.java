@@ -15,6 +15,7 @@ import se.swedsoft.bookkeeping.print.report.sales.SSOCRInvoicePrinter;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 
@@ -95,6 +96,17 @@ class ExplicitInvoicePrinterTest {
             assertThat(pdfText(printer, "localized" + ocr)).contains("English product description")
                     .doesNotContain("Stored row description");
         }
+    }
+
+    @Test
+    void explicitInvoiceLanguageControlsPrintedDateAndDecimalSeparator() throws Exception {
+        SSInvoice invoice = invoice();
+        invoice.setLocalDate(LocalDate.of(2025, 7, 14));
+        invoice.getRows().getFirst().setQuantity(new BigDecimal("2.25125"));
+        var swedish = new SSInvoicePrinter(invoice, Locale.forLanguageTag("sv-SE"), company(false), null, List.of());
+        var english = new SSInvoicePrinter(invoice, Locale.ENGLISH, company(false), null, List.of());
+        assertThat(pdfText(swedish, "swedish")).contains("2025-07-14", "100,12", "2,25125");
+        assertThat(pdfText(english, "english")).contains("7/14/25", "100.12", "2.25125");
     }
 
     private String pdfText(SSPrinter printer, String name) throws Exception {

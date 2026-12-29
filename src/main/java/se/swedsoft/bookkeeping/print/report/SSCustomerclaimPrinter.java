@@ -14,8 +14,6 @@ import se.swedsoft.bookkeeping.print.SSPrinter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.FormatStyle;
 import java.util.*;
 
 
@@ -96,8 +94,6 @@ public class SSCustomerclaimPrinter extends SSPrinter {
 
         SSDefaultTableModel<SSInvoice> iModel = new SSDefaultTableModel<>() {
 
-            DateTimeFormatter iFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT);
-
             @Override
             public Class<?> getType() {
                 return SSInvoice.class;
@@ -122,9 +118,7 @@ public class SSCustomerclaimPrinter extends SSPrinter {
                     break;
 
                 case 3:
-                    value = iInvoice.getLocalDate() == null
-                            ? null
-                            : iInvoice.getLocalDate().format(iFormat);
+                    value = formatReportDate(iInvoice.getLocalDate());
                     break;
 
                 case 4:

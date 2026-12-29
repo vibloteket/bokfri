@@ -108,7 +108,7 @@ public class SSTenderPrinter extends SSPrinter {
         addParameter("tender.deliveryterm", iTender.getDeliveryTerm(), true);
         addParameter("tender.deliveryway", iTender.getDeliveryWay(), true);
         addParameter("tender.paymentterm", iTender.getPaymentTerm(), true);
-        addParameter("tender.delayinterest", iTender.getDelayInterest(), true);
+        addParameter("tender.delayinterest", formatReportDecimal(iTender.getDelayInterest()));
         addParameter("tender.currency", iTender.getCurrency(), true);
 
         addParameter("tender.customernr", iTender.getCustomerNr());

@@ -70,13 +70,13 @@ public class SSLanguageDialog extends SSDialog {
      */
     public Locale getLanguage() {
         if (iLanguageRadioSwedish.isSelected()) {
-            return Locale.of("sv");
+            return Locale.forLanguageTag("sv-SE");
         }
         if (iLanguageRadioEnglish.isSelected()) {
             return Locale.of("en");
         }
 
-        return Locale.getDefault();
+        return Locale.forLanguageTag("sv-SE");
     }
 
     @Override

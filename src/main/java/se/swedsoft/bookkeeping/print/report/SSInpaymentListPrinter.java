@@ -14,8 +14,6 @@ import se.swedsoft.bookkeeping.gui.util.model.SSDefaultTableModel;
 import se.swedsoft.bookkeeping.print.SSPrinter;
 import se.swedsoft.bookkeeping.print.util.SSDefaultJasperDataSource;
 
-import java.time.format.DateTimeFormatter;
-import java.time.format.FormatStyle;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -99,8 +97,6 @@ public class SSInpaymentListPrinter extends SSPrinter {
 
         SSDefaultTableModel<SSInpayment> iModel = new SSDefaultTableModel<>() {
 
-            DateTimeFormatter iLocalDateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT);
-
             @Override
             public Class<?> getType() {
                 return SSAccount.class;
@@ -117,9 +113,7 @@ public class SSInpaymentListPrinter extends SSPrinter {
                     break;
 
                 case 1:
-                    value = iInpayment.getLocalDate() == null
-                            ? null
-                            : iInpayment.getLocalDate().format(iLocalDateFormat);
+                    value = formatReportDate(iInpayment.getLocalDate());
                     break;
 
                 case 2:

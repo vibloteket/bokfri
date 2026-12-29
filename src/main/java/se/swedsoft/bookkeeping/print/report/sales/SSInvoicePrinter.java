@@ -172,7 +172,7 @@ public class SSInvoicePrinter extends SSPrinter {
         addParameter("invoice.deliveryterm", iInvoice.getDeliveryTerm(), true);
         addParameter("invoice.deliveryway", iInvoice.getDeliveryWay(), true);
         addParameter("invoice.paymentterm", iInvoice.getPaymentTerm(), true);
-        addParameter("invoice.delayinterest", iInvoice.getDelayInterest(), true);
+        addParameter("invoice.delayinterest", formatReportDecimal(iInvoice.getDelayInterest()));
         addParameter("invoice.currency", iInvoice.getCurrency(), true);
 
         addParameter("invoice.customernr", iInvoice.getCustomerNr());
@@ -180,9 +180,9 @@ public class SSInvoicePrinter extends SSPrinter {
         addParameter("invoice.yourordernumber", iInvoice.getYourOrderNumber());
         addParameter("invoice.paymentday", iInvoice.getLocalDueDate());
 
-        addParameter("invoice.taxrate1", iInvoice.getTaxRate1().toString());
-        addParameter("invoice.taxrate2", iInvoice.getTaxRate2().toString());
-        addParameter("invoice.taxrate3", iInvoice.getTaxRate3().toString());
+        addParameter("invoice.taxrate1", formatReportDecimal(iInvoice.getTaxRate1()));
+        addParameter("invoice.taxrate2", formatReportDecimal(iInvoice.getTaxRate2()));
+        addParameter("invoice.taxrate3", formatReportDecimal(iInvoice.getTaxRate3()));
 
         if (iCustomer != null) {
             addParameter("invoice.vatnumber", iCustomer.getVATNumber());

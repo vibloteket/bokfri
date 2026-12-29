@@ -16,8 +16,6 @@ import se.swedsoft.bookkeeping.print.util.SSDefaultJasperDataSource;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.FormatStyle;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -116,8 +114,6 @@ public class SSCreditinvoicejournalPrinter extends SSPrinter {
 
         SSDefaultTableModel<SSCreditInvoice> iModel = new SSDefaultTableModel<>() {
 
-            DateTimeFormatter iLocalDateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT);
-
             @Override
             public Class<?> getType() {
                 return SSInvoice.class;
@@ -142,9 +138,7 @@ public class SSCreditinvoicejournalPrinter extends SSPrinter {
                     break;
 
                 case 3:
-                    value = iCreditInvoice.getLocalDate() == null
-                            ? null
-                            : iCreditInvoice.getLocalDate().format(iLocalDateFormat);
+                    value = formatReportDate(iCreditInvoice.getLocalDate());
                     break;
 
                 case 4:

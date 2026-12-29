@@ -29,8 +29,8 @@ import se.swedsoft.bookkeeping.print.report.SSSruAccountDiagramPrinter;
 class Ink2ReportRenderingTest {
     @Test
     void renderedPdfContainsModernFieldsSourceAndExactlyTheReviewedSnapshot() throws Exception {
-        var accounts = List.of(account(1930, "1000"), account(4010, "200"), account(8010, "1000"),
-            account(8090, "-1300"), account(8999, "100"));
+        var accounts = List.of(account(1930, "59600.25"), account(4010, "200"), account(8010, "1000"),
+            account(8090, "-1234567890.12"), account(8999, "1234566690.12"));
         var snapshot = new SruYearSnapshot(LocalDate.of(2025, 7, 1), LocalDate.of(2026, 6, 30), accounts, 42);
         var catalogue = Ink2RuleCatalogue.load();
         var result = new SruMappingReview(catalogue).calculate(accounts, Map.of(4010, "7511"));
@@ -46,8 +46,9 @@ class Ink2ReportRenderingTest {
         verifyPageGeometry(print);
         byte[] pdf = JasperExportManager.exportReportToPdf(print);
         try (var document = Loader.loadPDF(pdf)) {
-            String text = new PDFTextStripper().getText(document);
-            for (String expected : List.of("INK2", "7414", "7281", "7511", "8010", "8090", "2024-11-19", "2026", "300",
+            String text = new PDFTextStripper().getText(document).replace('\u00a0', ' ').replace('\u202f', ' ')
+                    .replace('\u2212', '-');
+            for (String expected : List.of("INK2", "7414", "7281", "7511", "8010", "8090", "2024-11-19", "2026", "59 600,25", "-1 234 567 890,12", "0,00",
                      "Spårbarhet", "debet", "kredit")) {
                 assertTrue(text.contains(expected), expected + " missing from rendered PDF");
             }
@@ -58,7 +59,7 @@ class Ink2ReportRenderingTest {
             assertTrue(table >= 0, "Table should start on the first page");
             String header = first.substring(0, table);
             for (String expected : List.of("Bokfri Test AB", "Räkenskapsschema", "2025-07-01 – 2026-06-30",
-                    "Bokföringens valuta: SEK", "Senaste verifikat: 42", "inte en färdig deklaration",
+                    SSPrinter.reportDate().toString(), "Bokföringens valuta: SEK", "Senaste verifikat: 42", "inte en färdig deklaration",
                     "Sida 1 av " + document.getNumberOfPages())) {
                 assertTrue(header.contains(expected), expected + " missing from the first-page header: " + header);
             }
