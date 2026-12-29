@@ -1,0 +1,51 @@
+name: Company settings and SRU GUI
+description: Run the company settings and sru gui suite and upload its evidence
+inputs:
+  runner-label:
+    description: Runner label used to identify artifacts
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start with separate test reports
+      shell: bash
+      run: rm -rf target/surefire-reports
+    - name: Keep the native desktop available for Robot (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        # Hosted runner log/browser windows can cover Java while Swing reports focus.
+        (New-Object -ComObject Shell.Application).MinimizeAll()
+    - name: Keep the Dock away from test controls (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        defaults write com.apple.dock autohide -bool true
+        killall Dock || true
+    - name: Native GUI with font scaling
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p target/vat-period-artifacts
+        tests=Ink2ReviewGuiTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest
+        for scale in 1 1.5 2; do
+          log="target/vat-period-artifacts/font-$scale.log"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a mvn -B test "-Dtest=$tests" -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+          else
+            mvn -B test "-Dtest=$tests" -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
+          fi
+          cp -R target/surefire-reports "target/vat-period-artifacts/reports-$scale"
+          tail -20 "$log"
+        done
+    - name: Upload GUI evidence
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: vat-period-${{ inputs.runner-label }}
+        path: |
+          target/vat-period-artifacts/
+          target/surefire-reports/
+          target/native-gui-diagnostics/
+          target/rounding-gui-timeout.png
+        if-no-files-found: warn

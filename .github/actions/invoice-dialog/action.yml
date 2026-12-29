@@ -1,0 +1,51 @@
+name: Invoice dialog GUI regression
+description: Run the invoice dialog gui regression suite and upload its evidence
+inputs:
+  runner-label:
+    description: Runner label used to identify artifacts
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start with separate test reports
+      shell: bash
+      run: rm -rf target/surefire-reports
+    - name: Install virtual display on Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y xvfb
+    - name: Test actual dialogs at native and enlarged UI fonts
+      shell: bash
+      run: |
+        set -euo pipefail
+        PREFIX=(env)
+        if [[ "$RUNNER_OS" == "Linux" ]]; then PREFIX=(xvfb-run -a); fi
+        run_case() {
+          local label="$1" scale="$2"
+          shift 2
+          local output="target/invoice-dialog-artifacts/$label"
+          mkdir -p "$output"
+          "${PREFIX[@]}" mvn -B test -Dtest=SSInvoiceDialogGuiTest \
+            -Dawt.headless=false "-Dbokfri.invoiceTest.fontScale=$scale" \
+            "-Dbokfri.invoiceTest.artifacts=$output" "$@" 2>&1 | tee "$output/test.log"
+          cp target/surefire-reports/*SSInvoiceDialog* "$output/"
+        }
+        for scale in 1 1.25 1.5 2; do
+          run_case "native-$scale" "$scale"
+        done
+        if [[ "$RUNNER_OS" == "Linux" ]]; then
+          for scale in 1 2; do
+            run_case "metal-$scale" "$scale" \
+              -Dbokfri.invoiceTest.laf=javax.swing.plaf.metal.MetalLookAndFeel
+            run_case "nimbus-$scale" "$scale" \
+              -Dbokfri.invoiceTest.laf=javax.swing.plaf.nimbus.NimbusLookAndFeel
+          done
+        fi
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: invoice-dialog-${{ inputs.runner-label }}
+        path: |
+          target/invoice-dialog-artifacts/
+          target/surefire-reports/*SSInvoiceDialog*
+        if-no-files-found: error

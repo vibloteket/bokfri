@@ -592,6 +592,79 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void stockOverviewShowsAvailableAndOrderedWithoutWritingOrLeakingCompanyRows() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            NormalizedApplicationOwnerTest.seedPurchases(f);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE product SET expired=TRUE WHERE legacy_id=71");
+                sql.executeUpdate("""
+                        INSERT INTO product(legacy_id,company_id,number,description,expired,stock_goods)
+                        SELECT 271,id,'DUP','Stock duplicate',FALSE,TRUE FROM company WHERE legacy_id=71
+                        """);
+                sql.executeUpdate("""
+                        INSERT INTO product(legacy_id,company_id,number,description,expired,stock_goods)
+                        SELECT 272,id,'DUP','Non-stock duplicate',FALSE,FALSE FROM company WHERE legacy_id=71
+                        """);
+                sql.executeUpdate("""
+                        INSERT INTO customer_order(legacy_id,company_id,tax_free,eu_sale_commodity,
+                            eu_sale_third_party_commodity,printed,hide_unit_price)
+                        SELECT 1,id,FALSE,FALSE,FALSE,FALSE,FALSE FROM company WHERE legacy_id=71
+                        """);
+                sql.executeUpdate("""
+                        INSERT INTO customer_order_row(order_id,company_id,row_number,product_number,quantity)
+                        SELECT id,company_id,0,'ITEM',4 FROM customer_order WHERE legacy_id=1
+                        """);
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                selectStockOverview(ui);
+                click(ui.workspace, "stock-overview-load");
+                return null;
+            });
+            waitFor(() -> edt(() -> table(ui, "stock-overview-rows").getRowCount() == 3));
+            edt(() -> {
+                var table = table(ui, "stock-overview-rows");
+                assertEquals("DUP", table.getValueAt(0, 0));
+                for (int col = 3; col < 7; col++) assertNull(table.getValueAt(0, col));
+                assertEquals("ITEM", table.getValueAt(1, 0));
+                assertEquals(true, table.getValueAt(1, 2));
+                assertEquals(List.of(2, 4, -2, 3), java.util.stream.IntStream.range(3, 7)
+                        .mapToObj(col -> table.getValueAt(1, col)).toList());
+                assertFalse(table.isCellEditable(1, 3));
+                return null;
+            });
+            assertEquals(before, f.snapshot());
+            apply(ui, 72, 12);
+            loaded(ui, 72, 0);
+            edt(() -> {
+                selectStockOverview(ui);
+                assertEquals(0, table(ui, "stock-overview-rows").getRowCount());
+                click(ui.workspace, "stock-overview-load");
+                return null;
+            });
+            waitFor(() -> edt(() -> table(ui, "stock-overview-rows").getRowCount() == 2));
+            edt(() -> {
+                var table = table(ui, "stock-overview-rows");
+                assertEquals("ITEM", table.getValueAt(0, 0));
+                assertEquals(false, table.getValueAt(0, 2));
+                for (int col = 3; col < 7; col++) assertEquals(0, table.getValueAt(0, col));
+                return null;
+            });
+            assertEquals(before, f.snapshot());
+        }
+    }
+
+    private static void selectStockOverview(Host ui) {
+        ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                .setSelectedComponent(find(ui.workspace, "workspace-stock-overview"));
+    }
+
     private static String purchaseStatus(Host ui) {
         return ((JTextArea) find(ui.workspace, "purchase-status")).getText();
     }
