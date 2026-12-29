@@ -1166,6 +1166,44 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void stockOverviewKeepsPartialReceiptAndCancellationAcrossRestarts(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("stock-overview");
+        try (var guard = new LegacyGuard()) {
+            try (var f = new Fixture(url); var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+                seedPurchases(f);
+                var selected = owner.select(71, 11);
+                var order = selected.createPurchase(purchaseDraft());
+                assertStockOverview(selected, 2, 8);
+                selected.receivePurchase(order, order.date(), List.of(2));
+                assertStockOverview(selected, 4, 6);
+            }
+            String existing = url + ";ifexists=true;shutdown=true";
+            try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""), CLOCK)) {
+                var selected = owner.select(71, 11);
+                assertStockOverview(selected, 4, 6);
+                selected.cancelPurchaseRemainder(selected.pendingPurchases().getFirst());
+                assertStockOverview(selected, 4, 3);
+            }
+            try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""), CLOCK)) {
+                var selected = owner.select(71, 11);
+                assertStockOverview(selected, 4, 3);
+                assertTrue(selected.pendingPurchases().isEmpty());
+                assertEquals(2, selected.purchaseHistory(selected.purchaseHistoryOrders().getFirst().id()).getFirst().quantity());
+                assertStockOverview(owner.select(72, 12), 0, 0);
+                assertThrows(SQLException.class, selected::stockOverview);
+            }
+        }
+    }
+
+    private static void assertStockOverview(NormalizedApplicationOwner.Selection selected, int physical, int ordered)
+            throws SQLException {
+        var item = selected.stockOverview().stream().filter(row -> "ITEM".equals(row.number())).findFirst().orElseThrow();
+        assertEquals(List.of(physical, 0, physical, ordered),
+                List.of(item.onHand(), item.reserved(), item.available(), item.ordered()));
+    }
+
     static void seedPurchases(Fixture f) throws SQLException {
         try (var sql = f.anchor.createStatement()) {
             sql.executeUpdate("INSERT INTO supplier(legacy_id,company_id,number,name) SELECT legacy_id,id,'SUP',name FROM company");
