@@ -32,6 +32,7 @@ import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoiceDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
 import org.fribok.bookkeeping.service.spreadsheet.SupplierSpreadsheetService;
+import org.fribok.bookkeeping.service.stock.NormalizedOutboundDelivery;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.io.IOException;
@@ -407,6 +408,33 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     .historyDocument(company.id(), kind, id));
         }
 
+        /** Immutable preview bound to the exact company/year selection that read it. */
+        public final class OutboundDeliveryPreview {
+            private final NormalizedOutboundDelivery.Preview value;
+
+            private OutboundDeliveryPreview(NormalizedOutboundDelivery.Preview value) { this.value = value; }
+            public NormalizedOutboundDelivery.Preview value() { return value; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads a standalone dispatch preview without writing. Run off EDT. */
+        public OutboundDeliveryPreview previewOutboundDelivery(NormalizedOutboundDelivery.Draft draft) throws SQLException {
+            return readSelection(connection -> {
+                requireStockDocumentDate(connection, draft.date());
+                return new OutboundDeliveryPreview(new NormalizedOutboundDelivery(connection, company.id()).preview(draft));
+            });
+        }
+
+        /** Saves the confirmed dispatch after an exact reread inside the write transaction. Run off EDT. */
+        public NormalizedOutboundDelivery.Created createOutboundDelivery(OutboundDeliveryPreview expected) throws SQLException {
+            Objects.requireNonNull(expected, "Expected outbound delivery");
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                requireStockDocumentDate(connection, expected.value().draft().date());
+                return new NormalizedOutboundDelivery(connection, company.id()).create(expected.value());
+            });
+        }
+
         /** Reads all-time stock counts for this company without writing. Run off EDT. */
         public List<NormalizedStockStore.OverviewRow> stockOverview() throws SQLException {
             return readSelection(connection -> new NormalizedStockStore(connection).overview(company.id()));
@@ -430,7 +458,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public NormalizedPurchaseReceipt.Pending createPurchase(NormalizedPurchaseReceipt.OrderDraft draft)
                 throws SQLException {
             return writeSelection(true, connection -> {
-                requirePurchaseDate(connection, draft.date());
+                requireStockDocumentDate(connection, draft.date());
                 return new NormalizedPurchaseReceipt(connection, company.id()).create(draft);
             });
         }
@@ -446,7 +474,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 LocalDate date, List<Integer> amounts) throws SQLException {
             var reviewedAmounts = List.copyOf(amounts);
             return writeSelection(true, connection -> {
-                requirePurchaseDate(connection, date);
+                requireStockDocumentDate(connection, date);
                 return new NormalizedPurchaseReceipt(connection, company.id()).receive(expected, date, reviewedAmounts);
             });
         }
@@ -460,7 +488,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
-        private void requirePurchaseDate(Connection connection, LocalDate date) throws SQLException {
+        private void requireStockDocumentDate(Connection connection, LocalDate date) throws SQLException {
             yearAccounting(connection, this, company.id());
             if (date == null || year.from() == null || year.to() == null || date.isBefore(year.from()) || date.isAfter(year.to())) {
                 throw new IllegalArgumentException("Datumet måste ligga i valt räkenskapsår.");
