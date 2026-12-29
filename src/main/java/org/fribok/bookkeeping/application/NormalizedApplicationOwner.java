@@ -12,6 +12,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierImportE
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfileDetails;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
+import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
@@ -388,6 +389,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public NormalizedReceiptInvoicePreview.Preview purchaseInvoicePreview(long orderId, long deliveryId)
                 throws SQLException {
             return readSelection(connection -> NormalizedReceiptInvoicePreview.read(connection, company.id(), orderId, deliveryId));
+        }
+
+        /** Reads all-time stock counts for this company without writing. Run off EDT. */
+        public List<NormalizedStockStore.OverviewRow> stockOverview() throws SQLException {
+            return readSelection(connection -> new NormalizedStockStore(connection).overview(company.id()));
         }
 
         /** Creates one unbooked, stock-neutral invoice per reviewed delivery. Run off EDT. */

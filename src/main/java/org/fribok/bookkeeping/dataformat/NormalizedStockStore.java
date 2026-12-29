@@ -49,6 +49,31 @@ public final class NormalizedStockStore {
         return new SSStock(products, quantity, reserved, ordered);
     }
 
+    /** Detached all-time counts; null counts mean the product number is missing or ambiguous. */
+    public record OverviewRow(String number, String description, boolean expired,
+            Integer onHand, Integer reserved, Integer available, Integer ordered) {}
+
+    public List<OverviewRow> overview(int company) throws SQLException {
+        var products = new NormalizedRegisterStore(connection).getProducts(company);
+        var totals = read(company, products);
+        Map<String, Integer> occurrences = new HashMap<>();
+        for (var product : products) occurrences.merge(product.getNumber(), 1, Integer::sum);
+        var textOrder = java.util.Comparator.nullsFirst(java.util.Comparator.<String>naturalOrder());
+        return products.stream().filter(SSProduct::isStockProduct)
+                .map(product -> {
+                    var number = product.getNumber();
+                    if (number == null || number.isBlank() || occurrences.get(number) != 1) {
+                        return new OverviewRow(number, product.getDescription(), product.isExpired(), null, null, null, null);
+                    }
+                    return new OverviewRow(number, product.getDescription(), product.isExpired(),
+                            totals.getQuantity(product), totals.getReserved(product), totals.getAvaiable(product),
+                            totals.getOrdered(product));
+                })
+                .sorted(java.util.Comparator.comparing(OverviewRow::number, textOrder)
+                        .thenComparing(OverviewRow::description, textOrder).thenComparing(OverviewRow::expired))
+                .toList();
+    }
+
     private void sales(int company, String table, String parent, String filter, boolean stockOnly, int sign,
             Map<String, SSProduct> products, Map<String, Integer> counts) throws SQLException {
         sales(company, table, parent, filter, stockOnly, sign, products, counts, "r.quantity");
