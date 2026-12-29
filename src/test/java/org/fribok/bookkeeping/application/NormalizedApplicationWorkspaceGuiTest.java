@@ -661,6 +661,80 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void outboundDeliveryRequiresFreshConfirmationAndClearsOnCompanyChange() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            NormalizedApplicationOwnerTest.seedPurchases(f);
+            var before = f.snapshot();
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                openDispatch(ui);
+                enterDispatch(ui);
+                assertFalse(find(ui.workspace, "dispatch-confirm").isEnabled());
+                click(ui.workspace, "dispatch-preview");
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "dispatch-confirm").isEnabled()));
+            assertEquals(before, f.snapshot());
+            edt(() -> {
+                assertTrue(((JTextArea) find(ui.workspace, "dispatch-review")).getText().contains("ITEM: leverera 1"));
+                text(ui.workspace, "dispatch-note", "Reviewed dispatch");
+                assertFalse(find(ui.workspace, "dispatch-confirm").isEnabled());
+                click(ui.workspace, "dispatch-preview");
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "dispatch-confirm").isEnabled()));
+            apply(ui, 72, 12);
+            loaded(ui, 72, 0);
+            edt(() -> {
+                openDispatch(ui);
+                assertFalse(find(ui.workspace, "dispatch-confirm").isEnabled());
+                assertFalse(find(ui.workspace, "dispatch-preview").isEnabled());
+                assertEquals("", ((JTextArea) find(ui.workspace, "dispatch-review")).getText());
+                return null;
+            });
+            assertEquals(before, f.snapshot());
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                openDispatch(ui);
+                enterDispatch(ui);
+                text(ui.workspace, "dispatch-note", "Reviewed dispatch");
+                click(ui.workspace, "dispatch-preview");
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "dispatch-confirm").isEnabled()));
+            edt(() -> {
+                click(ui.workspace, "dispatch-confirm");
+                assertFalse(find(ui.workspace, "dispatch-confirm").isEnabled());
+                return null;
+            });
+            waitFor(() -> edt(() -> ((javax.swing.JLabel) find(ui.workspace, "dispatch-status"))
+                    .getText().startsWith("Utleverans 1 sparades.")));
+            assertEquals("Reviewed dispatch", f.value("SELECT delivery_text FROM outdelivery WHERE number=1"));
+            assertEquals("1", f.value("SELECT change_quantity FROM outdelivery_row"));
+            var after = f.snapshot();
+            after.put("OUTDELIVERY", before.get("OUTDELIVERY"));
+            after.put("OUTDELIVERY_ROW", before.get("OUTDELIVERY_ROW"));
+            assertEquals(before, after);
+        }
+    }
+
+    private static void openDispatch(Host ui) {
+        ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                .setSelectedComponent(find(ui.workspace, "workspace-outbound-delivery"));
+    }
+
+    private static void enterDispatch(Host ui) {
+        text(ui.workspace, "dispatch-date", "2026-03-05");
+        text(ui.workspace, "dispatch-product", "ITEM");
+        text(ui.workspace, "dispatch-quantity", "1");
+        click(ui.workspace, "dispatch-add");
+    }
+
+    @Test
     void stockHistoryDisplaysExactStoredRowsAndClearsOnCompanyChange(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("stock-history");
         try (var f = new NormalizedApplicationOwnerTest.Fixture(url);

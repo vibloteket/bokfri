@@ -33,6 +33,7 @@ import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoiceDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
 import org.fribok.bookkeeping.service.spreadsheet.SupplierSpreadsheetService;
+import org.fribok.bookkeeping.service.stock.NormalizedOutboundDelivery;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.io.IOException;
@@ -433,6 +434,33 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public Optional<HistoryDocument> stockHistoryDocument(HistoryKind kind, long id) throws SQLException {
             return readSelection(connection -> new NormalizedStockDocumentStore(connection)
                     .historyDocument(company.id(), kind, id));
+        }
+
+        /** Immutable preview bound to the exact company/year selection that read it. */
+        public final class OutboundDeliveryPreview {
+            private final NormalizedOutboundDelivery.Preview value;
+
+            private OutboundDeliveryPreview(NormalizedOutboundDelivery.Preview value) { this.value = value; }
+            public NormalizedOutboundDelivery.Preview value() { return value; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads a standalone dispatch preview without writing. Run off EDT. */
+        public OutboundDeliveryPreview previewOutboundDelivery(NormalizedOutboundDelivery.Draft draft) throws SQLException {
+            return readSelection(connection -> {
+                requireStockDocumentDate(connection, draft.date());
+                return new OutboundDeliveryPreview(new NormalizedOutboundDelivery(connection, company.id()).preview(draft));
+            });
+        }
+
+        /** Saves the confirmed dispatch after an exact reread inside the write transaction. Run off EDT. */
+        public NormalizedOutboundDelivery.Created createOutboundDelivery(OutboundDeliveryPreview expected) throws SQLException {
+            Objects.requireNonNull(expected, "Expected outbound delivery");
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                requireStockDocumentDate(connection, expected.value().draft().date());
+                return new NormalizedOutboundDelivery(connection, company.id()).create(expected.value());
+            });
         }
 
         /** Reads all-time stock counts for this company without writing. Run off EDT. */
