@@ -468,7 +468,8 @@ fail-closed repository boundaries, not a new claim of complete business validati
   it only after rechecking stock and numbering in a serializable transaction.
   Repeated article rows count together against physical and available stock, but
   remain separate in the stored document. Orders, reservations and accounting
-  rows are unchanged. No GUI creation action is introduced here.
+  rows are unchanged. In **Ny utleverans**, review the numbered draft and stock
+  before explicitly confirming. Edits and selection changes invalidate the review.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
