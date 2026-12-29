@@ -758,6 +758,29 @@ class NormalizedApplicationOwnerTest {
         return new OrderDraft("SUP", LocalDate.of(2026, 3, 1), List.of(new Line("ITEM", 5, new BigDecimal("10.50"))));
     }
 
+    @Test
+    void articleDescriptionsRejectForeignAndStaleSnapshotsAndFenceUncertainCommit() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            var selected = owner.select(71, 11);
+            var expected = selected.productDescriptions().getFirst();
+            assertFalse(owner.select(72, 12).updateProductDescription(expected, "Foreign"));
+            assertThrows(SQLException.class, () -> selected.updateProductDescription(expected, "Retired"));
+            var active = owner.select(71, 11);
+            assertThrows(IllegalArgumentException.class, () -> active.updateProductDescription(expected, "x".repeat(4097)));
+            assertTrue(active.updateProductDescription(expected, "Stock item "));
+            assertFalse(active.updateProductDescription(expected, "Stale"));
+            var fresh = active.productDescriptions().getFirst();
+            f.failure.set("after");
+            assertThrows(SQLException.class, () -> active.updateProductDescription(fresh, null));
+            assertTrue(owner.isBlocked());
+            assertThrows(SQLException.class, active::productDescriptions);
+            assertNull(f.value("SELECT description FROM product WHERE legacy_id=71"));
+            assertEquals("Stock item", f.value("SELECT description FROM product WHERE legacy_id=72"));
+        }
+    }
+
     static void seedPurchases(Fixture f) throws SQLException {
         try (var sql = f.anchor.createStatement()) {
             sql.executeUpdate("INSERT INTO supplier(legacy_id,company_id,number,name) SELECT legacy_id,id,'SUP',name FROM company");

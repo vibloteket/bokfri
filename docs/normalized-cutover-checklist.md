@@ -403,6 +403,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   quantities per tracked order, including finished orders. V24 shows its stored
   allocations. V23's linked delivery is shown as stored, without inventing order
   row associations. The read uses the active company lease and does not change stock.
+- [x] In **Artikelregister**, edit only the base article description by stable
+  SQL ID and active company. Distinguish missing and empty descriptions, and
+  reject stale edits. Prices, stock, translations and stored documents remain
+  untouched. No schema or normal-startup changes.
 - [x] Cancel the reviewed outstanding quantities of a tracked purchase order after
   explicit confirmation. No delivery, allocation or accounting rows change. The
   closed order stays in receipt history with its remainder marked cancelled. Uses
