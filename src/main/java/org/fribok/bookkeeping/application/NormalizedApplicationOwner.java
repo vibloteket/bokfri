@@ -409,6 +409,15 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Cancels the reviewed remainder; the order and prior deliveries stay in history. Run off EDT. */
+        public List<NormalizedPurchaseReceipt.Stock> cancelPurchaseRemainder(NormalizedPurchaseReceipt.Pending expected)
+                throws SQLException {
+            return writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                return new NormalizedPurchaseReceipt(connection, company.id()).cancelRemainder(expected);
+            });
+        }
+
         private void requirePurchaseDate(Connection connection, LocalDate date) throws SQLException {
             yearAccounting(connection, this, company.id());
             if (date == null || year.from() == null || year.to() == null || date.isBefore(year.from()) || date.isAfter(year.to())) {
