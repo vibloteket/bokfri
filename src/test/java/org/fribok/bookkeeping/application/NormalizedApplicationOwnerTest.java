@@ -696,10 +696,44 @@ class NormalizedApplicationOwnerTest {
             assertEquals(LocalDate.of(2026, 1, 2), row.date());
             assertEquals("ITEM", row.product());
             assertEquals(2, row.quantity());
+            assertThrows(IllegalArgumentException.class, () -> selected.purchaseInvoicePreview(tracked.id(), row.deliveryId()));
             var other = owner.select(72, 12);
             assertTrue(other.purchaseHistory(tracked.id()).isEmpty());
             assertThrows(SQLException.class, () -> selected.purchaseHistory(tracked.id()));
             assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
+    void receiptInvoicePreviewUsesExactAllocatedQuantitiesAndStoredOrderPrices() throws Exception {
+        try (var f = new Fixture(); var guard = new LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, CLOCK)) {
+            seedPurchases(f);
+            var selected = owner.select(71, 11);
+            var date = LocalDate.of(2026, 3, 1);
+            var order = selected.createPurchase(new OrderDraft("SUP", date,
+                    List.of(new Line("ITEM", 5, new BigDecimal("10.125")),
+                            new Line("ITEM", 3, new BigDecimal("0.10")))));
+            var remaining = selected.receivePurchase(order, date, List.of(2, 1)).remainingOrder();
+            selected.receivePurchase(remaining, date.plusDays(1));
+            var first = selected.purchaseHistory(order.id()).getFirst();
+            var before = f.snapshot();
+            var preview = selected.purchaseInvoicePreview(order.id(), first.deliveryId());
+            assertEquals("SUP", preview.supplierNumber());
+            assertEquals("Company 71", preview.supplierName());
+            assertEquals(List.of(0, 1), preview.rows().stream().map(row -> row.orderRow()).toList());
+            assertEquals(List.of(2, 1), preview.rows().stream().map(row -> row.quantity()).toList());
+            assertEquals(0, new BigDecimal("20.35").compareTo(preview.subtotal()));
+            var second = owner.select(72, 12);
+            assertThrows(IllegalArgumentException.class, () -> second.purchaseInvoicePreview(order.id(), first.deliveryId()));
+            assertEquals(before, f.snapshot());
+            var active = owner.select(71, 11);
+            assertThrows(IllegalArgumentException.class, () -> active.purchaseInvoicePreview(order.id(), -1));
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE indelivery_row SET change_quantity=9 WHERE row_number=1 AND indelivery_id=" + first.deliveryId());
+            }
+            f.anchor.commit();
+            assertThrows(IllegalArgumentException.class, () -> active.purchaseInvoicePreview(order.id(), first.deliveryId()));
         }
     }
 

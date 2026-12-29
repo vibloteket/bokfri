@@ -20,6 +20,7 @@ import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneratio
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
+import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
@@ -377,6 +378,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Reads the recorded receipt history for a scoped order. Run off EDT. */
         public List<NormalizedPurchaseReceipt.HistoryRow> purchaseHistory(long id) throws SQLException {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).history(id));
+        }
+
+        /** Previews received quantities at stored order prices without creating an invoice. Run off EDT. */
+        public NormalizedReceiptInvoicePreview.Preview purchaseInvoicePreview(long orderId, long deliveryId)
+                throws SQLException {
+            return readSelection(connection -> NormalizedReceiptInvoicePreview.read(connection, company.id(), orderId, deliveryId));
         }
 
         /** Reads the selected company's all-time stock projection for one article. Run off EDT. */

@@ -295,6 +295,15 @@ class NormalizedApplicationWorkspaceGuiTest {
                     assertFalse(table.isCellEditable(1, 4));
                     return null;
                 });
+                edt(() -> {
+                    var table = (JTable) find(ui.workspace, "purchase-history-table");
+                    assertFalse(find(ui.workspace, "purchase-invoice-preview").isEnabled());
+                    table.setRowSelectionInterval(1, 1);
+                    click(ui.workspace, "purchase-invoice-preview");
+                    return null;
+                });
+                waitFor(() -> edt(() -> purchaseStatus(ui).contains("Summa till orderpris: 48")
+                        && purchaseStatus(ui).contains("Ingen faktura skapad")));
             }
             assertFalse(java.nio.file.Files.exists(temp.resolve("purchases.lck")));
             try (var owner = new NormalizedApplicationOwner(

@@ -403,6 +403,10 @@ fail-closed repository boundaries, not a new claim of complete business validati
   quantities per tracked order, including finished orders. V24 shows its stored
   allocations. V23's linked delivery is shown as stored, without inventing order
   row associations. The read uses the active company lease and does not change stock.
+- [x] Preview a selected delivery from receipt history using recorded V24 row
+  allocations and stored order prices. Refuse missing or inconsistent links and
+  already invoice-linked orders. Show an exact subtotal in the stored order
+  currency (or explicitly unspecified). No VAT, invoice, or stock writes.
 
 The opt-in host also exposes [manual-voucher creation](normalized-manual-voucher.md)
 for its explicitly selected year: active accounts, explicit company-scoped projects/result units,
