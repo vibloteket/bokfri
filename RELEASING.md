@@ -71,7 +71,9 @@ som ej utförda och dokumentera det, i stället för att hävda att de passerat.
 
 Vanliga PR-tester körs på Linux. Den manuella releasekontrollen kör samma Java CI-
 svit och de separata GUI-regressionerna för fakturadialog, popupfokus samt
-företagsinställningar/SRU på Linux, Windows och macOS.
+företagsinställningar/SRU på Linux, Windows och macOS. På macOS körs alla fyra
+sviter som namngivna steg i `build_and_test (macos-latest)` på en enda
+GitHub-hostad runner. Paketering är fortfarande en separat kontroll.
 
 - [ ] **Före taggning:** Pusha den färdiga release-commiten utan publik tagg. Starta
   **Actions → Java CI → Run workflow** på den pushade releasegrenen och välj
@@ -84,8 +86,9 @@ företagsinställningar/SRU på Linux, Windows och macOS.
 - [ ] Öppna testkörningen, verifiera att dess commit-SHA är exakt den som ska
   taggas och att Java CI och alla tre GUI-sviter är gröna på alla tre plattformar.
   Paketeringsjobben ska vara överhoppade i `tests`-läget. Spara SHA och körnings-URL
-  i verifieringsanteckningen. Vid fel eller avbrott: tagga inte. Om committen ändras,
-  kör hela kontrollen igen på den nya committen.
+  i verifieringsanteckningen. Vid fel eller avbrott: tagga inte. Om GitHub avbryter
+  ett jobb innan det får en runner, kör om det berörda jobbet på samma commit.
+  Om committen ändras, kör hela kontrollen igen på den nya committen.
 - [ ] Verifiera att releaseversionen och taggen matchar, och att taggen inte redan finns.
 - [ ] Skapa en signerad eller annoterad tagg på den granskade release-commiten:
   ```sh

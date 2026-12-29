@@ -2,9 +2,15 @@ name: Company settings and SRU GUI
 
 on:
   workflow_call:
+    inputs:
+      exclude_macos:
+        description: macOS is covered in the caller's main test job
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/vat-period.yml'
+      - '.github/actions/vat-period/**'
       - 'pom.xml'
       - 'src/main/java/se/swedsoft/bookkeeping/gui/company/**'
       - 'src/main/java/se/swedsoft/bookkeeping/print/dialog/SSVATReportDialog*'
@@ -48,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || (inputs.exclude_macos && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -58,42 +64,6 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Keep the native desktop available for Robot (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          # Hosted runner log/browser windows can cover Java while Swing reports focus.
-          (New-Object -ComObject Shell.Application).MinimizeAll()
-      - name: Keep the Dock away from test controls (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          defaults write com.apple.dock autohide -bool true
-          killall Dock || true
-      - name: Native GUI with font scaling
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p target/vat-period-artifacts
-          tests=Ink2ReviewGuiTest,VatPeriodGuiTest,CompanyRoundingGuiTest,CompanySettingsGuiTest,CompanySettingsLayoutGuiTest
-          for scale in 1 1.5 2; do
-            log="target/vat-period-artifacts/font-$scale.log"
-            if [ "$RUNNER_OS" = Linux ]; then
-              xvfb-run -a mvn -B test "-Dtest=$tests" -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
-            else
-              mvn -B test "-Dtest=$tests" -Dawt.headless=false -Dbokfri.vatTest.fontScale="$scale" > "$log" 2>&1 || { cat "$log"; exit 1; }
-            fi
-            cp -R target/surefire-reports "target/vat-period-artifacts/reports-$scale"
-            tail -20 "$log"
-          done
-      - name: Upload GUI evidence
-        if: always()
-        uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/vat-period
         with:
-          name: vat-period-${{ matrix.os }}
-          path: |
-            target/vat-period-artifacts/
-            target/surefire-reports/
-            target/native-gui-diagnostics/
-            target/rounding-gui-timeout.png
-          if-no-files-found: warn
+          runner-label: ${{ matrix.os }}
