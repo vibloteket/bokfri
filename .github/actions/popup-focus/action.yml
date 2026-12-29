@@ -1,0 +1,54 @@
+name: Popup focus GUI regression
+description: Run the popup focus gui regression suite and upload its evidence
+inputs:
+  runner-label:
+    description: Runner label used to identify artifacts
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start with separate test reports
+      shell: bash
+      run: rm -rf target/surefire-reports
+    - name: Install virtual display on Linux
+      if: runner.os == 'Linux'
+      run: sudo apt-get update && sudo apt-get install -y xvfb
+    - name: Observe legacy typing behavior (diagnostic, not a gate)
+      continue-on-error: true
+      shell: bash
+      env:
+        BOKFRI_POPUP_DIAGNOSTICS: '1'
+        BOKFRI_POPUP_LEGACY: '1'
+      run: |
+        set -o pipefail
+        PREFIX=()
+        if [[ "$RUNNER_OS" == "Linux" ]]; then PREFIX=(xvfb-run -a); fi
+        "${PREFIX[@]}" mvn -B test '-Dtest=SSTableComboBoxGuiTest#typingKeepsFocusAndFiltersWithoutFurtherClicks' \
+          -Dawt.headless=false -Dbokfri.guiTest.artifacts=target/gui-focus-artifacts 2>&1 | tee legacy-focus.log
+    - name: Test fixed dropdown with real mouse and keyboard
+      shell: bash
+      env:
+        BOKFRI_POPUP_DIAGNOSTICS: '1'
+      run: |
+        set -o pipefail
+        PREFIX=()
+        if [[ "$RUNNER_OS" == "Linux" ]]; then PREFIX=(xvfb-run -a); fi
+        "${PREFIX[@]}" mvn -B test -Dtest=SSTableComboBoxGuiTest \
+          -Dawt.headless=false -Dbokfri.guiTest.artifacts=target/gui-focus-artifacts 2>&1 | tee fixed-focus.log
+    - name: Collect metadata-only focus logs
+      if: always()
+      shell: bash
+      run: |
+        mkdir -p target/gui-focus-artifacts/focus-logs
+        if [[ -d "$HOME/.bokfri/diagnostics" ]]; then
+          cp "$HOME"/.bokfri/diagnostics/popup-focus-*.log target/gui-focus-artifacts/focus-logs/
+        fi
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: popup-focus-${{ inputs.runner-label }}
+        path: |
+          target/gui-focus-artifacts/
+          target/surefire-reports/
+          legacy-focus.log
+          fixed-focus.log

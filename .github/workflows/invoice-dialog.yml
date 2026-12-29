@@ -2,6 +2,11 @@ name: Invoice dialog GUI regression
 
 on:
   workflow_call:
+    inputs:
+      exclude_macos:
+        description: macOS is covered in the caller's main test job
+        type: boolean
+        default: false
   workflow_dispatch:
   pull_request:
     paths:
@@ -20,6 +25,7 @@ on:
       - 'mvnw'
       - 'mvnw.cmd'
       - '.github/workflows/invoice-dialog.yml'
+      - '.github/actions/invoice-dialog/**'
       - 'pom.xml'
 
 permissions:
@@ -34,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || (inputs.exclude_macos && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -44,41 +50,6 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Install virtual display on Linux
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb
-      - name: Test actual dialogs at native and enlarged UI fonts
-        shell: bash
-        run: |
-          set -euo pipefail
-          PREFIX=(env)
-          if [[ "$RUNNER_OS" == "Linux" ]]; then PREFIX=(xvfb-run -a); fi
-          run_case() {
-            local label="$1" scale="$2"
-            shift 2
-            local output="target/invoice-dialog-artifacts/$label"
-            mkdir -p "$output"
-            "${PREFIX[@]}" mvn -B test -Dtest=SSInvoiceDialogGuiTest \
-              -Dawt.headless=false "-Dbokfri.invoiceTest.fontScale=$scale" \
-              "-Dbokfri.invoiceTest.artifacts=$output" "$@" 2>&1 | tee "$output/test.log"
-            cp target/surefire-reports/*SSInvoiceDialog* "$output/"
-          }
-          for scale in 1 1.25 1.5 2; do
-            run_case "native-$scale" "$scale"
-          done
-          if [[ "$RUNNER_OS" == "Linux" ]]; then
-            for scale in 1 2; do
-              run_case "metal-$scale" "$scale" \
-                -Dbokfri.invoiceTest.laf=javax.swing.plaf.metal.MetalLookAndFeel
-              run_case "nimbus-$scale" "$scale" \
-                -Dbokfri.invoiceTest.laf=javax.swing.plaf.nimbus.NimbusLookAndFeel
-            done
-          fi
-      - uses: actions/upload-artifact@v7
-        if: always()
+      - uses: ./.github/actions/invoice-dialog
         with:
-          name: invoice-dialog-${{ matrix.os }}
-          path: |
-            target/invoice-dialog-artifacts/
-            target/surefire-reports/*SSInvoiceDialog*
-          if-no-files-found: error
+          runner-label: ${{ matrix.os }}
