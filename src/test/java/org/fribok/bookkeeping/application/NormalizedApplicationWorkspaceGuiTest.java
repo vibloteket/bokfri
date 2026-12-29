@@ -391,6 +391,63 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void cancellationRequiresConfirmationAndSurvivesReopening(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("purchase-cancellation");
+        var date = LocalDate.of(2026, 3, 1);
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var f = new NormalizedApplicationOwnerTest.Fixture(url)) {
+                NormalizedApplicationOwnerTest.seedPurchases(f);
+                try (var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+                    var selected = owner.select(71, 11);
+                    var order = selected.createPurchase(new org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.OrderDraft(
+                            "SUP", date, List.of(new org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.Line(
+                            "ITEM", 5, BigDecimal.ONE))));
+                    selected.receivePurchase(order, date, List.of(2));
+                }
+                try (var ui = new Host(f)) {
+                    ready(ui);
+                    apply(ui, 71, 11);
+                    loaded(ui, 71, 1);
+                    edt(() -> {
+                        ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                                .setSelectedComponent(find(ui.workspace, "workspace-purchase-receipts"));
+                        click(ui.workspace, "purchase-load");
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> find(ui.workspace, "purchase-orders").isEnabled()));
+                    edt(() -> {
+                        var choices = (JComboBox<?>) find(ui.workspace, "purchase-orders");
+                        choices.setSelectedIndex(0);
+                        assertFalse(find(ui.workspace, "purchase-confirm-cancellation").isEnabled());
+                        click(ui.workspace, "purchase-cancel-remainder");
+                        assertTrue(find(ui.workspace, "purchase-confirm-cancellation").isEnabled());
+                        assertFalse(find(ui.workspace, "purchase-receive").isEnabled());
+                        choices.setSelectedIndex(-1);
+                        choices.setSelectedIndex(0);
+                        assertFalse(find(ui.workspace, "purchase-confirm-cancellation").isEnabled());
+                        click(ui.workspace, "purchase-cancel-remainder");
+                        click(ui.workspace, "purchase-confirm-cancellation");
+                        return null;
+                    });
+                    waitFor(() -> edt(() -> purchaseStatus(ui).contains("4 i lager, 3")));
+                    assertFalse(edt(() -> find(ui.workspace, "purchase-confirm-cancellation").isEnabled()));
+                }
+            }
+            try (var owner = new NormalizedApplicationOwner(
+                    () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
+                    NormalizedApplicationOwnerTest.CLOCK)) {
+                var selected = owner.select(71, 11);
+                assertTrue(selected.pendingPurchases().isEmpty());
+                var order = selected.purchaseHistoryOrders().getFirst();
+                assertTrue(order.remainderCancelled());
+                assertEquals(2, selected.purchaseHistory(order.id()).getFirst().quantity());
+                assertEquals(4, selected.purchaseStock("ITEM").onHand());
+                assertEquals(3, selected.purchaseStock("ITEM").ordered());
+            }
+        }
+    }
+
     private static String purchaseStatus(Host ui) {
         return ((JTextArea) find(ui.workspace, "purchase-status")).getText();
     }
