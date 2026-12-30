@@ -49,11 +49,10 @@ message=$(mktemp)
 trap 'rm -f "$message"' EXIT
 boundary="bokfri-gallery-$(date +%s)-${RANDOM}"
 actions_url=${ACTIONS_URL:-}
-pr_url=${PR_URL:-}
 commit=${COMMIT_SHA:-unknown}
 short_commit=${commit:0:7}
-pr_number=${PR_NUMBER:-unknown}
-subject=${EMAIL_SUBJECT:-[Bokfri PDF] PR #${pr_number} - ${short_commit}}
+release_run=${RELEASE_TEST_RUN:-unknown}
+subject=${EMAIL_SUBJECT:-[Bokfri PDF] Release tests #${release_run} - ${short_commit}}
 
 {
   printf 'From: Bokfri CI <%s>\r\n' "$EMAIL_FROM"
@@ -76,8 +75,7 @@ subject=${EMAIL_SUBJECT:-[Bokfri PDF] PR #${pr_number} - ${short_commit}}
     fi
   done
   printf '\r\nCommit: %s\r\n' "$commit"
-  [[ -z $pr_url ]] || printf 'Pull request: %s\r\n' "$pr_url"
-  [[ -z $actions_url ]] || printf 'GitHub Actions: %s\r\n' "$actions_url"
+  [[ -z $actions_url ]] || printf 'GitHub Actions artifacts: %s\r\n' "$actions_url"
   printf '\r\nAll PDFs and rendered pages remain available in the GitHub artifact.\r\n'
 
   for attachment in "${attachments[@]}"; do

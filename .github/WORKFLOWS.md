@@ -33,6 +33,16 @@ both forum checks, even for just theme/docs changes, but do not compile Java. Th
 is intentional to keep routing easy to maintain. Mixed application/forum changes run both areas. GitHub path filtering has a 300-file
 evaluation limit; very large mixed PRs should be split or the affected workflows explicitly run manually.
 
+## PDF gallery
+
+PRs keep the normal PDF tests. The full gallery runs on Linux for changes to
+production sources/resources, Maven inputs, data/database inputs, or gallery
+code/baselines. Other PRs do not get a gallery artifact. Add the `pdf-gallery`
+label to force a run (adding a label to a Java CI PR starts a fresh run).
+No PR sends gallery email. The manual Java CI `tests` mode always produces the
+Linux gallery and sends one email from a separate job after all three platforms
+and their GUI suites pass. Tag, main and `packages` runs do not send gallery mail.
+
 ## Required checks
 
 Workflow path filtering can leave an excluded workflow's required status pending. Repository branch-protection

@@ -73,7 +73,11 @@ Vanliga PR-tester körs på Linux. Den manuella releasekontrollen kör samma Jav
 svit och de separata GUI-regressionerna för fakturadialog, popupfokus samt
 företagsinställningar/SRU på Linux, Windows och macOS. På macOS körs alla fyra
 sviter som namngivna steg i `build_and_test (macos-latest)` på en enda
-GitHub-hostad runner. Paketering är fortfarande en separat kontroll.
+GitHub-hostad runner. Paketering är fortfarande en separat kontroll. Linux-jobbet sparar
+PDF-galleriet som Actions-artefakten `pdf-gallery`. När samtliga testjobb är gröna
+skickas ett gallerimejl med sidbilder, commit-SHA och länk till artefakterna (om
+SMTP är konfigurerat). Om en annan plattform fallerar kan Linux-artefakten ändå
+finnas, men inget mejl skickas.
 
 - [ ] **Före taggning:** Pusha den färdiga release-commiten utan publik tagg. Starta
   **Actions → Java CI → Run workflow** på den pushade releasegrenen och välj
