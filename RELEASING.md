@@ -165,6 +165,12 @@ GitHub Release uppdaterar inte automatiskt den statiska webbplatsen.
   Stäng inte närliggande problem som inte verifierats åtgärdade.
 - [ ] Meddela användarna med release-länk och uppgraderingsråd. Skicka inte om
   samma filer flera gånger och kalla inte en pågående publicering för färdig.
+- [ ] Gå igenom Bokfri-forumet och vb:s mejl från Bokfri-användare. Jämför tidigare
+  frågor, önskemål och felrapporter med det som faktiskt är nytt eller rättat i
+  den publicerade versionen. För varje träff, följ upp personligen i den ursprungliga
+  forumtråden eller genom att svara på mejlet. Säg vilken version som innehåller
+  ändringen, vad som är nytt eller rättat och länka till nedladdningen. För
+  forumsvar kan AI förbereda ett utkast, men vb publicerar det själv.
 - [ ] Spara release-/deploy-URL:er, commit-SHA, verifierade versionsnummer och
   eventuella återstående begränsningar i verifieringsanteckningen.
 - [ ] Ta ställning till separat forward-port av hotfixar och nästa utvecklingsversion.
