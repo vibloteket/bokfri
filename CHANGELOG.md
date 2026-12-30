@@ -30,6 +30,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Changed
+- **Om Bokfri**: Panelen byggs nu direkt i Swing utan IntelliJ GUI Designer (#48).
 - **Kundregister i skyddat format 3-läge**: Skapa kunder och redigera identitet, adresser och kundinställningar. Byt kundnummer eller ta bort kunden bara om numret inte används i företagets dokumenthistorik. Sparade dokument ändras inte (#449).
 - **Artikelregister i skyddat format 3-läge**: Redigera artikelns grundbeskrivning utan att ändra priser, lager, översättningar eller tidigare dokument (#75).
 - **Leverantörsregister i skyddat format 3-läge**: Redigera namn, kontaktperson och postadress utan att ändra leverantörsnummer, betalningsuppgifter eller historiska dokument (#75).

@@ -4,6 +4,7 @@ package se.swedsoft.bookkeeping.gui.about.panel;
 import org.fribok.bookkeeping.app.LogFile;
 import org.fribok.bookkeeping.app.Version;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
+import se.swedsoft.bookkeeping.gui.util.components.SSImagePanel;
 import se.swedsoft.bookkeeping.util.BrowserLaunch;
 
 import javax.swing.*;
@@ -20,21 +21,33 @@ import org.slf4j.LoggerFactory;
  * Date: 2006-mar-14
  * Time: 15:15:51
  */
-public class SSAboutPanel {    private static final Logger LOG = LoggerFactory.getLogger(SSAboutPanel.class);
-
-
-    private JPanel iPanel;
-
-    private JButton iCloseButton;
-
-    private JEditorPane iEditorPane;
-
+public class SSAboutPanel {
+    private static final Logger LOG = LoggerFactory.getLogger(SSAboutPanel.class);
     private static final Dimension ABOUT_TEXT_SIZE = new Dimension(560, 340);
 
-    /**
-     *
-     */
+    private final JPanel iPanel = new JPanel(new BorderLayout(10, 0));
+    private final JButton iCloseButton = new JButton(SSBundle.getBundle().getString("aboutframe.closebutton.title"));
+    private final JEditorPane iEditorPane = new JEditorPane();
+
+    /** Builds the About panel with a fixed-size logo and expandable HTML content. */
     public SSAboutPanel() {
+        iPanel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        SSImagePanel logo = new SSImagePanel();
+        logo.setImageName("ABOUT_LOGO");
+        JPanel branding = new JPanel(new GridBagLayout());
+        branding.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+        branding.add(logo);
+        iPanel.add(branding, BorderLayout.WEST);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        actions.add(iCloseButton);
+        JPanel content = new JPanel(new BorderLayout(0, 5));
+        content.add(iEditorPane, BorderLayout.CENTER);
+        content.add(actions, BorderLayout.SOUTH);
+        iPanel.add(content, BorderLayout.CENTER);
+
+        iEditorPane.setContentType("text/html");
+        iEditorPane.setEditable(false);
         String iText = SSBundle.getBundle().getString("aboutframe.abouttext");
 
         iEditorPane.setBackground(iPanel.getBackground());
