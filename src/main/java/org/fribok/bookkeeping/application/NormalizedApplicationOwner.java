@@ -12,6 +12,9 @@ import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierImportEntry;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfileDetails;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierReview;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierSettings;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierSettingsChoices;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore;
@@ -647,6 +650,34 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             Objects.requireNonNull(expected, "Expected supplier profile");
             return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
                     .updateSupplierProfile(company.id(), expected, details));
+        }
+
+        /** Read the supplier and available defaults in the same rollback-only transaction. */
+        public record SupplierSettingsReview(SupplierReview supplier, SupplierSettingsChoices choices) {}
+
+        /** Loads details for reviewing payment settings or removal. Run off EDT. */
+        public Optional<SupplierSettingsReview> supplierSettingsReview(long id) throws SQLException {
+            return readSelection(connection -> {
+                var store = new NormalizedRegisterStore(connection);
+                var supplier = store.supplierReview(company.id(), id);
+                if (supplier.isEmpty()) return Optional.empty();
+                return Optional.of(new SupplierSettingsReview(supplier.orElseThrow(), store.supplierSettingsChoices()));
+            });
+        }
+
+        /** Saves the explicitly reviewed payment fields and defaults. Run off EDT. */
+        public boolean updateSupplierSettings(SupplierReview expected, SupplierSettings settings) throws SQLException {
+            Objects.requireNonNull(expected, "Expected supplier review");
+            Objects.requireNonNull(settings, "Supplier settings");
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
+                    .updateSupplierSettings(company.id(), expected, settings));
+        }
+
+        /** Rechecks the reviewed snapshot and references before deleting. Run off EDT. */
+        public boolean deleteReviewedSupplier(SupplierReview expected) throws SQLException {
+            Objects.requireNonNull(expected, "Expected supplier review");
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
+                    .deleteReviewedSupplier(company.id(), expected));
         }
 
         private boolean compareAndSaveRegister(LeaseOperation<Boolean> update) throws SQLException {

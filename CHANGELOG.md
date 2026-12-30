@@ -34,6 +34,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Artikelregister i skyddat format 3-läge**: Redigera artikelns grundbeskrivning utan att ändra priser, lager, översättningar eller tidigare dokument (#75).
 - **Leverantörsregister i skyddat format 3-läge**: Redigera namn, kontaktperson och postadress utan att ändra leverantörsnummer, betalningsuppgifter eller historiska dokument (#75).
 - **Egna rapporter i format 3**: I den skyddade rapportvyn kan rapportens titel ändras utan att ändra innehållet eller budgeten. Om definitionen har ändrats sedan den lästes måste titeln läsas in igen (#75).
+- **Leverantörsregister i skyddat format 3-läge**: Granska ändringar i betalningsuppgifter och förval före sparning. Borttagning kräver separat bekräftelse och spärras om leverantören används av fakturor, inköpsorder eller artiklar (#450).
 
 ### Fixed
 - **Datum och belopp i PDF**: Räkenskapsschemat och svenska standardrapporter använder svensk beloppsformatering och tydliga datum i gemensamma rapporthuvuden, oberoende av datorns språk (#304).
