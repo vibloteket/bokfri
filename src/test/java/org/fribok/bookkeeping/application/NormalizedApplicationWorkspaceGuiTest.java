@@ -275,6 +275,86 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void createsEditsAndConfirmsCustomerProfileDeletionInTheWorkspace() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            NormalizedApplicationOwnerTest.seedCustomerContacts(f);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("INSERT INTO currency(code) VALUES ('SEK')");
+            }
+            f.anchor.commit();
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                        .setSelectedComponent(find(ui.workspace, "workspace-customer-contacts"));
+                click(ui.workspace, "customer-profile-new");
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "customer-profile-save").isEnabled()));
+            edt(() -> {
+                profileText(ui, "number", "K-100");
+                profileText(ui, "name", "Ny kund");
+                ((JTabbedPane) find(ui.workspace, "customer-profile-form")).setSelectedIndex(3);
+                click(ui.workspace, "customer-profile-invoice-present");
+                click(ui.workspace, "customer-profile-invoice-city-missing");
+                profileText(ui, "invoice-city", "Lund");
+                ((JTabbedPane) find(ui.workspace, "customer-profile-form")).setSelectedIndex(2);
+                ((JComboBox<?>) find(ui.workspace, "customer-profile-currency")).setSelectedIndex(1);
+                click(ui.workspace, "customer-profile-vatFree");
+                click(ui.workspace, "customer-profile-save");
+                return null;
+            });
+            waitFor(() -> edt(() -> customerContactStatus(ui, "profile-created")));
+            assertEquals("Lund", f.value("""
+                    SELECT a.city FROM customer_address a JOIN customer c ON a.customer_id=c.id WHERE c.number='K-100'
+                    """));
+            assertEquals("SEK", f.value("SELECT invoice_currency_code FROM customer WHERE number='K-100'"));
+            openCustomerProfile(ui, 2);
+            edt(() -> {
+                profileText(ui, "name", "Nytt namn");
+                click(ui.workspace, "customer-profile-save");
+                return null;
+            });
+            waitFor(() -> edt(() -> customerContactStatus(ui, "profile-saved")));
+            assertEquals("Nytt namn", f.value("SELECT name FROM customer WHERE number='K-100'"));
+            openCustomerProfile(ui, 0);
+            edt(() -> {
+                click(ui.workspace, "customer-profile-delete");
+                click(ui.workspace, "customer-profile-confirm");
+                return null;
+            });
+            waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "customer-contact-status")).getText()
+                    .contains("dokumenthistoriken och kan inte bytas eller tas bort")));
+            assertEquals("3", f.value("SELECT COUNT(*) FROM customer WHERE number='DUP'"));
+            edt(() -> { click(ui.workspace, "customer-profile-cancel"); return null; });
+            openCustomerProfile(ui, 2);
+            edt(() -> { click(ui.workspace, "customer-profile-delete"); return null; });
+            assertEquals("1", f.value("SELECT COUNT(*) FROM customer WHERE number='K-100'"));
+            edt(() -> { click(ui.workspace, "customer-profile-confirm"); return null; });
+            waitFor(() -> edt(() -> customerContactStatus(ui, "profile-deleted")));
+            assertEquals("0", f.value("SELECT COUNT(*) FROM customer WHERE number='K-100'"));
+        }
+    }
+
+    private static void openCustomerProfile(Host ui, int index) throws Exception {
+        loadCustomerContacts(ui);
+        edt(() -> {
+            ((JComboBox<?>) find(ui.workspace, "customer-contact-choice")).setSelectedIndex(index);
+            click(ui.workspace, "customer-profile-edit");
+            return null;
+        });
+        waitFor(() -> edt(() -> find(ui.workspace, "customer-profile-save").isEnabled()));
+    }
+
+    private static void profileText(Host ui, String key, String value) {
+        var field = (JTextArea) find(ui.workspace, "customer-profile-" + key);
+        assertTrue(field.isEditable());
+        field.setText(value);
+    }
+
     private static void loadCustomerContacts(Host ui) throws Exception {
         edt(() -> {
             ((JTabbedPane) find(ui.workspace, "workspace-documents"))

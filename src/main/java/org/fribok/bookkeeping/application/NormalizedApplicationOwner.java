@@ -3,6 +3,10 @@ package org.fribok.bookkeeping.application;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore;
+import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
+import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
+import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Profile;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.CustomerContact;
@@ -13,11 +17,11 @@ import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierImportE
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfileDetails;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
-import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryDocument;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryHeader;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryKind;
+import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
@@ -534,6 +538,40 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             Objects.requireNonNull(expected, "Expected customer contact");
             return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
                     .updateCustomerContact(company.id(), expected, phone, phone2, email));
+        }
+
+        /** Reads the raw profile and address snapshots for a customer in this company. Run off EDT. */
+        public Optional<Profile> customerProfile(long id) throws SQLException {
+            return readSelection(connection -> new NormalizedCustomerProfileStore(connection, company.id()).find(id));
+        }
+
+        /** Reads choices for the guarded customer profile form. Run off EDT. */
+        public Lookups customerProfileLookups() throws SQLException {
+            return readSelection(connection -> new NormalizedCustomerProfileStore(connection, company.id()).lookups());
+        }
+
+        /** Creates a customer in this company, with no inherited defaults. Run off EDT. */
+        public void createCustomer(Details details) throws SQLException {
+            Objects.requireNonNull(details, "Customer details");
+            writeSelection(true, connection -> {
+                new NormalizedCustomerProfileStore(connection, company.id()).create(details);
+                return null;
+            });
+        }
+
+        /** Writes a still-current customer profile and its addresses. Run off EDT. */
+        public boolean updateCustomerProfile(Profile expected, Details details) throws SQLException {
+            Objects.requireNonNull(expected, "Expected customer profile");
+            Objects.requireNonNull(details, "Customer details");
+            return compareAndSaveRegister(connection -> new NormalizedCustomerProfileStore(connection, company.id())
+                    .update(expected, details));
+        }
+
+        /** Removes only a still-current, unreferenced customer in this company. Run off EDT. */
+        public boolean deleteCustomer(Profile expected) throws SQLException {
+            Objects.requireNonNull(expected, "Expected customer profile");
+            return compareAndSaveRegister(connection -> new NormalizedCustomerProfileStore(connection, company.id())
+                    .delete(expected));
         }
 
         /** Lists exact base descriptions for the active company. Run off EDT. */
