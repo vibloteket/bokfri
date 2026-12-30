@@ -10,6 +10,8 @@ import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Unit;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.voucher.util.VoucherAmountCellEditor;
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+import se.swedsoft.bookkeeping.gui.util.table.editors.SSBigDecimalCellRenderer;
 
 import java.awt.BorderLayout;
 import java.awt.GridLayout;
@@ -154,9 +156,12 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         add(footer, BorderLayout.SOUTH);
         accounts.addItem(new Choice(null));
         rows.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(accounts));
-        var amountEditor = new VoucherAmountCellEditor(false, amountMessage::setText);
-        rows.getColumnModel().getColumn(1).setCellEditor(amountEditor);
-        rows.getColumnModel().getColumn(2).setCellEditor(amountEditor);
+        var amountEditor = new VoucherAmountCellEditor(amountMessage::setText);
+        var amountRenderer = new SSBigDecimalCellRenderer(2);
+        for (int column : new int[] {1, 2}) {
+            rows.getColumnModel().getColumn(column).setCellEditor(amountEditor);
+            rows.getColumnModel().getColumn(column).setCellRenderer(amountRenderer);
+        }
         projects.addItem(new ProjectChoice(null));
         units.addItem(new UnitChoice(null));
         rows.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(projects));
@@ -350,9 +355,9 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
                                                             .orElseThrow()
                                                             .description()))
                                     .append(" : ")
-                                    .append(row.debit())
+                                    .append(money(row.debit()))
                                     .append(" / ")
-                                    .append(row.credit());
+                                    .append(money(row.credit()));
                             summary.append("\n")
                                     .append(text("project"))
                                     .append(" : ")
@@ -365,7 +370,7 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
                         summary.append("\n")
                                 .append(text("total"))
                                 .append(" ")
-                                .append(value.total());
+                                .append(money(value.total()));
                         status.setText(summary.toString());
                     });
         } catch (IllegalArgumentException | java.time.format.DateTimeParseException failure) {
@@ -477,9 +482,13 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         return choice.value() == null ? null : choice.value().number();
     }
 
+    private static String money(BigDecimal value) {
+        return value == null ? "" : GuiNumbers.format(2, 2).format(value);
+    }
+
     private static BigDecimal amount(Object value) {
         String input = value == null ? "" : value.toString().trim();
-        return input.isEmpty() ? null : new BigDecimal(input);
+        return value instanceof BigDecimal decimal ? decimal : input.isEmpty() ? null : GuiNumbers.parse(input, 2);
     }
 
     /** Fences callbacks; the owner alone owns the command lease/accepted transactions. */

@@ -84,7 +84,7 @@ class SupplierRowAmountsDialogGuiTest {
                                     () ->
                                             ((JTextArea) component(dialog, "summary"))
                                                     .getText()
-                                                    .contains("137.50")));
+                                                    .contains("137,5")));
                     edt(
                             () -> {
                                 button(dialog, "confirm").doClick();

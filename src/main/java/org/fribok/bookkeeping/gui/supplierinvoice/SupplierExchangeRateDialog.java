@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.gui.supplierinvoice;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierExchangeRateService.Values;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
@@ -346,11 +348,11 @@ public final class SupplierExchangeRateDialog extends JDialog {
     }
 
     private static BigDecimal parse(String value) {
-        return value.isBlank() ? null : new BigDecimal(value.trim());
+        return value.isBlank() ? null : GuiNumbers.parse(value);
     }
 
     private static String decimal(BigDecimal value, String missing) {
-        return value == null ? missing : value.toPlainString();
+        return value == null ? missing : GuiNumbers.display(value);
     }
 
     private static String text(String key) {

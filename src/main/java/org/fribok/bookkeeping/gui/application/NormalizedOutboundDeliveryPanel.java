@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.gui.application;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.service.stock.NormalizedOutboundDelivery.Draft;
 import org.fribok.bookkeeping.service.stock.NormalizedOutboundDelivery.Line;
@@ -86,7 +87,7 @@ final class NormalizedOutboundDeliveryPanel extends JPanel {
             if (!available()) return;
             try {
                 var number = product.getText();
-                int count = Integer.parseInt(quantity.getText().strip());
+                int count = GuiNumbers.parseInteger(quantity.getText());
                 if (number.isBlank() || count <= 0) throw new IllegalArgumentException();
                 draft.addElement(new Line(number, count));
                 product.setText("");

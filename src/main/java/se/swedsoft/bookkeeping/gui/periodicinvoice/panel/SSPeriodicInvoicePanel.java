@@ -1,5 +1,7 @@
 package se.swedsoft.bookkeeping.gui.periodicinvoice.panel;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 
 import se.swedsoft.bookkeeping.calc.math.SSDateMath;
 import se.swedsoft.bookkeeping.calc.math.SSInvoiceMath;
@@ -33,7 +35,6 @@ import se.swedsoft.bookkeeping.gui.util.table.actions.SSTraversalAction;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSTaxCodeCellEditor;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSTaxCodeCellRenderer;
 import se.swedsoft.bookkeeping.gui.voucher.util.SSVoucherRowTableModelOld;
-
 import javax.swing.*;
 import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
@@ -755,7 +756,7 @@ public class SSPeriodicInvoicePanel {
         iRenderer.setValue(SSTaxCode.TAXRATE_2, iTaxRate2);
         iRenderer.setValue(SSTaxCode.TAXRATE_3, iTaxRate3);
 
-        NumberFormat iFormat = NumberFormat.getNumberInstance();
+        NumberFormat iFormat = GuiNumbers.format();
 
         iTaxLabel1.setText(iTaxText + ' ' + iFormat.format(iTaxRate1) + '%');
         iTaxLabel2.setText(iTaxText + ' ' + iFormat.format(iTaxRate2) + '%');

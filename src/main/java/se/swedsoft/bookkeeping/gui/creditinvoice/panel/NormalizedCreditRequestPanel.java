@@ -1,5 +1,7 @@
 package se.swedsoft.bookkeeping.gui.creditinvoice.panel;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerCreditDialogAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -93,8 +95,7 @@ public final class NormalizedCreditRequestPanel extends JPanel {
         catch (DateTimeParseException invalid) { status.setText(text("invaliddate")); return; }
         String value = amount.getText().trim();
         try {
-            if (!value.isEmpty() && !value.matches("[0-9]+([.,][0-9]+)?")) throw new NumberFormatException();
-            requestedAmount = value.isEmpty() ? null : new BigDecimal(value.replace(',', '.'));
+            requestedAmount = value.isEmpty() ? null : GuiNumbers.parse(value, 2);
             if (requestedAmount != null && requestedAmount.signum() <= 0) throw new NumberFormatException();
         } catch (NumberFormatException invalid) { status.setText(text("invalidamount")); return; }
         final long requestedRevision = revision;
@@ -113,7 +114,7 @@ public final class NormalizedCreditRequestPanel extends JPanel {
                     current = result;
                     status.setText(MessageFormat.format(text("summary"), Integer.toString(current.invoiceNumber()),
                             Integer.toString(current.creditNumber()), current.date().toString(),
-                            current.amount().toPlainString(), current.balance().toPlainString()));
+                            GuiNumbers.format(2, 2).format(current.amount()), GuiNumbers.format(2, 2).format(current.balance())));
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt(); failure(interrupted);
                 } catch (ExecutionException failed) { failure(failed.getCause()); }

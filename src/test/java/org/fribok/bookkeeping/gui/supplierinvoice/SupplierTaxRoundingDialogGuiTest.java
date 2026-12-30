@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.gui.supplierinvoice;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -140,8 +142,8 @@ class SupplierTaxRoundingDialogGuiTest {
                                     String summary =
                                             ((JTextArea) component(dialog, "summary")).getText();
                                     assertTrue(summary.contains("NULL"));
-                                    assertTrue(summary.contains("175.05"));
-                                    assertTrue(summary.contains("218.8125"));
+                                    assertTrue(summary.contains("175,05"));
+                                    assertTrue(summary.contains("218,8125"));
                                     assertFalse(button(dialog, "save").isEnabled());
                                     button(dialog, "confirm").doClick();
                                     assertTrue(button(dialog, "save").isEnabled());
@@ -182,7 +184,7 @@ class SupplierTaxRoundingDialogGuiTest {
             var dialog = create(f.session(), Kind.INVOICE, id, new AtomicInteger());
             try {
                 ready(dialog);
-                for (String invalid : List.of("NaN", "Infinity", "1,5", "abc"))
+                for (String invalid : List.of("NaN", "Infinity", "1,500.00", "abc"))
                     edt(
                             () -> {
                                 field(dialog, "tax").setText(invalid);
@@ -335,7 +337,7 @@ class SupplierTaxRoundingDialogGuiTest {
                                 return null;
                             });
                     ready(dialog);
-                    decimal("0.03", new BigDecimal(edt(() -> field(dialog, "rounding").getText())));
+                    decimal("0.03", GuiNumbers.parse(edt(() -> field(dialog, "rounding").getText())));
                 } finally {
                     edt(
                             () -> {

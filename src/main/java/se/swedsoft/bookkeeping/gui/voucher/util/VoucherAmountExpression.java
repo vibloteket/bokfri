@@ -2,16 +2,12 @@ package se.swedsoft.bookkeeping.gui.voucher.util;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.regex.Pattern;
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 
 /** Parses only arithmetic in voucher amount fields, without evaluating code. */
 final class VoucherAmountExpression {
     private static final int MAX_LENGTH = 256;
     private static final int MAX_INTEGER_DIGITS = 70;
-    private static final Pattern NUMBER = Pattern.compile(
-            "(?:[0-9]{1,3}(?:[ \\u00a0\\u202f][0-9]{3})+|[0-9]+)(?:[,.][0-9]*)?|[,.][0-9]+");
-    private static final Pattern GROUP_SEPARATOR = Pattern.compile("[ \\u00a0\\u202f]");
-
     enum Error {
         SYNTAX("syntax"), DIVISION_BY_ZERO("divisionbyzero"), RANGE("range");
 
@@ -88,11 +84,10 @@ final class VoucherAmountExpression {
             if (peek() != ')') throw new InvalidAmount(Error.SYNTAX);
             index++;
         } else {
-            var match = NUMBER.matcher(input).region(index, input.length());
+            var match = GuiNumbers.UNSIGNED_DECIMAL.matcher(input).region(index, input.length());
             if (!match.lookingAt()) throw new InvalidAmount(Error.SYNTAX);
             index = match.end();
-            var number = GROUP_SEPARATOR.matcher(match.group()).replaceAll("").replace(',', '.');
-            value = new Fraction(new BigDecimal(number), BigDecimal.ONE);
+            value = new Fraction(GuiNumbers.parse(match.group()), BigDecimal.ONE);
         }
         return sign == '-' ? value.negate() : value;
     }

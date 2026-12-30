@@ -580,7 +580,7 @@ public class SSVoucherPanel implements TableModelListener, ListSelectionListener
 
     private void setupTable() {
         iModel.setupTable(iTable, true);
-        iTable.setDefaultEditor(BigDecimal.class, new VoucherAmountCellEditor(true, amountMessage::setText));
+        iTable.setDefaultEditor(BigDecimal.class, new VoucherAmountCellEditor(amountMessage::setText));
     }
 
     /** @return whether the active cell was accepted and the voucher can be validated for saving */

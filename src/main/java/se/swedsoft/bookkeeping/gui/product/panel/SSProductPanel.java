@@ -1,6 +1,7 @@
 package se.swedsoft.bookkeeping.gui.product.panel;
 
 
+
 import se.swedsoft.bookkeeping.calc.math.SSProductMath;
 import se.swedsoft.bookkeeping.data.*;
 import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
@@ -25,14 +26,11 @@ import se.swedsoft.bookkeeping.gui.util.table.SSTable;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSProductCellEditor;
 
 import javax.swing.*;
-import javax.swing.text.DefaultFormatterFactory;
-import javax.swing.text.NumberFormatter;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.math.BigDecimal;
-import java.text.NumberFormat;
 import java.util.Locale;
 
 
@@ -270,18 +268,6 @@ public class SSProductPanel {
 
         iDescriptions.addLocale(Locale.of("se"), "Svenska:");
         iDescriptions.addLocale(Locale.of("en"), "Engelska:");
-
-        NumberFormat iFormat = NumberFormat.getNumberInstance();
-
-        iFormat.setMinimumFractionDigits(2);
-        iFormat.setMaximumFractionDigits(2);
-        iFormat.setGroupingUsed(false);
-
-        NumberFormatter iFormatter = new NumberFormatter(iFormat);
-
-        iFormatter.setFormat(iFormat);
-
-        iContributionRate.setFormatterFactory(new DefaultFormatterFactory(iFormatter));
 
         // if (SSVersion.app_title.contains("JFS Fakturering")) {
         // iSupplier.setEnabled(false);

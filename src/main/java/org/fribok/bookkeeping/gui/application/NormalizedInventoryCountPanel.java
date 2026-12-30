@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.gui.application;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount.Draft;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
@@ -66,7 +67,7 @@ final class NormalizedInventoryCountPanel extends JPanel {
             try {
                 var draft = new Draft(LocalDate.parse(date.getText().strip()),
                         note.getText().isEmpty() ? null : note.getText(), article.getText(),
-                        Integer.parseInt(counted.getText().strip()));
+                        GuiNumbers.parseInteger(counted.getText()));
                 var current = lease;
                 run(() -> current.previewInventoryCount(draft), result -> {
                     var data = result.value();

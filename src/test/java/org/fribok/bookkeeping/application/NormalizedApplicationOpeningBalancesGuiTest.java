@@ -57,7 +57,7 @@ class NormalizedApplicationOpeningBalancesGuiTest {
             assertFalse(edt(() -> h.button("confirm").isEnabled()));
             h.preview();
             assertEquals(before, f.snapshot());
-            assertTrue(edt(() -> h.area("header").getText()).contains("123.45"));
+            assertTrue(edt(() -> h.area("header").getText()).contains("123,45"));
             assertTrue(edt(() -> h.area("header").getText()).contains("BAS95"));
             h.click("confirm");
             h.waitStatus("created");
@@ -132,7 +132,7 @@ class NormalizedApplicationOpeningBalancesGuiTest {
             accounts(f);
             h.load();
             var before = f.snapshot();
-            for (String value : new String[] {"1e2", "1,00", "0", "0.001", "garbage"}) {
+            for (String value : new String[] {"1e2", "1,000.00", "0", "0.001", "garbage"}) {
                 h.enter(1910, value);
                 h.click("add");
                 assertEquals(0, edt(() -> h.rows().getRowCount()));
@@ -447,7 +447,7 @@ class NormalizedApplicationOpeningBalancesGuiTest {
         }
 
         void draft() throws Exception {
-            enter(1910, "123.45");
+            enter(1910, "123,45");
             click("add");
             enter(2010, "-123.45");
             click("add");

@@ -1,5 +1,7 @@
 package se.swedsoft.bookkeeping.gui.creditinvoice.panel;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 
 import se.swedsoft.bookkeeping.calc.math.SSInvoiceMath;
 import se.swedsoft.bookkeeping.data.SSCreditInvoice;
@@ -34,7 +36,6 @@ import se.swedsoft.bookkeeping.gui.util.table.actions.SSTraversalAction;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSTaxCodeCellEditor;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSTaxCodeCellRenderer;
 import se.swedsoft.bookkeeping.gui.voucher.util.SSVoucherRowTableModelOld;
-
 import javax.swing.*;
 import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
@@ -714,7 +715,7 @@ public class SSCreditInvoicePanel {
                 ? new BigDecimal(6)
                 : this.iTaxRate3.getValue();
 
-        NumberFormat iFormat = NumberFormat.getNumberInstance();
+        NumberFormat iFormat = GuiNumbers.format();
 
         iEditor.setValue(SSTaxCode.TAXRATE_0, new BigDecimal(0));
         iEditor.setValue(SSTaxCode.TAXRATE_1, iTaxRate1);

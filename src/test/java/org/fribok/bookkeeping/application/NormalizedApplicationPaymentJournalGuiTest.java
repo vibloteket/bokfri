@@ -68,7 +68,7 @@ class NormalizedApplicationPaymentJournalGuiTest {
                     tabs.setSelectedComponent(find(frame, "workspace-payment-journals"));
                     combo(frame, "payment-journal-direction").setSelectedIndex(index);
                     registration(frame, "invoice").setText(Long.toString(invoiceIds[index]));
-                    registration(frame, "amount").setText("25.00");
+                    registration(frame, "amount").setText("25,00");
                     registration(frame, "date").setText(DATE.toString());
                     registration(frame, "text").setText("Partial payment");
                     button(frame, "payment-registration-preview").doClick();
@@ -92,7 +92,7 @@ class NormalizedApplicationPaymentJournalGuiTest {
                     return null;
                 });
                 await(() -> button(frame, "payment-journal-post").isEnabled());
-                assertThat(edt(() -> status(frame))).contains("71 / 11", direction == 0 ? "1510" : "2440", "25.00");
+                assertThat(edt(() -> status(frame))).contains("71 / 11", direction == 0 ? "1510" : "2440", "25,00");
                 edt(() -> {
                     field(frame, "to").setText(DATE.plusDays(1).toString());
                     assertFalse(button(frame, "payment-journal-post").isEnabled());

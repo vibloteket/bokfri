@@ -1,5 +1,8 @@
 package org.fribok.bookkeeping.gui.application;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+import se.swedsoft.bookkeeping.gui.util.table.editors.SSIntegerCellEditor;
+import se.swedsoft.bookkeeping.gui.util.table.editors.SSIntegerRenderer;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryOrder;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryRow;
@@ -120,7 +123,8 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
             }
         });
         review.setName("purchase-review");
-        review.putClientProperty("terminateEditOnFocusLost", true);
+        review.getColumnModel().getColumn(4).setCellEditor(new SSIntegerCellEditor());
+        review.getColumnModel().getColumn(4).setCellRenderer(new SSIntegerRenderer());
         status.setName("purchase-status");
         status.setEditable(false);
         status.setWrapStyleWord(true);
@@ -172,7 +176,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
             if (order != null) {
                 for (var row : order.lines()) {
                     receiptRows.addRow(new Object[] {row.line().product(), row.line().quantity(), row.received(),
-                            row.remaining(), 0, row.line().unitPrice().toEngineeringString()});
+                            row.remaining(), 0, GuiNumbers.display(row.line().unitPrice())});
                 }
             }
             controls();
@@ -331,10 +335,10 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         run(lease, () -> lease.purchaseInvoicePreview(order.id(), delivery), preview -> {
             invoiceBasis = preview;
             invoiceCurrency.setText(preview.currency());
-            invoiceRate.setText(preview.currencyRate() == null ? "" : preview.currencyRate().toPlainString());
+            invoiceRate.setText(preview.currencyRate() == null ? "" : GuiNumbers.display(preview.currencyRate()));
             String currency = preview.currency() == null ? text("invoice-no-currency") : preview.currency();
             status.setText(invoiceSummary(preview, currency) + "\n" + MessageFormat.format(text("invoice-subtotal"),
-                    preview.subtotal().stripTrailingZeros().toPlainString(), currency));
+                    GuiNumbers.display(preview.subtotal()), currency));
             status.setCaretPosition(0);
         });
     }
@@ -344,7 +348,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
                 Integer.toString(preview.deliveryNumber()), preview.deliveryDate(), preview.supplierNumber(), currency);
         String lines = preview.rows().stream().map(row -> MessageFormat.format(text("invoice-line"),
                 Long.toString((long) row.orderRow() + 1), row.product(), Integer.toString(row.quantity()),
-                row.unitPrice().toPlainString(), row.amount().stripTrailingZeros().toPlainString()))
+                GuiNumbers.display(row.unitPrice()), GuiNumbers.display(row.amount())))
                 .collect(Collectors.joining("\n"));
         return header + "\n" + lines;
     }
@@ -365,8 +369,8 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
             var total = invoiceBasis.subtotal().add(input.vat());
             status.setText(invoiceSummary(invoiceBasis, input.currency()) + "\n" + MessageFormat.format(
                     text("invoice-confirm"), input.reference(), input.invoiceDate(), input.dueDate(),
-                    input.vat().toPlainString(), total.stripTrailingZeros().toPlainString(), input.currency(),
-                    input.costAccount(), input.currencyRate().toPlainString()));
+                    GuiNumbers.display(input.vat()), GuiNumbers.display(total), input.currency(),
+                    input.costAccount(), GuiNumbers.display(input.currencyRate())));
             status.setCaretPosition(0);
         } catch (IllegalArgumentException | DateTimeParseException failure) {
             reviewedInput = null;
@@ -376,7 +380,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     }
 
     private static BigDecimal decimal(JTextField field) {
-        var value = new BigDecimal(field.getText().strip().replace(',', '.')).stripTrailingZeros();
+        var value = GuiNumbers.parse(field.getText()).stripTrailingZeros();
         if (value.scale() > 30 || (long) value.precision() - value.scale() > 70) throw new IllegalArgumentException();
         return value;
     }
@@ -415,8 +419,8 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         if (!available()) return;
         try {
             var number = product.getText().strip();
-            var count = Integer.parseInt(quantity.getText().strip());
-            var unitPrice = new BigDecimal(price.getText().strip().replace(',', '.'));
+            var count = GuiNumbers.parseInteger(quantity.getText());
+            var unitPrice = GuiNumbers.parse(price.getText());
             if (number.isEmpty() || count <= 0 || unitPrice.signum() < 0) {
                 status.setText(text("invalid"));
                 return;
@@ -461,7 +465,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
             var date = LocalDate.parse(receiptDate.getText().strip());
             List<Integer> amounts = new ArrayList<>();
             for (int i = 0; i < receiptRows.getRowCount(); i++) {
-                amounts.add(Integer.parseInt(receiptRows.getValueAt(i, 4).toString().strip()));
+                amounts.add(GuiNumbers.parseInteger(java.util.Objects.toString(receiptRows.getValueAt(i, 4), "")));
             }
             run(lease, () -> lease.receivePurchase(order, date, amounts), receipt -> {
                 clearHistory();
@@ -598,7 +602,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     }
 
     private static String lineText(Line line) {
-        return line.product() + " × " + line.quantity() + " / " + line.unitPrice().toEngineeringString();
+        return line.product() + " × " + line.quantity() + " / " + GuiNumbers.display(line.unitPrice());
     }
 
     private static String stockText(Stock stock) {

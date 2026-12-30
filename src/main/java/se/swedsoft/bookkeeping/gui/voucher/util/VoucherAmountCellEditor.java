@@ -3,14 +3,12 @@ package se.swedsoft.bookkeeping.gui.voucher.util;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.ActionEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
-import java.text.DecimalFormat;
-import java.text.NumberFormat;
-import java.text.ParsePosition;
 import java.util.EventObject;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 
 import javax.swing.AbstractAction;
 import javax.swing.AbstractCellEditor;
@@ -24,6 +22,7 @@ import javax.swing.UIManager;
 import javax.swing.border.Border;
 import javax.swing.table.TableCellEditor;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSCellEditorFocus;
 
@@ -31,30 +30,13 @@ import se.swedsoft.bookkeeping.gui.util.table.editors.SSCellEditorFocus;
 public final class VoucherAmountCellEditor extends AbstractCellEditor implements TableCellEditor {
     private final JTextField field = new JTextField();
     private final Border normalBorder = field.getBorder();
-    private final DecimalFormat format = (DecimalFormat) NumberFormat.getNumberInstance();
-    private final boolean localized;
     private final Consumer<String> messageReceiver;
-    private final Pattern localizedNumber;
     private JTable table;
     private BigDecimal value;
 
-    /**
-     * @param localized whether ordinary amounts use the legacy table's locale formatting
-     * @param messageReceiver displays help or the current validation error next to the table
-     */
-    public VoucherAmountCellEditor(boolean localized, Consumer<String> messageReceiver) {
-        this.localized = localized;
+    /** @param messageReceiver displays help or the current validation error next to the table */
+    public VoucherAmountCellEditor(Consumer<String> messageReceiver) {
         this.messageReceiver = messageReceiver;
-        format.setParseBigDecimal(true);
-        format.setMinimumFractionDigits(2);
-        format.setMaximumFractionDigits(2);
-        var symbols = format.getDecimalFormatSymbols();
-        String group = Pattern.quote(String.valueOf(symbols.getGroupingSeparator()));
-        String decimal = Pattern.quote(String.valueOf(symbols.getDecimalSeparator()));
-        var digits = "\\p{Nd}";
-        String grouped = digits + "{1," + format.getGroupingSize() + "}(?:" + group
-                + digits + "{" + format.getGroupingSize() + "})+";
-        localizedNumber = Pattern.compile("(?:" + grouped + "|" + digits + "+)(?:" + decimal + digits + "*)?");
         field.setHorizontalAlignment(JTextField.TRAILING);
         // JTextField consumes Enter; delegate to the table (including the legacy custom traversal).
         KeyStroke enter = KeyStroke.getKeyStroke("ENTER");
@@ -71,6 +53,12 @@ public final class VoucherAmountCellEditor extends AbstractCellEditor implements
         });
         // Tab remains a JTable navigation action rather than moving focus out of the editor.
         field.setFocusTraversalKeysEnabled(false);
+        field.addFocusListener(new FocusAdapter() {
+            @Override public void focusLost(FocusEvent event) {
+                if (!event.isTemporary() && event.getOppositeComponent() != null && table.getCellEditor()
+                        == VoucherAmountCellEditor.this) stopCellEditing();
+            }
+        });
         showMessage(null);
     }
 
@@ -83,11 +71,10 @@ public final class VoucherAmountCellEditor extends AbstractCellEditor implements
     public Component getTableCellEditorComponent(JTable table, Object oldValue, boolean selected, int row, int column) {
         this.table = table;
         value = null;
-        if (localized && oldValue instanceof BigDecimal amount) {
-            field.setText(format.format(amount));
-        } else {
-            field.setText(oldValue == null ? "" : oldValue.toString());
-        }
+        field.setText(oldValue instanceof BigDecimal amount
+                ? (amount.stripTrailingZeros().scale() <= 2 ? GuiNumbers.format(2, 2).format(amount)
+                        : GuiNumbers.display(amount))
+                : oldValue == null ? "" : oldValue.toString());
         field.selectAll();
         showMessage(null);
         SSCellEditorFocus.prepare(field);
@@ -98,7 +85,13 @@ public final class VoucherAmountCellEditor extends AbstractCellEditor implements
     public boolean stopCellEditing() {
         String input = field.getText().strip();
         try {
-            value = input.isBlank() ? null : parse(input);
+            BigDecimal parsed = input.isBlank() ? null : VoucherAmountExpression.parse(input);
+            if (parsed != null && parsed.scale() > 2) {
+                showMessage(text("precision"));
+                SwingUtilities.invokeLater(field::requestFocusInWindow);
+                return false;
+            }
+            value = parsed;
         } catch (VoucherAmountExpression.InvalidAmount ex) {
             showMessage(text(ex.error.key));
             SwingUtilities.invokeLater(field::requestFocusInWindow);
@@ -112,26 +105,6 @@ public final class VoucherAmountCellEditor extends AbstractCellEditor implements
     public void cancelCellEditing() {
         showMessage(null);
         super.cancelCellEditing();
-    }
-
-    private BigDecimal parse(String input) {
-        if (!localized) {
-            try {
-                return new BigDecimal(input); // Preserve the normalized view's ordinary number syntax.
-            } catch (NumberFormatException ignored) {
-                return VoucherAmountExpression.parse(input);
-            }
-        }
-        // Preserve locale-formatted ordinary legacy amounts (e.g. 1,000 in English),
-        // without letting NumberFormat silently accept only part of an expression.
-        String unsigned = input.startsWith("-") || input.startsWith("\u2212") ? input.substring(1) : input;
-        if (localizedNumber.matcher(unsigned).matches()) {
-            var position = new ParsePosition(0);
-            if (format.parse(input, position) instanceof BigDecimal amount && position.getIndex() == input.length()) {
-                return amount;
-            }
-        }
-        return VoucherAmountExpression.parse(input);
     }
 
     @Override
