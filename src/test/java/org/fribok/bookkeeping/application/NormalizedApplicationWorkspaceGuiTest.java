@@ -330,7 +330,7 @@ class NormalizedApplicationWorkspaceGuiTest {
                     assertEquals(2, review.getRowCount());
                     assertEquals("ITEM", review.getValueAt(0, 0));
                     assertEquals(5, review.getValueAt(0, 3));
-                    assertEquals("10.5", review.getValueAt(0, 5));
+                    assertEquals("10,5", review.getValueAt(0, 5));
                     click(ui.workspace, "purchase-fill-remaining");
                     assertEquals(3, review.getValueAt(1, 4));
                     review.setValueAt("2", 0, 4);
