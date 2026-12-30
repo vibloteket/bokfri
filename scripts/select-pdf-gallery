@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 2 ]]; then
+  echo "Usage: $0 <PR base commit> <PR head commit>" >&2
+  exit 2
+fi
+
+# Compare the entire PR. Include shared production code and data rather than
+# trying to infer which report can be affected by a change in calculations.
+if git diff --quiet "$1...$2" -- \
+    src/main pom.xml .mvn mvnw mvnw.cmd data db database.config \
+    scripts/PdfGallery.java scripts/PdfGalleryImages.java scripts/pdf-gallery \
+    scripts/pdf-gallery-baselines scripts/select-pdf-gallery; then
+  echo 'run=false'
+else
+  status=$?
+  if [[ $status != 1 ]]; then
+    echo 'Could not classify PR changes; running the PDF gallery.' >&2
+  fi
+  echo 'run=true'
+fi
