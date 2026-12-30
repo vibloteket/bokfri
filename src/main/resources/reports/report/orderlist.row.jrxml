@@ -23,7 +23,7 @@
 				<expression><![CDATA[$F{row.unitprice}]]></expression>
 			</element>
 			<element kind="textField" uuid="6cea78d6-6bbb-3b8f-9683-9450044a57cc" stretchType="NoStretch" x="290" y="0" width="70" height="12" fontSize="8.0" linkType="None" linkTarget="Self" blankWhenNull="true" bold="false" hTextAlign="Right">
-				<expression><![CDATA[$F{row.count}]]></expression>
+				<expression><![CDATA[se.swedsoft.bookkeeping.print.ReportFormats.decimal($F{row.count}, $P{REPORT_LOCALE})]]></expression>
 			</element>
 			<element kind="textField" uuid="235af180-a5a5-3bea-8021-b95247426977" stretchType="NoStretch" x="362" y="0" width="10" height="12" fontSize="8.0" linkType="None" linkTarget="Self" blankWhenNull="true" bold="false" hTextAlign="Left">
 				<expression><![CDATA[$F{row.unit}]]></expression>

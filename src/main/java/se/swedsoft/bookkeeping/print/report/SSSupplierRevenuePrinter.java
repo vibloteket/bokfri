@@ -11,6 +11,7 @@ import se.swedsoft.bookkeeping.data.SSSupplierInvoice;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.util.model.SSDefaultTableModel;
+import se.swedsoft.bookkeeping.print.ReportFormats;
 import se.swedsoft.bookkeeping.print.SSPrinter;
 import se.swedsoft.bookkeeping.print.util.SSDefaultJasperDataSource;
 
@@ -278,7 +279,7 @@ public class SSSupplierRevenuePrinter extends SSPrinter {
                         break;
 
                     case 1:
-                        value = iMonth.getName();
+                        value = ReportFormats.month(iMonth.getLocalFrom());
                         break;
 
                     case 2:

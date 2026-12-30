@@ -11,6 +11,7 @@ import se.swedsoft.bookkeeping.gui.util.graphics.SSImage;
 
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -136,7 +137,7 @@ public class SSOCRInvoicePrinter extends SSInvoicePrinter {
          * @param iValue
          */
         public void setValue(BigDecimal iValue) {
-            DecimalFormat iFormat = new DecimalFormat("0.00");
+            DecimalFormat iFormat = new DecimalFormat("0.00", DecimalFormatSymbols.getInstance(Locale.ROOT));
             String iText = iFormat.format(iValue.doubleValue());
 
             for (int i = 0; i < iText.length(); i++) {

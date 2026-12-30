@@ -23,8 +23,6 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.FormatStyle;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
@@ -44,7 +42,7 @@ public abstract class SSPrinter {
 
     protected ResourceBundle iBundle = SSBundle.getBundle();
 
-    private SSReport iReport;
+    private final SSReport iReport;
 
     /**
      *
@@ -71,6 +69,7 @@ public abstract class SSPrinter {
     /** Initializes report headers from explicit, detached values. */
     protected SSPrinter(String companyName, int lastVoucherNumber) {
         iReport = new SSReport();
+        iReport.addParameter(JRParameter.REPORT_LOCALE, ReportFormats.SWEDISH);
         iReport.addParameter("company", companyName);
         addParameter("reportdate", reportDate());
 
@@ -109,9 +108,25 @@ public abstract class SSPrinter {
      * @param pDate parameter date
      */
     public void addParameter(String pName, LocalDate pDate) {
-        DateTimeFormatter iFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT);
+        iReport.addParameter(pName, formatReportDate(pDate));
+    }
 
-        iReport.addParameter(pName, pDate == null ? null : pDate.format(iFormat));
+    /**
+     * Formats printed dates independently of the system, using ISO dates in Swedish documents.
+     * @param date date to print, or null
+     * @return formatted date, or null
+     */
+    protected String formatReportDate(LocalDate date) {
+        return ReportFormats.date(date, reportLocale());
+    }
+
+    /** Formats a printed decimal without losing significant digits. */
+    protected String formatReportDecimal(java.math.BigDecimal value) {
+        return ReportFormats.decimal(value, reportLocale());
+    }
+
+    private Locale reportLocale() {
+        return (Locale) iReport.getParameters().getOrDefault(JRParameter.REPORT_LOCALE, ReportFormats.SWEDISH);
     }
 
     /**
@@ -264,6 +279,7 @@ public abstract class SSPrinter {
      */
     public void setLocale(Locale iLocale) {
         addParameter(JRParameter.REPORT_LOCALE, iLocale);
+        addParameter("reportdate", reportDate());
     }
 
     /**

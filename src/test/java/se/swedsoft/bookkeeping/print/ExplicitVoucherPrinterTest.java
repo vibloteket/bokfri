@@ -16,6 +16,7 @@ import se.swedsoft.bookkeeping.print.report.SSVoucherPrinter;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +53,7 @@ class ExplicitVoucherPrinterTest {
         units.clear();
         String text = pdfText(printer, "explicit");
         assertThat(text).contains("Explicit voucher company", "Explicit voucher title",
-                "Explicit voucher account", "P-X", "U-X");
+                "Explicit voucher account", "P-X", "U-X", "2025-07-14", "25,50");
         assertThat(printer.getParameters()).containsEntry("company", "Explicit voucher company")
                 .containsEntry("lastvoucher", 19);
         Map<?, ?> nested = (Map<?, ?>) printer.getParameters().get("Parameters");
@@ -97,6 +98,7 @@ class ExplicitVoucherPrinterTest {
     private static SSVoucher voucher() {
         SSVoucher voucher = new SSVoucher();
         voucher.setNumber(7);
+        voucher.setLocalDate(LocalDate.of(2025, 7, 14));
         voucher.setDescription("Explicit stored voucher");
         SSVoucherRow debit = row(1930, "P-X", "U-X");
         debit.setDebet(new BigDecimal("25.50"));

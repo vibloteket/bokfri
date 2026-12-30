@@ -2081,7 +2081,7 @@ public class SSReportFactory {    private static final Logger LOG = LoggerFactor
                 () -> {
 
                         SSQuarterReportPrinter iPrinter = new SSQuarterReportPrinter(
-                                Locale.getDefault(), iDate, iEndDate);
+                                iDate, iEndDate);
 
                         iPrinter.preview(iMainFrame);
 

@@ -64,7 +64,7 @@ class NormalizedApplicationBalanceIncomeGuiTest {
                         new String[] {
                             "balancescope", "assets", "liabilities", "currentresult", "difference"
                         }) assertTrue(header.contains(text(key)));
-                assertTrue(header.contains("105.25"));
+                assertTrue(header.contains("105,25"), header);
                 assertTrue(header.contains("10"));
                 assertEquals(before, f.snapshot());
                 assertFalse(edt(() -> h.table().isCellEditable(0, 2)));

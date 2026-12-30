@@ -41,8 +41,7 @@ class ExplicitPaymentJournalPrinterTest {
         assertThat(payments.get(0)).isSameAs(later);
         assertThat(first.getVoucher().getRows().get(0).getAccountNr()).isEqualTo(1930);
         assertThat(printer.getParameters()).containsEntry("company", "Explicit journal company")
-                .containsEntry("lastvoucher", 9).containsEntry("periodText", DATE.format(
-                        java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.SHORT)));
+                .containsEntry("lastvoucher", 9).containsEntry("periodText", DATE.toString());
     }
 
     @Test

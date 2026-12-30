@@ -7,8 +7,6 @@ import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.util.model.SSDefaultTableModel;
 import se.swedsoft.bookkeeping.print.SSPrinter;
 
-import java.time.format.DateTimeFormatter;
-import java.time.format.FormatStyle;
 import java.util.List;
 
 
@@ -55,8 +53,6 @@ public class SSProjectsPrinter extends SSPrinter {
     @Override
     protected SSDefaultTableModel getModel() {
 
-        final DateTimeFormatter iFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT);
-
         SSDefaultTableModel<SSNewProject> iModel = new SSDefaultTableModel<>() {
 
             @Override
@@ -83,7 +79,7 @@ public class SSProjectsPrinter extends SSPrinter {
 
                 case 3:
                     value = iProject.getConcluded()
-                            ? iProject.getLocalConcludedDate().format(iFormat)
+                            ? formatReportDate(iProject.getLocalConcludedDate())
                             : null;
                     break;
                 }

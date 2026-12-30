@@ -87,7 +87,7 @@ class ExplicitProductRevenuePrinterTest {
             try (var document = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
                 String text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
                 assertThat(text).contains("Explicit product company");
-                if (!products.isEmpty()) assertThat(text).contains("ACTIVE", "EMPTY", "123.45");
+                if (!products.isEmpty()) assertThat(text).contains("ACTIVE", "EMPTY", "123,45");
             }
         }
     }

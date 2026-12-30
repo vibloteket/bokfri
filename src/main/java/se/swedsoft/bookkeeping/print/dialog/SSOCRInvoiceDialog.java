@@ -57,7 +57,7 @@ public class SSOCRInvoiceDialog extends SSDialog {
             return Locale.ENGLISH;
         }
 
-        return Locale.getDefault();
+        return Locale.forLanguageTag("sv-SE");
     }
 
     public boolean doShowBackground() {

@@ -115,7 +115,7 @@ class NormalizedApplicationVatSettlementPreviewGuiTest {
                                     "2026-06-30",
                                     text("account") + ": 2650",
                                     text("credit") + ": 1",
-                                    text("credit") + ": 0.98",
+                                    text("credit") + ": 0,98",
                                     "VAT payable")) assertTrue(value.contains(expected), value);
                     assertFalse(value.contains(text("vatcompat")), value);
                 }
