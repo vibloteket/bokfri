@@ -1,5 +1,7 @@
 package se.swedsoft.bookkeeping.gui.voucher.util;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSNewProject;
@@ -12,7 +14,6 @@ import se.swedsoft.bookkeeping.gui.util.model.SSDefaultTableModel;
 import se.swedsoft.bookkeeping.gui.util.table.SSTable;
 import se.swedsoft.bookkeeping.gui.util.table.SSTableSearchable;
 import se.swedsoft.bookkeeping.gui.util.table.editors.*;
-
 import javax.swing.*;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableCellEditor;
@@ -142,7 +143,7 @@ public class SSVoucherEditors {
         DefaultTableCellRenderer iEditor = new SSDefaultVoucherRowRenderer<SSTableSearchable>(pModel) {
             @Override
             protected void setValue(Object value) {
-                NumberFormat format = NumberFormat.getNumberInstance();
+                NumberFormat format = GuiNumbers.format();
 
                 format.setMinimumFractionDigits(2);
                 format.setMaximumFractionDigits(2);

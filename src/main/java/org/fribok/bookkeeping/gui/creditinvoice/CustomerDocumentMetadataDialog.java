@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.gui.creditinvoice;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+import javax.swing.text.DefaultFormatterFactory;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore.Metadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +37,20 @@ public final class CustomerDocumentMetadataDialog extends JDialog {
         setName("document-metadata"); setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         printed.setName("metadata-printed"); missingOcr.setName("metadata-missing-ocr"); ocr.setName("metadata-ocr");
         interest.setName("metadata-interest"); reminders.setName("metadata-reminders");
+        var reminderField = ((JSpinner.DefaultEditor) reminders.getEditor()).getTextField();
+        reminderField.setFocusLostBehavior(JFormattedTextField.PERSIST);
+        reminderField.setFormatterFactory(new DefaultFormatterFactory(new JFormattedTextField.AbstractFormatter() {
+            @Override public Object stringToValue(String value) throws java.text.ParseException {
+                try {
+                    return GuiNumbers.parseInteger(value);
+                } catch (NumberFormatException failure) {
+                    throw new java.text.ParseException(failure.getMessage(), 0);
+                }
+            }
+            @Override public String valueToString(Object value) {
+                return value == null ? "" : GuiNumbers.format(0, 0).format(value);
+            }
+        }));
         save.setName("metadata-save"); reload.setName("metadata-reload"); cancel.setName("metadata-cancel"); status.setName("metadata-status");
         JPanel fields = new JPanel(new GridLayout(0, 2, 8, 8));
         fields.add(printed); fields.add(interest); fields.add(new JLabel(text("ocr"))); fields.add(ocr);

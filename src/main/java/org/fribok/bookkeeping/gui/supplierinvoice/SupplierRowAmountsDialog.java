@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.gui.supplierinvoice;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierRowAmountsService.Kind;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierRowAmountsService.Row;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierRowAmountsService.Values;
@@ -388,7 +390,7 @@ public final class SupplierRowAmountsDialog extends JDialog {
     }
 
     private static String decimal(BigDecimal value) {
-        return value == null ? text("absent") : value.toPlainString();
+        return value == null ? text("absent") : GuiNumbers.display(value);
     }
 
     private static String display(String value) {
@@ -427,9 +429,9 @@ public final class SupplierRowAmountsDialog extends JDialog {
             for (Row row : rows) {
                 drafts.add(
                         new String[] {
-                            row.quantity() == null ? "" : row.quantity().toString(),
-                            row.unitPrice() == null ? "" : row.unitPrice().toPlainString(),
-                            row.unitFreight() == null ? "" : row.unitFreight().toPlainString()
+                            row.quantity() == null ? "" : GuiNumbers.format(0, 0).format(row.quantity()),
+                            row.unitPrice() == null ? "" : GuiNumbers.display(row.unitPrice()),
+                            row.unitFreight() == null ? "" : GuiNumbers.display(row.unitFreight())
                         });
             }
             fireTableDataChanged();
@@ -442,7 +444,7 @@ public final class SupplierRowAmountsDialog extends JDialog {
                 values.add(
                         new Values(
                                 rows.get(i).key(),
-                                draft[0].isBlank() ? null : Integer.valueOf(draft[0].trim()),
+                                draft[0].isBlank() ? null : GuiNumbers.parseInteger(draft[0]),
                                 parse(draft[1]),
                                 parse(draft[2])));
             }
@@ -450,7 +452,7 @@ public final class SupplierRowAmountsDialog extends JDialog {
         }
 
         private static BigDecimal parse(String value) {
-            return value.isBlank() ? null : new BigDecimal(value.trim());
+            return value.isBlank() ? null : GuiNumbers.parse(value);
         }
 
         public int getRowCount() {

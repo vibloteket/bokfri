@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.gui.creditinvoice;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import java.awt.BorderLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -230,9 +231,7 @@ public final class CustomerFinancialEditDialog extends JDialog {
                         setText(
                                 value == null
                                         ? ""
-                                        : ((BigDecimal) value)
-                                                .stripTrailingZeros()
-                                                .toPlainString());
+                                        : GuiNumbers.display((BigDecimal) value));
                     }
                 });
         table.setDefaultEditor(
@@ -246,13 +245,19 @@ public final class CustomerFinancialEditDialog extends JDialog {
                             parsed =
                                     value.isEmpty()
                                             ? null
-                                            : new BigDecimal(value.replace(',', '.'));
+                                            : GuiNumbers.parse(value);
                             new LineAmounts(0, parsed, parsed);
                         } catch (IllegalArgumentException error) {
                             status.setText(text("invalid"));
                             return false;
                         }
                         return super.stopCellEditing();
+                    }
+
+                    @Override public java.awt.Component getTableCellEditorComponent(JTable table, Object value,
+                            boolean selected, int row, int column) {
+                        return super.getTableCellEditorComponent(table, GuiNumbers.display((BigDecimal) value),
+                                selected, row, column);
                     }
 
                     public Object getCellEditorValue() {
@@ -450,7 +455,7 @@ public final class CustomerFinancialEditDialog extends JDialog {
                     currency.setSelectedItem(data.currency());
                     displayedCurrency = data.currency();
                     exchangeRate.setText(
-                            data.exchangeRate() == null ? "" : data.exchangeRate().toPlainString());
+                            data.exchangeRate() == null ? "" : GuiNumbers.display(data.exchangeRate()));
                     exchangeLabel();
                     var storedTax = data.headerTax();
                     taxFree.setSelectedItem(storedTax.taxFree());
@@ -459,7 +464,7 @@ public final class CustomerFinancialEditDialog extends JDialog {
                                     storedTax.rate1(), storedTax.rate2(), storedTax.rate3());
                     for (int i = 0; i < taxRates.length; i++)
                         taxRates[i].setText(
-                                rates.get(i) == null ? "" : rates.get(i).toPlainString());
+                                rates.get(i) == null ? "" : GuiNumbers.display(rates.get(i)));
                     lines.set(data.lines());
                     var choices =
                             new javax.swing.DefaultComboBoxModel<
@@ -783,7 +788,7 @@ public final class CustomerFinancialEditDialog extends JDialog {
                     + " / "
                     + (rate == null
                             ? text("missingrate")
-                            : rate.stripTrailingZeros().toPlainString() + " %");
+                            : GuiNumbers.display(rate) + " %");
         } catch (IllegalArgumentException error) {
             return code + " / " + text("invalidrate");
         }
@@ -797,12 +802,12 @@ public final class CustomerFinancialEditDialog extends JDialog {
     private static String amount(BigDecimal value) {
         return value == null
                 ? text("unknownequivalent")
-                : value.stripTrailingZeros().toPlainString();
+                : GuiNumbers.display(value);
     }
 
     private static BigDecimal parseDecimal(String text) {
         String value = text.trim();
-        var parsed = value.isEmpty() ? null : new BigDecimal(value.replace(',', '.'));
+        var parsed = value.isEmpty() ? null : GuiNumbers.parse(value);
         new LineAmounts(0, parsed, parsed);
         return parsed;
     }
@@ -1065,7 +1070,7 @@ public final class CustomerFinancialEditDialog extends JDialog {
                             ? null
                             : value instanceof BigDecimal d
                                     ? d
-                                    : new BigDecimal(value.toString().replace(',', '.'));
+                                    : GuiNumbers.parse(value.toString());
             int key = original.get(row).rowNumber();
             if (column == 5) {
                 var detail = detailEdits.get(key);

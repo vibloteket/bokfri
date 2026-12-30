@@ -1,5 +1,7 @@
 package se.swedsoft.bookkeeping.gui.order.panel;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 
 import se.swedsoft.bookkeeping.calc.math.SSOrderMath;
 import se.swedsoft.bookkeeping.calc.math.SSProductMath;
@@ -36,7 +38,6 @@ import se.swedsoft.bookkeeping.gui.util.table.actions.SSTraversalAction;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSTaxCodeCellEditor;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSTaxCodeCellRenderer;
 import se.swedsoft.bookkeeping.gui.util.table.model.SSTableColumn;
-
 import javax.swing.*;
 import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
@@ -575,7 +576,7 @@ public class SSOrderPanel {
         iRenderer.setValue(SSTaxCode.TAXRATE_2, iTaxRate2);
         iRenderer.setValue(SSTaxCode.TAXRATE_3, iTaxRate3);
 
-        NumberFormat iFormat = NumberFormat.getNumberInstance();
+        NumberFormat iFormat = GuiNumbers.format();
 
         iTaxLabel1.setText(iTaxText + ' ' + iFormat.format(iTaxRate1) + '%');
         iTaxLabel2.setText(iTaxText + ' ' + iFormat.format(iTaxRate2) + '%');

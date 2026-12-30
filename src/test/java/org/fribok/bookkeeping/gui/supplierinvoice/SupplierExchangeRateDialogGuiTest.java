@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.gui.supplierinvoice;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -139,8 +141,8 @@ class SupplierExchangeRateDialogGuiTest {
                                 () -> {
                                     String summary =
                                             ((JTextArea) component(dialog, "summary")).getText();
-                                    assertTrue(summary.contains("1.25"));
-                                    assertTrue(summary.contains("187.5"));
+                                    assertTrue(summary.contains("1,25"));
+                                    assertTrue(summary.contains("187,5"));
                                     assertTrue(summary.contains("300"));
                                     assertFalse(button(dialog, "save").isEnabled());
                                     button(dialog, "confirm").doClick();
@@ -177,7 +179,7 @@ class SupplierExchangeRateDialogGuiTest {
             var dialog = create(f.session(), Kind.INVOICE, id, new AtomicInteger());
             try {
                 ready(dialog);
-                for (String invalid : List.of("NaN", "Infinity", "1,5", "abc"))
+                for (String invalid : List.of("NaN", "Infinity", "1,500.00", "abc"))
                     edt(
                             () -> {
                                 field(dialog, "rate").setText(invalid);
@@ -204,7 +206,7 @@ class SupplierExchangeRateDialogGuiTest {
                             return null;
                         });
                 ready(dialog);
-                decimal("1.25", new BigDecimal(edt(() -> field(dialog, "rate").getText())));
+                decimal("1.25", GuiNumbers.parse(edt(() -> field(dialog, "rate").getText())));
             } finally {
                 edt(
                         () -> {
@@ -308,7 +310,7 @@ class SupplierExchangeRateDialogGuiTest {
                                 return null;
                             });
                     ready(dialog);
-                    decimal("1.3", new BigDecimal(edt(() -> field(dialog, "rate").getText())));
+                    decimal("1.3", GuiNumbers.parse(edt(() -> field(dialog, "rate").getText())));
                 } finally {
                     edt(
                             () -> {

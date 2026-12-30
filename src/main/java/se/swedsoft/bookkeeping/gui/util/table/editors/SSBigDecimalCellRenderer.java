@@ -4,6 +4,8 @@
  */
 package se.swedsoft.bookkeeping.gui.util.table.editors;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 
 import javax.swing.table.DefaultTableCellRenderer;
 import java.text.NumberFormat;
@@ -54,14 +56,14 @@ public class SSBigDecimalCellRenderer extends DefaultTableCellRenderer {
      */
     @Override
     protected void setValue(Object value) {
-        NumberFormat format = NumberFormat.getNumberInstance();
+        NumberFormat format = GuiNumbers.format();
 
         format.setMinimumFractionDigits(iMinimumFractionDigits);
         format.setMaximumFractionDigits(iMaximumFractionDigits);
         format.setGroupingUsed(true);
 
         if (value != null) {
-            setText(format.format(value));
+            setText(value instanceof Number ? format.format(value) : value.toString());
         } else {
 
             if (iShowNullValues) {

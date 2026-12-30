@@ -44,14 +44,14 @@ class CustomerFinancialExchangeGuiTest {
                         rate(dialog).setText("2,0");button(dialog,"financial-preview").doClick();
                     });previewed(dialog);
                     edt(()->{
-                        assertTrue(status(dialog).getText().contains("1250 -> 250 SEK"));
+                        assertTrue(status(dialog).getText().contains("1\u00a0250 -> 250 SEK"));
                         String documentLine=status(dialog).getText().split("\\n")[0];
                         assertTrue(documentLine.contains("125"));assertTrue(documentLine.endsWith("EUR"));
                         check(dialog).doClick();assertTrue(button(dialog,"financial-save").isEnabled());
                         rate(dialog).setText("3");assertFalse(check(dialog).isSelected());assertFalse(button(dialog,"financial-save").isEnabled());
                         button(dialog,"financial-preview").doClick();
                     });previewed(dialog);
-                    edt(()->{assertTrue(status(dialog).getText().contains("1250 -> 375 SEK"));check(dialog).doClick();button(dialog,"financial-save").doClick();});
+                    edt(()->{assertTrue(status(dialog).getText().contains("1\u00a0250 -> 375 SEK"));check(dialog).doClick();button(dialog,"financial-save").doClick();});
                     waitFor(()->!dialog.isDisplayable()&&refreshes.get()==1);
                     var saved=CustomerFinancialAccountingTest.editor(f,kind,id).load().data();
                     assertEquals(0,new BigDecimal("3").compareTo(saved.exchangeRate()));assertEquals(0,new BigDecimal("125").compareTo(saved.total()));

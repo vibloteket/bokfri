@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.gui.supplierinvoice;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.BorderLayout;
@@ -61,7 +63,7 @@ final class SupplierCreditCreationDialog extends JDialog {
             try {
                 var day = LocalDate.parse(date.getText().strip());
                 var input = amount.getText().strip();
-                var value = input.isEmpty() ? null : new BigDecimal(input);
+                var value = input.isEmpty() ? null : GuiNumbers.parse(input, 2);
                 run(() -> session.previewCredit(source, day, value), result -> {
                     token = result;
                     var summary = result.summary();
@@ -139,6 +141,6 @@ final class SupplierCreditCreationDialog extends JDialog {
         save.setEnabled(enabled && token != null);
     }
 
-    private static String money(BigDecimal value) { return value.stripTrailingZeros().toPlainString(); }
+    private static String money(BigDecimal value) { return GuiNumbers.display(value); }
     static String text(String key) { return SSBundle.getBundle().getString("supplier.createcredit." + key); }
 }

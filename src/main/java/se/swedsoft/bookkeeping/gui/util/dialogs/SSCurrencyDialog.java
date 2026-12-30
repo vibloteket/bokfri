@@ -35,7 +35,10 @@ public class SSCurrencyDialog extends SSDialog {
 
         setPanel(iPanel);
 
-        iButtonPanel.addOkActionListener(e -> closeDialog(JOptionPane.OK_OPTION));
+        iButtonPanel.getCancelButton().setVerifyInputWhenFocusTarget(false);
+        iButtonPanel.addOkActionListener(e -> {
+            if (iExchangeRate.commitNumber()) closeDialog(JOptionPane.OK_OPTION);
+        });
 
         iButtonPanel.addCancelActionListener(e -> closeDialog(JOptionPane.CANCEL_OPTION));
 
@@ -52,7 +55,10 @@ public class SSCurrencyDialog extends SSDialog {
 
         setPanel(iPanel);
 
-        iButtonPanel.addOkActionListener(e -> closeDialog(JOptionPane.OK_OPTION));
+        iButtonPanel.getCancelButton().setVerifyInputWhenFocusTarget(false);
+        iButtonPanel.addOkActionListener(e -> {
+            if (iExchangeRate.commitNumber()) closeDialog(JOptionPane.OK_OPTION);
+        });
 
         iButtonPanel.addCancelActionListener(e -> closeDialog(JOptionPane.CANCEL_OPTION));
         setLocationRelativeTo(iDialog);

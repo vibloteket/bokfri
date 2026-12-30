@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.gui.application;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
@@ -79,15 +80,15 @@ final class NormalizedInvoiceCreationDialog extends JDialog {
         try {
             String number = value(party), label = value(description);
             LocalDate issued = LocalDate.parse(value(date)), payable = LocalDate.parse(value(due));
-            BigDecimal unitPrice = new BigDecimal(value(price));
+            BigDecimal unitPrice = GuiNumbers.parse(value(price));
             int ledger = Integer.parseInt(value(account));
             if (supplier) {
-                var line = new NormalizedSupplierInvoiceCreation.Row(label, Integer.parseInt(value(quantity)), unitPrice, ledger);
+                var line = new NormalizedSupplierInvoiceCreation.Row(label, GuiNumbers.parseInteger(value(quantity)), unitPrice, ledger);
                 var draft = new NormalizedSupplierInvoiceCreation.Draft(number, issued, payable, value(reference),
                         optionalDecimal(vat), optionalDecimal(rounding), List.of(line));
                 work = () -> selection.createSupplierInvoice(draft);
             } else {
-                var line = new NormalizedCustomerInvoiceCreation.Row(label, new BigDecimal(value(quantity)), unitPrice,
+                var line = new NormalizedCustomerInvoiceCreation.Row(label, GuiNumbers.parse(value(quantity)), unitPrice,
                         ledger, (SSTaxCode) tax.getSelectedItem());
                 var draft = new NormalizedCustomerInvoiceCreation.Draft(number, issued, payable, List.of(line));
                 work = () -> selection.createCustomerInvoice(draft);
@@ -129,7 +130,7 @@ final class NormalizedInvoiceCreationDialog extends JDialog {
     }
 
     private static BigDecimal optionalDecimal(JTextField field) {
-        return value(field).isEmpty() ? null : new BigDecimal(value(field));
+        return value(field).isEmpty() ? null : GuiNumbers.parse(value(field));
     }
 
     private static String value(JTextField field) { return field.getText().strip(); }

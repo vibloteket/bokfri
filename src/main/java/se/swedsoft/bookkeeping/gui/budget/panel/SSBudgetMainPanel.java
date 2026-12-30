@@ -4,6 +4,8 @@
  */
 package se.swedsoft.bookkeeping.gui.budget.panel;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSBudget;
@@ -187,7 +189,7 @@ public class SSBudgetMainPanel {
      *
      */
     private void updateSumLabel() {
-        NumberFormat format = NumberFormat.getNumberInstance();
+        NumberFormat format = GuiNumbers.format();
 
         format.setMinimumFractionDigits(2);
         format.setMaximumFractionDigits(2);

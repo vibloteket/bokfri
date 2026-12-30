@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.gui.application;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.application.NormalizedOpeningBalanceCommands;
 
@@ -206,12 +207,12 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
             if (choice == null || choice.value() == null) {
                 throw new IllegalArgumentException(text("chooseaccount"));
             }
-            // Plain signed decimal only: no grouping, exponent, rounding or locale inference.
-            String raw = amount.getText().trim();
-            if (!raw.matches("[+-]?[0-9]+(?:\\.[0-9]{1,2})?")) {
-                throw new IllegalArgumentException(text("signedamount"));
+            BigDecimal value;
+            try {
+                value = GuiNumbers.parse(amount.getText(), 2);
+            } catch (NumberFormatException invalid) {
+                throw new IllegalArgumentException(text("signedamount"), invalid);
             }
-            var value = new BigDecimal(raw);
             if (value.signum() == 0
                     || entries.stream().anyMatch(e -> e.account() == choice.value().number())) {
                 throw new IllegalArgumentException(text("unique"));
@@ -221,7 +222,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
                     new Object[] {
                         choice.value().number(),
                         literal(choice.value().description()),
-                        value.toPlainString()
+                        GuiNumbers.format(2, 2).format(value)
                     });
             account.setSelectedIndex(0);
             amount.setText("");
@@ -281,11 +282,11 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
                                     + "\n"
                                     + text("debit")
                                     + " "
-                                    + debit.toPlainString()
+                                    + GuiNumbers.format(2, 2).format(debit)
                                     + " / "
                                     + text("credit")
                                     + " "
-                                    + credit.toPlainString()
+                                    + GuiNumbers.format(2, 2).format(credit)
                                     + "\n"
                                     + text("warning"));
                     status.setText(text("previewready"));

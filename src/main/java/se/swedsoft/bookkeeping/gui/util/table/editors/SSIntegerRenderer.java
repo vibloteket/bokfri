@@ -1,5 +1,7 @@
 package se.swedsoft.bookkeeping.gui.util.table.editors;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
+
 
 import javax.swing.table.DefaultTableCellRenderer;
 import java.text.NumberFormat;
@@ -41,11 +43,10 @@ public class SSIntegerRenderer extends DefaultTableCellRenderer {
      */
     @Override
     protected void setValue(Object value) {
-        NumberFormat iFormat = NumberFormat.getNumberInstance();
+        NumberFormat iFormat = GuiNumbers.format();
 
         iFormat.setMinimumFractionDigits(0);
         iFormat.setMaximumFractionDigits(0);
-        iFormat.setGroupingUsed(false);
 
         if (value != null) {
             setText(iFormat.format(value));

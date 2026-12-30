@@ -42,7 +42,7 @@ class NormalizedApplicationManualVoucherGuiTest {
             assertFalse(edt(() -> button(host.frame, "voucher-create-post").isEnabled()));
             host.preview();
             assertEquals(before, f.snapshot());
-            assertTrue(edt(() -> status(host.frame).getText().contains("125.50")));
+            assertTrue(edt(() -> status(host.frame).getText().contains("125,50")));
             click(host.frame, "voucher-create-post");
             host.posted();
             assertEquals(1, NormalizedApplicationManualVoucherTest.count(f, 11));
@@ -86,11 +86,52 @@ class NormalizedApplicationManualVoucherGuiTest {
                 return null;
             });
             await(() -> button(host.frame, "voucher-create-post").isEnabled());
-            assertTrue(edt(() -> status(host.frame).getText().contains("100.50")));
+            assertTrue(edt(() -> status(host.frame).getText().contains("100,50")));
             assertEquals(before, f.snapshot());
             click(host.frame, "voucher-create-post");
             host.posted();
             assertEquals(1, NormalizedApplicationManualVoucherTest.count(f, 11));
+        }
+    }
+
+    @Test
+    void decimalInputSurvivesGuiPostingAndReopen() throws Exception {
+        for (String tag : new String[] {"sv-SE", "en-US"}) checkDecimalInputSurvivesGuiPostingAndReopen(tag);
+    }
+
+    private void checkDecimalInputSurvivesGuiPostingAndReopen(String locale) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var previous = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT);
+        try {
+            java.util.Locale.setDefault(java.util.Locale.Category.FORMAT, java.util.Locale.forLanguageTag(locale));
+            try (var f = new Fixture(); var host = new Host(f)) {
+                host.fill();
+                edt(() -> {
+                    var rows = table(host.frame);
+                    for (int row = 0; row < 2; row++) {
+                        assertTrue(rows.editCellAt(row, row + 1));
+                        ((JTextField) rows.getEditorComponent()).setText(row == 0 ? "123,45" : "123.45");
+                        assertTrue(rows.getCellEditor().stopCellEditing());
+                    }
+                    return null;
+                });
+                click(host.frame, "voucher-create-preview");
+                await(() -> button(host.frame, "voucher-create-post").isEnabled());
+                assertTrue(edt(() -> status(host.frame).getText().contains("123,45")));
+                click(host.frame, "voucher-create-post");
+                host.posted();
+                try (var c = f.open()) {
+                    var store = new org.fribok.bookkeeping.dataformat.NormalizedAccountingStore(c, java.time.Clock.systemUTC());
+                    store.setCurrentCompany(store.getCompanies().getFirst());
+                    store.setCurrentYear(store.getYears().getFirst());
+                    var rows = store.getVouchers().getFirst().getRows();
+                    var expected = new java.math.BigDecimal("123.45");
+                    assertEquals(0, expected.compareTo(rows.get(0).getDebet()));
+                    assertEquals(0, expected.compareTo(rows.get(1).getCredit()));
+                }
+            }
+        } finally {
+            java.util.Locale.setDefault(java.util.Locale.Category.FORMAT, previous);
         }
     }
 

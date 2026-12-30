@@ -130,7 +130,7 @@ class CustomerFinancialCurrencyGuiTest {
                         edt(
                                 () -> {
                                     assertTrue(
-                                            status(dialog).getText().contains("1250 -> 250 SEK"));
+                                            status(dialog).getText().contains("1\u00a0250 -> 250 SEK"));
                                     String documentLine = status(dialog).getText().split("\\n")[0];
                                     assertTrue(status(dialog).getText().contains("EUR -> "));
                                     assertTrue(status(dialog).getText().contains(" USD"));
@@ -149,7 +149,7 @@ class CustomerFinancialCurrencyGuiTest {
                         edt(
                                 () -> {
                                     assertTrue(
-                                            status(dialog).getText().contains("1250 -> 375 SEK"));
+                                            status(dialog).getText().contains("1\u00a0250 -> 375 SEK"));
                                     check(dialog).doClick();
                                     button(dialog, "financial-save").doClick();
                                 });

@@ -1,5 +1,6 @@
 package org.fribok.bookkeeping.gui.application;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.PaymentJournalPreview;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.PaymentRegistrationPreview;
@@ -9,7 +10,6 @@ import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.BorderLayout;
 import java.awt.GridLayout;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.time.format.DateTimeParseException;
@@ -144,7 +144,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
                             : NormalizedPaymentRegistrationService.Direction.OUT,
                     LocalDate.parse(paymentDate.getText().strip()), paymentText.getText().strip(),
                     List.of(new NormalizedPaymentRegistrationService.Allocation(
-                            Long.parseLong(invoice.getText().strip()), new BigDecimal(amount.getText().strip()), null)));
+                            Long.parseLong(invoice.getText().strip()), GuiNumbers.parse(amount.getText()), null)));
             var lease = selection;
             run(() -> lease.previewPayment(draft), value -> {
                 paymentToken = value;
@@ -153,9 +153,9 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
                 status.setText(text("paymentpreview") + " " + payment.paymentNumber() + "\n"
                         + payment.company() + " / " + payment.year() + " | " + payment.date() + "\n"
                         + text("registration.invoice") + " " + line.invoice().id() + " / " + line.invoice().number() + "\n"
-                        + line.amount().toPlainString() + " " + oneLine(line.invoice().currency())
+                        + GuiNumbers.display(line.amount()) + " " + oneLine(line.invoice().currency())
                         + " | " + text("remaining") + " "
-                        + line.invoice().outstanding().subtract(line.amount()).stripTrailingZeros().toPlainString());
+                        + GuiNumbers.display(line.invoice().outstanding().subtract(line.amount())));
             });
         } catch (NumberFormatException | DateTimeParseException failure) {
             invalidatePreview();
@@ -197,8 +197,8 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
                 for (var row : journal.rows()) {
                     summary.append(row.account()).append(" | ").append(oneLine(row.project())).append(" | ")
                             .append(oneLine(row.resultUnit())).append(" | ")
-                            .append(row.debit() == null ? "" : row.debit().toPlainString()).append(" | ")
-                            .append(row.credit() == null ? "" : row.credit().toPlainString()).append('\n');
+                            .append(row.debit() == null ? "" : GuiNumbers.format(2, Math.max(2, row.debit().scale())).format(row.debit())).append(" | ")
+                            .append(row.credit() == null ? "" : GuiNumbers.format(2, Math.max(2, row.credit().scale())).format(row.credit())).append('\n');
                 }
                 status.setText(summary.toString());
             });
