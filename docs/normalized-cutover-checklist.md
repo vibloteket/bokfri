@@ -463,7 +463,9 @@ fail-closed repository boundaries, not a new claim of complete business validati
 - [x] The guarded selection previews a physical count for one active stock
   article without writing. Confirmation rechecks stock and numbering in a
   serializable transaction and saves the previous balance and count difference.
-  Reservations, purchase orders and accounting are unchanged. No GUI action yet.
+  Reservations, purchase orders and accounting are unchanged. In **Ny inventering**,
+  review the previous balance, counted quantity and difference before confirming.
+  Edits or a selection change clear the review.
 - [x] **Lagerhistorik** lists saved inventories and outbound delivery headers
   for the active company, across accounting years. Rows are read by document
   type and SQL ID and show saved quantities, including missing values. No stock

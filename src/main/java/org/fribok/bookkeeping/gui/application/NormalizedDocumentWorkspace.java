@@ -80,6 +80,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedStockOverviewPanel stockOverview;
     private final NormalizedStockHistoryPanel stockHistory;
     private final NormalizedOutboundDeliveryPanel dispatch;
+    private final NormalizedInventoryCountPanel inventoryCount;
     private final Timer health;
     private final WindowAdapter window;
     private CustomerDocumentView customers;
@@ -108,13 +109,13 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         stockHistory.addPropertyChangeListener("busy", event -> controls());
         stockOverview = new NormalizedStockOverviewPanel();
         stockOverview.addPropertyChangeListener("busy", event -> controls());
-        dispatch = new NormalizedOutboundDeliveryPanel(lease -> {
-            if (selected == lease && !closed && lease.isActive()) {
-                stockOverview.replaceSelection(lease);
-                stockHistory.replaceSelection(lease);
-            }
-        });
+        dispatch = new NormalizedOutboundDeliveryPanel(this::refreshStockViews);
         dispatch.addPropertyChangeListener("busy", event -> {
+            checkHealth();
+            controls();
+        });
+        inventoryCount = new NormalizedInventoryCountPanel(this::refreshStockViews);
+        inventoryCount.addPropertyChangeListener("busy", event -> {
             checkHealth();
             controls();
         });
@@ -376,6 +377,13 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         dialog.setVisible(true);
     }
 
+    private void refreshStockViews(Selection lease) {
+        if (selected == lease && !closed && lease.isActive()) {
+            stockOverview.replaceSelection(lease);
+            stockHistory.replaceSelection(lease);
+        }
+    }
+
     private void install(Selection lease) {
         selected = lease;
         yearCreation.replaceSelection(lease);
@@ -393,6 +401,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         stockOverview.replaceSelection(lease);
         stockHistory.replaceSelection(lease);
         dispatch.replaceSelection(lease);
+        inventoryCount.replaceSelection(lease);
         if (customers == null) {
             customers = new CustomerDocumentView(frame, lease.customers());
             suppliers = new SupplierDocumentView(frame, lease.suppliers());
@@ -416,6 +425,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             tabs.addTab(NormalizedStockOverviewPanel.text("tab"), stockOverview);
             tabs.addTab(NormalizedStockHistoryPanel.text("tab"), stockHistory);
             tabs.addTab(NormalizedOutboundDeliveryPanel.text("tab"), dispatch);
+            tabs.addTab(NormalizedInventoryCountPanel.text("tab"), inventoryCount);
         } else {
             customers.replaceSelection(lease.customers());
             suppliers.replaceSelection(lease.suppliers());
@@ -453,6 +463,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !stockOverview.isBusy()
                 && !stockHistory.isBusy()
                 && !dispatch.isBusy()
+                && !inventoryCount.isBusy()
                 && !purchasing.isBusy();
     }
 
@@ -486,6 +497,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         stockOverview.replaceSelection(null);
         stockHistory.replaceSelection(null);
         dispatch.replaceSelection(null);
+        inventoryCount.replaceSelection(null);
         if (customers != null) {
             customers.close();
         }
@@ -515,6 +527,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !stockOverview.isBusy()
                         && !stockHistory.isBusy()
                         && !dispatch.isBusy()
+                        && !inventoryCount.isBusy()
                         && !purchasing.isBusy();
         yearCreation.setHostAvailable(active);
         companyCreation.setHostAvailable(active);
@@ -532,6 +545,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         stockOverview.setHostAvailable(active);
         stockHistory.setHostAvailable(active);
         dispatch.setHostAvailable(active);
+        inventoryCount.setHostAvailable(active);
         companies.setEnabled(active);
         years.setEnabled(active);
         reload.setEnabled(active);
