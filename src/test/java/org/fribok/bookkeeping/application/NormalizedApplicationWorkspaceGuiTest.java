@@ -1039,6 +1039,75 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void reviewsSupplierSettingsBeforeWritingAndConfirmsDeletionSeparately() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard(); var ui = new Host(f)) {
+            seedContactRows(f);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("INSERT INTO currency(code) VALUES ('EUR')");
+                sql.executeUpdate("UPDATE supplier SET bankgiro='123-4567' WHERE legacy_id=71");
+                sql.executeUpdate("UPDATE supplier_invoice SET supplier_number='DUP' WHERE id=" + f.supplier);
+            }
+            f.anchor.commit();
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            openSupplierSettings(ui, 1);
+            edt(() -> {
+                var bank = (JTextArea) find(ui.workspace, "supplier-contact-settings-bankgiro");
+                bank.setText("987-6543");
+                ((JComboBox<?>) find(ui.workspace, "supplier-settings-currency")).setSelectedIndex(1);
+                click(ui.workspace, "supplier-settings-review");
+                var review = ((JTextArea) find(ui.workspace, "supplier-settings-confirmation")).getText();
+                assertTrue(review.contains("123-4567") && review.contains("987-6543") && review.contains("EUR"));
+                assertFalse(bank.isEditable());
+                return null;
+            });
+            assertEquals("123-4567", f.value("SELECT bankgiro FROM supplier WHERE legacy_id=71"));
+            edt(() -> {
+                click(ui.workspace, "supplier-settings-back");
+                assertFalse(find(ui.workspace, "supplier-settings-confirm").isEnabled());
+                click(ui.workspace, "supplier-settings-review");
+                click(ui.workspace, "supplier-settings-confirm");
+                return null;
+            });
+            waitFor(() -> edt(() -> supplierContactStatus(ui, "settings-saved")));
+            assertEquals("987-6543", f.value("SELECT bankgiro FROM supplier WHERE legacy_id=71"));
+            assertEquals("EUR", f.value("SELECT currency_code FROM supplier WHERE legacy_id=71"));
+            assertNull(f.value("SELECT currency_code FROM supplier_invoice WHERE id=" + f.supplier));
+            openSupplierSettings(ui, 1);
+            edt(() -> {
+                click(ui.workspace, "supplier-settings-delete");
+                click(ui.workspace, "supplier-settings-confirm-delete");
+                return null;
+            });
+            waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "supplier-contact-status")).getText()
+                    .contains("kan inte tas bort")));
+            assertEquals("2", f.value("SELECT COUNT(*) FROM supplier WHERE number='DUP'"));
+            edt(() -> { click(ui.workspace, "supplier-create-cancel"); return null; });
+            apply(ui, 72, 12);
+            loaded(ui, 72, 0);
+            openSupplierSettings(ui, 1);
+            edt(() -> { click(ui.workspace, "supplier-settings-delete"); return null; });
+            assertEquals("2", f.value("SELECT COUNT(*) FROM supplier WHERE number='DUP'"));
+            edt(() -> { click(ui.workspace, "supplier-settings-confirm-delete"); return null; });
+            waitFor(() -> edt(() -> supplierContactStatus(ui, "settings-deleted")));
+            assertEquals("1", f.value("SELECT COUNT(*) FROM supplier WHERE number='DUP'"));
+            assertEquals("Company 71", f.value("SELECT name FROM supplier WHERE number='DUP'"));
+        }
+    }
+
+    private static void openSupplierSettings(Host ui, int index) throws Exception {
+        loadSupplierContacts(ui);
+        edt(() -> {
+            ((JComboBox<?>) find(ui.workspace, "supplier-contact-choice")).setSelectedIndex(index);
+            click(ui.workspace, "supplier-settings-edit");
+            return null;
+        });
+        waitFor(() -> edt(() -> find(ui.workspace, "supplier-settings-review").isEnabled()));
+    }
+
     private static void openSupplierProfile(Host ui) throws Exception {
         loadSupplierContacts(ui);
         edt(() -> {

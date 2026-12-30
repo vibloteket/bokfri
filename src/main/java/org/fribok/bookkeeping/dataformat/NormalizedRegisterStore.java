@@ -374,12 +374,16 @@ public final class NormalizedRegisterStore {
     }
 
     private boolean supplierNumberInUse(long companyId, String number) throws SQLException {
+        return matchesSupplierNumber(companyId, number, true);
+    }
+
+    private boolean matchesSupplierNumber(long companyId, String number, boolean includeRegister) throws SQLException {
         // Number-based lookups must not adopt a dangling reference. Use SQL equality so a
         // historical value with trailing spaces cannot be made ambiguous by a new entry.
         try (var query = connection.prepareStatement("""
                 SELECT 1 FROM company c CROSS JOIN (VALUES CAST(? AS VARCHAR(255))) AS candidate(number)
                 WHERE c.id=? AND (
-                    EXISTS (SELECT 1 FROM supplier s WHERE s.company_id=c.id AND s.number=candidate.number)
+                    (? AND EXISTS (SELECT 1 FROM supplier s WHERE s.company_id=c.id AND s.number=candidate.number))
                     OR EXISTS (SELECT 1 FROM supplier_invoice i WHERE i.company_id=c.id
                         AND i.supplier_number=candidate.number)
                     OR EXISTS (SELECT 1 FROM supplier_credit_invoice i WHERE i.company_id=c.id
@@ -390,6 +394,7 @@ public final class NormalizedRegisterStore {
                 """)) {
             query.setString(1, number);
             query.setLong(2, companyId);
+            query.setBoolean(3, includeRegister);
             try (var row = query.executeQuery()) {
                 return row.next();
             }
@@ -544,6 +549,135 @@ public final class NormalizedRegisterStore {
             }
         }
         return true;
+    }
+
+    /** Exact register values; no fallback to the company currency or legacy defaults. */
+    public record SupplierSettings(String bankgiro, String plusgiro, Integer outpaymentNumber,
+            String currency, String paymentTerm, String deliveryTerm, String deliveryWay) {}
+
+    /** Detached review for edits and deletion; includes even fields not exposed in the editor. */
+    public record SupplierReview(SupplierProfile profile, SupplierContact contact, SupplierSettings settings,
+            String fax, String homepage, String registrationNumber, String ourContact, String ourCustomerNumber,
+            String comment) {}
+
+    /** Current choices from the normalized lookup tables. */
+    public record SupplierSettingsChoices(List<String> currencies, List<String> paymentTerms,
+            List<String> deliveryTerms, List<String> deliveryWays) {}
+
+    public SupplierSettingsChoices supplierSettingsChoices() throws SQLException {
+        return new SupplierSettingsChoices(getCurrencies().stream().map(SSCurrency::getName).toList(),
+                getPaymentTerms().stream().map(SSPaymentTerm::getName).toList(),
+                getDeliveryTerms().stream().map(SSDeliveryTerm::getName).toList(),
+                getDeliveryWays().stream().map(SSDeliveryWay::getName).toList());
+    }
+
+    /** Loads the exact snapshot for one supplier within the selected company. */
+    public Optional<SupplierReview> supplierReview(int companyLegacyId, long id) throws SQLException {
+        var profile = supplierProfile(companyLegacyId, id);
+        if (profile.isEmpty()) return Optional.empty();
+        try (var query = connection.prepareStatement("""
+                SELECT phone,phone_2,email,bankgiro,plusgiro,outpayment_number,currency_code,payment_term_name,
+                       delivery_term_name,delivery_way_name,telefax,homepage,registration_number,
+                       our_contact_person,our_customer_number,comment
+                FROM supplier WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                """)) {
+            query.setLong(1, id);
+            query.setInt(2, companyLegacyId);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) return Optional.empty();
+                var current = profile.orElseThrow();
+                var contact = new SupplierContact(id, current.number(), current.details().name(),
+                        row.getString(1), row.getString(2), row.getString(3));
+                var settings = new SupplierSettings(row.getString(4), row.getString(5), nullableInt(row, 6),
+                        row.getString(7), row.getString(8), row.getString(9), row.getString(10));
+                return Optional.of(new SupplierReview(current, contact, settings, row.getString(11), row.getString(12),
+                        row.getString(13), row.getString(14), row.getString(15), row.getString(16)));
+            }
+        }
+    }
+
+    /** Writes register settings only, leaving all invoice/payment/order snapshots untouched. */
+    public boolean updateSupplierSettings(int companyLegacyId, SupplierReview expected, SupplierSettings settings)
+            throws SQLException {
+        requireSupplierReviewTransaction();
+        long id = expected.profile().id();
+        if (supplierReview(companyLegacyId, id).filter(expected::equals).isEmpty()) return false;
+        if (!fits(settings.bankgiro(), 255) || !fits(settings.plusgiro(), 255)) {
+            throw new IllegalArgumentException("Bankgiro och plusgiro får ha högst 255 tecken.");
+        }
+        var outpayment = settings.outpaymentNumber();
+        if (!Objects.equals(expected.settings().outpaymentNumber(), outpayment)) {
+            if (outpayment == null || outpayment <= 0) {
+                throw new IllegalArgumentException("Ett ändrat utbetalningsnummer måste vara ett positivt heltal.");
+            }
+            try (var query = connection.prepareStatement("""
+                    SELECT 1 FROM supplier WHERE outpayment_number=? AND id<>?
+                    AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                    """)) {
+                query.setInt(1, outpayment);
+                query.setLong(2, id);
+                query.setInt(3, companyLegacyId);
+                try (var row = query.executeQuery()) {
+                    if (row.next()) throw new IllegalArgumentException("Utbetalningsnumret används redan i företaget.");
+                }
+            }
+        }
+        var choices = supplierSettingsChoices();
+        requireSupplierChoice(settings.currency(), choices.currencies());
+        requireSupplierChoice(settings.paymentTerm(), choices.paymentTerms());
+        requireSupplierChoice(settings.deliveryTerm(), choices.deliveryTerms());
+        requireSupplierChoice(settings.deliveryWay(), choices.deliveryWays());
+        try (var update = connection.prepareStatement("""
+                UPDATE supplier SET bankgiro=?,plusgiro=?,outpayment_number=?,currency_code=?,payment_term_name=?,
+                    delivery_term_name=?,delivery_way_name=?
+                WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                """)) {
+            update.setString(1, settings.bankgiro());
+            update.setString(2, settings.plusgiro());
+            setNullableInt(update, 3, outpayment);
+            update.setString(4, settings.currency());
+            update.setString(5, settings.paymentTerm());
+            update.setString(6, settings.deliveryTerm());
+            update.setString(7, settings.deliveryWay());
+            update.setLong(8, id);
+            update.setInt(9, companyLegacyId);
+            if (update.executeUpdate() != 1) throw new SQLException("Supplier settings not updated");
+        }
+        return true;
+    }
+
+    private static void requireSupplierChoice(String key, List<String> choices) {
+        if (key != null && !choices.contains(key)) {
+            throw new IllegalArgumentException("Valutan eller villkoret finns inte längre. Läs in leverantören igen.");
+        }
+    }
+
+    /** Deletes only the reviewed, unreferenced supplier and its postal address. */
+    public boolean deleteReviewedSupplier(int companyLegacyId, SupplierReview expected) throws SQLException {
+        requireSupplierReviewTransaction();
+        long id = expected.profile().id();
+        if (supplierReview(companyLegacyId, id).filter(expected::equals).isEmpty()) return false;
+        long companyId = supplierCompanyId(companyLegacyId);
+        if (matchesSupplierNumber(companyId, expected.profile().number(), false)) {
+            throw new IllegalArgumentException("Leverantörsnumret används av en faktura, inköpsorder eller artikel. "
+                    + "Leverantören kan inte tas bort.");
+        }
+        try (var address = connection.prepareStatement("DELETE FROM supplier_address WHERE supplier_id=? AND company_id=?");
+             var supplier = connection.prepareStatement("DELETE FROM supplier WHERE id=? AND company_id=?")) {
+            address.setLong(1, id);
+            address.setLong(2, companyId);
+            address.executeUpdate();
+            supplier.setLong(1, id);
+            supplier.setLong(2, companyId);
+            if (supplier.executeUpdate() != 1) throw new SQLException("Supplier not deleted");
+        }
+        return true;
+    }
+
+    private void requireSupplierReviewTransaction() throws SQLException {
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Supplier register maintenance requires a caller-owned serializable transaction");
+        }
     }
 
     public List<SSSupplier> getSuppliers(int companyLegacyId) throws SQLException {

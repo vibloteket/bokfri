@@ -1,17 +1,21 @@
 package org.fribok.bookkeeping.gui.application;
 
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
+import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection.SupplierSettingsReview;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierAddress;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfileDetails;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierSettings;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.GridLayout;
+import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -26,7 +30,7 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 
-/** Guarded, company-scoped supplier creation and contact editing. Storage work runs off the EDT. */
+/** Guarded, company-scoped supplier register. Storage work runs off the EDT. */
 final class NormalizedSupplierContactsPanel extends JPanel {
     private record Choice(SupplierContact contact) {
         @Override
@@ -73,6 +77,33 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         }
     }
 
+    private static final class SettingChoice {
+        private record Option(String value) {
+            // Prefix stored text so a lookup key cannot be interpreted as Swing HTML.
+            @Override public String toString() { return value == null ? text("missing") : " " + value; }
+        }
+
+        private final JComboBox<Option> input = new JComboBox<>();
+
+        SettingChoice(JPanel form, String name) {
+            var label = new JLabel(text("settings-" + name));
+            input.setName("supplier-settings-" + name);
+            label.setLabelFor(input);
+            form.add(label);
+            form.add(input);
+            form.add(new JLabel());
+        }
+
+        void set(String current, List<String> options) {
+            input.removeAllItems();
+            input.addItem(new Option(null));
+            for (String value : options) input.addItem(new Option(value));
+            input.setSelectedItem(new Option(current));
+        }
+
+        String value() { return ((Option) input.getSelectedItem()).value(); }
+    }
+
     private final JComboBox<Choice> choices = new JComboBox<>();
     private final JButton load = new JButton(text("load"));
     private final JButton save = new JButton(text("save"));
@@ -81,6 +112,23 @@ final class NormalizedSupplierContactsPanel extends JPanel {
     private final JButton cancel = new JButton(text("cancel"));
     private final JButton editProfile = new JButton(text("profile-edit"));
     private final JButton saveProfile = new JButton(text("profile-save"));
+    private final JButton editSettings = settingsButton("edit");
+    private final JButton reviewSettings = settingsButton("review");
+    private final JButton confirmSettings = settingsButton("confirm");
+    private final JButton deleteSupplier = settingsButton("delete");
+    private final JButton confirmDelete = settingsButton("confirm-delete");
+    private final JButton back = settingsButton("back");
+    private final Field bankgiro;
+    private final Field plusgiro;
+    private final Field outpayment;
+    private final SettingChoice currency;
+    private final SettingChoice paymentTerm;
+    private final SettingChoice deliveryTerm;
+    private final SettingChoice deliveryWay;
+    private final JTextArea confirmation = new JTextArea(12, 45);
+    private SupplierSettingsReview settingsReview;
+    private SupplierSettings pendingSettings;
+    private boolean deleting;
     private final Field profileName;
     private final Field contactPerson;
     private final Field recipient;
@@ -132,6 +180,12 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         actions.add(cancel);
         actions.add(editProfile);
         actions.add(saveProfile);
+        actions.add(editSettings);
+        actions.add(reviewSettings);
+        actions.add(confirmSettings);
+        actions.add(deleteSupplier);
+        actions.add(confirmDelete);
+        actions.add(back);
         add(actions, BorderLayout.NORTH);
         var form = new JPanel(new GridLayout(3, 3, 8, 8));
         phone = new Field(form, "phone");
@@ -157,6 +211,20 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         city = new Field(profileForm, "profile-city");
         country = new Field(profileForm, "profile-country");
         forms.add(new JScrollPane(profileForm), "profile");
+        var settings = new JPanel(new GridLayout(7, 3, 8, 4));
+        bankgiro = new Field(settings, "settings-bankgiro");
+        plusgiro = new Field(settings, "settings-plusgiro");
+        outpayment = new Field(settings, "settings-outpayment");
+        currency = new SettingChoice(settings, "currency");
+        paymentTerm = new SettingChoice(settings, "payment-term");
+        deliveryTerm = new SettingChoice(settings, "delivery-term");
+        deliveryWay = new SettingChoice(settings, "delivery-way");
+        forms.add(new JScrollPane(settings), "settings");
+        confirmation.setName("supplier-settings-confirmation");
+        confirmation.setEditable(false);
+        confirmation.setLineWrap(true);
+        confirmation.setWrapStyleWord(true);
+        forms.add(new JScrollPane(confirmation), "confirmation");
         add(forms, BorderLayout.CENTER);
         add(new JScrollPane(status), BorderLayout.SOUTH);
         choices.addActionListener(event -> {
@@ -176,7 +244,7 @@ final class NormalizedSupplierContactsPanel extends JPanel {
             newNumber.requestFocusInWindow();
         });
         cancel.addActionListener(event -> {
-            if (!available() || (!creating && reviewedProfile == null)) return;
+            if (!available() || (!creating && reviewedProfile == null && settingsReview == null)) return;
             resetDraft();
             status.setText(text("instructions"));
             controls();
@@ -184,6 +252,20 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         create.addActionListener(event -> create());
         editProfile.addActionListener(event -> loadProfile());
         saveProfile.addActionListener(event -> saveProfile());
+        editSettings.addActionListener(event -> loadSettings());
+        reviewSettings.addActionListener(event -> reviewSettings());
+        confirmSettings.addActionListener(event -> applySettings());
+        deleteSupplier.addActionListener(event -> reviewDeletion());
+        confirmDelete.addActionListener(event -> deleteSupplier());
+        back.addActionListener(event -> {
+            if (available() && settingsReview != null) {
+                pendingSettings = null;
+                deleting = false;
+                confirmation.setText("");
+                status.setText(text("settings-instructions") + " " + settingsReview.supplier().profile().number());
+                controls();
+            }
+        });
         clear();
     }
 
@@ -329,6 +411,122 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         });
     }
 
+    private static JButton settingsButton(String key) {
+        var button = new JButton(text("settings-" + key));
+        button.setName("supplier-settings-" + key);
+        return button;
+    }
+
+    private void loadSettings() {
+        var selected = chosen();
+        if (!available() || creating || reviewedProfile != null || settingsReview != null || selected == null) return;
+        var current = lease;
+        run(current, () -> current.supplierSettingsReview(selected.id()), result -> {
+            if (result.isEmpty()) {
+                finishSettings("stale");
+                return;
+            }
+            settingsReview = result.orElseThrow();
+            var settings = settingsReview.supplier().settings();
+            var options = settingsReview.choices();
+            bankgiro.set(settings.bankgiro());
+            plusgiro.set(settings.plusgiro());
+            outpayment.set(Objects.toString(settings.outpaymentNumber(), null));
+            currency.set(settings.currency(), options.currencies());
+            paymentTerm.set(settings.paymentTerm(), options.paymentTerms());
+            deliveryTerm.set(settings.deliveryTerm(), options.deliveryTerms());
+            deliveryWay.set(settings.deliveryWay(), options.deliveryWays());
+            status.setText(text("settings-instructions") + " " + settingsReview.supplier().profile().number());
+        });
+    }
+
+    private void reviewSettings() {
+        if (!available() || settingsReview == null || pendingSettings != null || deleting) return;
+        var before = settingsReview.supplier().settings();
+        String number = outpayment.value();
+        Integer paymentNumber;
+        try {
+            paymentNumber = number == null ? null : Integer.valueOf(number.strip());
+        } catch (NumberFormatException invalid) {
+            status.setText(text("settings-invalid-outpayment"));
+            return;
+        }
+        if (!Objects.equals(paymentNumber, before.outpaymentNumber()) && (paymentNumber == null || paymentNumber <= 0)) {
+            status.setText(text("settings-invalid-outpayment"));
+            return;
+        }
+        var after = new SupplierSettings(bankgiro.value(), plusgiro.value(), paymentNumber,
+                currency.value(), paymentTerm.value(), deliveryTerm.value(), deliveryWay.value());
+        var review = new StringBuilder(supplierCaption()).append("\n\n");
+        appendChange(review, "bankgiro", before.bankgiro(), after.bankgiro());
+        appendChange(review, "plusgiro", before.plusgiro(), after.plusgiro());
+        appendChange(review, "outpayment", before.outpaymentNumber(), after.outpaymentNumber());
+        appendChange(review, "currency", before.currency(), after.currency());
+        appendChange(review, "payment-term", before.paymentTerm(), after.paymentTerm());
+        appendChange(review, "delivery-term", before.deliveryTerm(), after.deliveryTerm());
+        appendChange(review, "delivery-way", before.deliveryWay(), after.deliveryWay());
+        if (before.equals(after)) {
+            status.setText(text("settings-no-changes"));
+            return;
+        }
+        pendingSettings = after;
+        showConfirmation(review.toString(), "settings-review-prompt");
+    }
+
+    private String supplierCaption() {
+        var supplier = settingsReview.supplier().profile();
+        return supplier.id() + " : " + supplier.number() + " / " + supplier.details().name();
+    }
+
+    private static void appendChange(StringBuilder review, String key, Object before, Object after) {
+        if (!Objects.equals(before, after)) {
+            review.append(text("settings-" + key)).append(": ").append(reviewValue(before))
+                    .append(" → ").append(reviewValue(after)).append('\n');
+        }
+    }
+
+    private static String reviewValue(Object value) {
+        if (value == null) return text("missing");
+        return "\"" + value.toString().replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t") + "\"";
+    }
+
+    private void applySettings() {
+        if (!available() || settingsReview == null || pendingSettings == null) return;
+        var current = lease;
+        var expected = settingsReview.supplier();
+        var settings = pendingSettings;
+        run(current, () -> current.updateSupplierSettings(expected, settings),
+                saved -> finishSettings(saved ? "settings-saved" : "stale"));
+    }
+
+    private void reviewDeletion() {
+        if (!available() || settingsReview == null || pendingSettings != null || deleting) return;
+        deleting = true;
+        showConfirmation(supplierCaption() + "\n\n" + text("settings-delete-details"), "settings-delete-prompt");
+    }
+
+    private void showConfirmation(String message, String statusKey) {
+        confirmation.setText(message);
+        confirmation.setCaretPosition(0);
+        status.setText(text(statusKey));
+        controls();
+    }
+
+    private void deleteSupplier() {
+        if (!available() || settingsReview == null || !deleting) return;
+        var current = lease;
+        var expected = settingsReview.supplier();
+        run(current, () -> current.deleteReviewedSupplier(expected),
+                saved -> finishSettings(saved ? "settings-deleted" : "stale"));
+    }
+
+    private void finishSettings(String key) {
+        resetDraft();
+        clear();
+        status.setText(text(key));
+    }
+
     private Field[] profileFields() {
         return new Field[] {profileName, contactPerson, recipient, line1, line2, postalCode, city, country};
     }
@@ -336,6 +534,12 @@ final class NormalizedSupplierContactsPanel extends JPanel {
     private void resetDraft() {
         creating = false;
         reviewedProfile = null;
+        settingsReview = null;
+        pendingSettings = null;
+        deleting = false;
+        confirmation.setText("");
+        for (var field : List.of(bankgiro, plusgiro, outpayment)) field.set(null);
+        for (var choice : List.of(currency, paymentTerm, deliveryTerm, deliveryWay)) choice.set(null, List.of());
         for (var field : profileFields()) field.set(null);
         for (var field : new JTextField[] {newNumber, newName, newPhone, newPhone2, newEmail}) field.setText("");
     }
@@ -367,9 +571,16 @@ final class NormalizedSupplierContactsPanel extends JPanel {
                     clear();
                     status.setText(text("failed"));
                 } catch (ExecutionException failure) {
-                    resetDraft();
-                    clear();
-                    status.setText(text("failed"));
+                    if (failure.getCause() instanceof IllegalArgumentException invalid && settingsReview != null) {
+                        pendingSettings = null;
+                        deleting = false;
+                        confirmation.setText("");
+                        status.setText(invalid.getMessage());
+                    } else {
+                        resetDraft();
+                        clear();
+                        status.setText(text("failed"));
+                    }
                 } finally {
                     // The host checks uncertainty before enabling controls again.
                     setBusy(false);
@@ -392,15 +603,30 @@ final class NormalizedSupplierContactsPanel extends JPanel {
     private void controls() {
         boolean enabled = available();
         boolean profile = reviewedProfile != null;
-        boolean browsing = !creating && !profile;
+        boolean settings = settingsReview != null;
+        boolean reviewing = pendingSettings != null || deleting;
+        boolean browsing = !creating && !profile && !settings;
         boolean editable = enabled && browsing && chosen() != null;
-        cards.show(forms, profile ? "profile" : creating ? "create" : "contacts");
+        String card = reviewing ? "confirmation" : settings ? "settings" : profile ? "profile"
+                : creating ? "create" : "contacts";
+        cards.show(forms, card);
         load.setVisible(browsing);
         choices.setVisible(browsing);
         save.setVisible(browsing);
         newSupplier.setVisible(browsing);
         editProfile.setVisible(browsing);
         saveProfile.setVisible(profile);
+        settingsAction(editSettings, browsing, editable);
+        settingsAction(reviewSettings, settings && !reviewing, enabled);
+        settingsAction(deleteSupplier, settings && !reviewing, enabled);
+        settingsAction(confirmSettings, pendingSettings != null, enabled);
+        settingsAction(confirmDelete, deleting, enabled);
+        settingsAction(back, reviewing, enabled);
+        boolean settingsEditable = enabled && settings && !reviewing;
+        for (var field : List.of(bankgiro, plusgiro, outpayment)) field.enable(settingsEditable);
+        for (var choice : List.of(currency, paymentTerm, deliveryTerm, deliveryWay)) {
+            choice.input.setEnabled(settingsEditable);
+        }
         create.setVisible(creating);
         cancel.setVisible(!browsing);
         load.setEnabled(enabled && browsing);
@@ -418,6 +644,11 @@ final class NormalizedSupplierContactsPanel extends JPanel {
         phone.enable(editable);
         phone2.enable(editable);
         email.enable(editable);
+    }
+
+    private static void settingsAction(JButton button, boolean visible, boolean enabled) {
+        button.setVisible(visible);
+        button.setEnabled(visible && enabled);
     }
 
     static String text(String key) {

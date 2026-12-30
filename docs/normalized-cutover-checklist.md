@@ -403,6 +403,14 @@ fail-closed repository boundaries, not a new claim of complete business validati
   preserve absent addresses on name-only saves, distinguish null and empty
   fields, and leave numbering, payment settings and document snapshots alone.
   This does not enable full register CRUD, imports or normal startup.
+- [x] In **Leverantörsregister → Betalningsuppgifter och förval**, review old and
+  new bankgiro, plusgiro, outpayment number, currency and payment/delivery
+  defaults before confirming a company-scoped write. Existing invoices and other
+  documents retain their stored values. A changed outpayment number must be a
+  positive integer unused by another supplier in the same company. Separately
+  confirmed deletion rechecks the reviewed supplier and refuses references from
+  supplier invoices/credits, purchase orders and products, including ambiguous
+  migrated supplier numbers. Spreadsheet import and normal startup are unchanged.
 - [x] In **Kundregister**, select a company-scoped customer by SQL ID and
   edit the two phone fields and email. Exact comparisons reject stale edits,
   including changes in trailing spaces. Missing and empty values remain distinct;
