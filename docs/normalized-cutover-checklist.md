@@ -141,7 +141,7 @@ capabilities of open PRs or proof of end-to-end parity.
 | Action | Ordinary desktop path | Guarded format 3 / CLI | Evidence still needed before cutover |
 | --- | --- | --- | --- |
 | Open an existing company or initialize a new catalogue | `Bookkeeping.startupDatabase` uses `DataFormatManager.checkAndInitialize` and then `SSDB.startupLocal`; the legacy opener rejects format 3 and new catalogues use format 2 | `BokfriRuntime.open` detects and opens existing format 3 without starting the legacy store; `NormalizedDocumentWorkspace` has no production desktop caller | Install a production format-3 owner without falling through to legacy startup; verify packaged first run and migration separately |
-| Register maintenance and spreadsheets | `SSCustomerFrame`, `SSSupplierFrame` and `SSProductFrame` still read and delete through `SSDB`; `SSSpreadsheetExchange` reads and applies register imports through the same singleton | Guarded supplier creation and selected supplier fields; article base description only. CLI customer/supplier/product commands list, show, create and exchange spreadsheets via `BokfriRuntime` and the normalized register store when opened on format 3 | Port desktop create/edit/delete and spreadsheet flows not covered by the guarded panels. Verify duplicate and historical keys, numbering, field preservation and failed imports before claiming parity |
+| Register maintenance and spreadsheets | `SSCustomerFrame`, `SSSupplierFrame` and `SSProductFrame` still read and delete through `SSDB`; `SSSpreadsheetExchange` reads and applies register imports through the same singleton | Guarded customer profile CRUD with document-reference restrictions, supplier creation and selected supplier fields; article base description only. CLI customer/supplier/product commands list, show, create and exchange spreadsheets via `BokfriRuntime` and the normalized register store when opened on format 3 | Port desktop create/edit/delete and spreadsheet flows not covered by the guarded panels. Verify duplicate and historical keys, numbering, field preservation and failed imports before claiming parity |
 | Purchase order, receipt and stock | `SSPurchaseOrderFrame` and `SSIndeliveryFrame` still use legacy order/delivery queries and deletes; `SSInventoryDialog` writes through `SSDB` | Guarded tracked multi-line orders, partial/full receipt, remainder cancellation, receipt history and read-only invoice basis. The stock projection is per article; this is not a general inventory editor | Exercise migrated orders and supported corrections without guessing allocations for older receipts. Port inventory and outbound delivery workflows and compare ordered/on-hand quantities after restart |
 | Accounting corrections | Ordinary screens still run on the legacy bootstrap | `NormalizedVoucherReversalPanel` explicitly reverses eligible standalone vouchers. Guarded document workspaces provide supplier/customer credit workflows; CLI `voucher` has no general reversal command | Keep direct booked edits distinct from a new reversal or credit. Verify journal/VAT, dimensions, totals and rollback against equivalent legacy cases across restarts |
 | Periodic series and own reports | `SSPeriodicInvoiceDialog` and `SSOwnReportDialog` still write through `SSDB` | Guarded installment generation and report title editing; own-report CLI reads and exports PDF | Port full series lifecycle and report definition editing; confirm the generated documents, totals and output after reopen |
@@ -408,6 +408,15 @@ fail-closed repository boundaries, not a new claim of complete business validati
   including changes in trailing spaces. Missing and empty values remain distinct;
   addresses, payment settings and invoice snapshots stay untouched. An uncertain
   commit fences the workspace. No schema or normal startup changes.
+- [x] In **Kundregister**, create and edit the customer profile, invoice/delivery
+  addresses, and payment, delivery and invoice settings. The guarded workspace
+  compares the whole reviewed profile by stable SQL ID before changing it.
+  Deletion needs explicit confirmation and (like renumbering) is refused if the
+  current number occurs in a company invoice, credit invoice, order, tender or
+  periodic template/instance. New and changed numbers must be unused in both
+  register and document history, even if a historical customer row is missing.
+  Migrated duplicates can still be edited without renumbering. Historical
+  document snapshots, normal startup and spreadsheet flows are unchanged.
 - [x] **Inköp och inleverans** creates a purchase order with one or more active
   non-parcel stock article lines and receives the full reviewed order once.
   V23 links the order and delivery within one company. The transaction verifies
