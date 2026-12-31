@@ -1,9 +1,11 @@
 package org.fribok.bookkeeping.cli;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.fribok.bookkeeping.DatabaseFixtures;
 import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
 import org.fribok.bookkeeping.service.SaleValuesData;
 import se.swedsoft.bookkeeping.data.SSMonth;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAccount;
@@ -46,9 +48,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BokfriCliRevenueReportTest {
     @TempDir Path temporaryDirectory;
 
+    @TempDir static Path demoTemplate;
+
+    @BeforeAll
+    static void prepareDemo() throws Exception {
+        DatabaseFixtures.prepareDemo(demoTemplate);
+    }
+
     @Test
     void normalizedRevenuePdfsMatchLegacyAcrossPeriodsAndKeepCompanyIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("data");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("data"));
         int companyId;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -119,7 +128,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void revenuePdfsShowInclusiveMonthRowsAndActualTotalsInBothStorageFormats() throws Exception {
-        Path data = temporaryDirectory.resolve("revenue-boundaries");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("revenue-boundaries"));
         int companyId;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -182,7 +191,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void normalizedBalancesMatchLegacyAcrossCutoffsAndKeepCompanyIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("customer-balances");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("customer-balances"));
         int companyId;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -234,7 +243,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void partyRegisterPdfsMatchLegacyWithoutYearAndKeepCompanyIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("party-registers");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("party-registers"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -296,7 +305,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void paymentListPdfsMatchLegacyForPopulatedAndEmptyCompanies() throws Exception {
-        Path data = temporaryDirectory.resolve("payment-lists");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("payment-lists"));
         List<int[]> contexts = new ArrayList<>();
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
             int selected = addCompany(runtime, "Selected payment company").getId();
@@ -350,7 +359,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void paymentJournalPdfsMatchLegacyAndCommitOnlyAfterSuccessfulExport() throws Exception {
-        Path data = temporaryDirectory.resolve("payment-journals");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("payment-journals"));
         int selected;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -414,7 +423,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void invoiceJournalPdfsMatchLegacyAndCommitOnlyAfterSuccessfulExport() throws Exception {
-        Path data = temporaryDirectory.resolve("invoice-journals");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("invoice-journals"));
         int selected;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -476,7 +485,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void supplierJournalPdfsMatchLegacyAndCommitOnlyAfterSuccessfulExport() throws Exception {
-        Path data = temporaryDirectory.resolve("supplier-journals");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("supplier-journals"));
         int selected;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -612,7 +621,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void customerInvoiceListPdfsMatchLegacyForFiltersEmptyAndNoYearCompanies() throws Exception {
-        Path data = temporaryDirectory.resolve("customer-invoice-lists");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("customer-invoice-lists"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -691,7 +700,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void supplierInvoiceListPdfsMatchLegacyForEmptyAndNoYearCompanies() throws Exception {
-        Path data = temporaryDirectory.resolve("supplier-invoice-lists");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("supplier-invoice-lists"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -737,7 +746,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void creditInvoiceDocumentsMatchLegacyWithoutYearAndStayCompanyScoped() throws Exception {
-        Path data = temporaryDirectory.resolve("credit-documents");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("credit-documents"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -805,7 +814,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void invoiceDocumentPdfsMatchLegacyForStandardAndOcrWithoutYear() throws Exception {
-        Path data = temporaryDirectory.resolve("invoice-documents");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("invoice-documents"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -900,7 +909,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void invoiceDeliveryPdfsMatchLegacyWithoutYearOrLegacySelections() throws Exception {
-        Path data = temporaryDirectory.resolve("invoice-delivery-documents");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("invoice-delivery-documents"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -991,7 +1000,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void reminderPdfsAndValidationMatchLegacyWithCreditsPaymentsAndCompanyIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("reminder-documents");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("reminder-documents"));
         int selected;
         int year;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -1231,7 +1240,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void accountPlanPdfMatchesLegacyWithYearIsolationAndEmptyPlans() throws Exception {
-        Path data = temporaryDirectory.resolve("account-plan-pdfs");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("account-plan-pdfs"));
         int companyId;
         int populated;
         int empty;
@@ -1337,7 +1346,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void voucherShowAndPdfMatchLegacyWithCorrectionsDimensionsAndYearIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("voucher-show");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("voucher-show"));
         int companyId;
         int selectedYear;
         int secondYear;
