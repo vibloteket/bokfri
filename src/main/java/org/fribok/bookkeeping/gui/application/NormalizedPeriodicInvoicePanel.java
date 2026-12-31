@@ -36,6 +36,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         }
     }
 
+    private final JButton manage = new JButton(text("manage"));
     private final JTextField date = new JTextField(10);
     private final JComboBox<Choice> pending = new JComboBox<>();
     private final JButton load = new JButton(text("load"));
@@ -73,6 +74,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         actions.add(load);
         actions.add(review);
         actions.add(create);
+        actions.add(manage);
         var choices = new JPanel(new BorderLayout(8, 8));
         choices.add(pendingLabel, BorderLayout.WEST);
         choices.add(pending, BorderLayout.CENTER);
@@ -93,6 +95,17 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
                 status.setText(text("instructions"));
                 controls();
             }
+        });
+        manage.setName("periodic-manage");
+        manage.addActionListener(event -> {
+            if (!available()) return;
+            var lease = selection;
+            run(lease::periodicLifecycle, series -> {
+                var operation = PeriodicSeriesEditor.review(this, lease, series);
+                if (operation.isEmpty() || selection != lease || !available()) return;
+                clearList();
+                run(operation.orElseThrow(), done -> status.setText(text("seriessaved")), false);
+            }, true);
         });
         load.addActionListener(event -> load());
         review.addActionListener(event -> review());
@@ -252,6 +265,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
 
     private void controls() {
         boolean active = available();
+        manage.setEnabled(active);
         date.setEnabled(active);
         load.setEnabled(active && !date.getText().isBlank());
         pending.setEnabled(active && pending.getItemCount() > 0);
@@ -269,7 +283,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         setBusy(false);
     }
 
-    private static String text(String key) {
+    static String text(String key) {
         return SSBundle.getBundle().getString("normalized.periodic." + key);
     }
 
