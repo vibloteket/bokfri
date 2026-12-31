@@ -2571,6 +2571,62 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void creditCopyGuiCanCancelThenCreatesReviewedStockNeutralDraft() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
+            NormalizedCreditCopyTest.seed(f, "20");
+            var before = f.snapshot();
+            try (var ui = new Host(f)) {
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                waitFor(() -> edt(() -> table(ui, "normalized-credits").getRowCount() == 1));
+                edt(() -> { table(ui, "normalized-credits").setRowSelectionInterval(0, 0); return null; });
+                assertTrue(edt(() -> ((JButton) find(ui.workspace, "credit-copy")).isEnabled()));
+                var canceled = new java.util.concurrent.atomic.AtomicBoolean();
+                var cancelTimer = creditCopyResponse(ui, JOptionPane.CANCEL_OPTION, canceled);
+                try { waitFor(canceled::get); }
+                finally { edt(() -> { cancelTimer.stop(); return null; }); }
+                waitFor(() -> edt(() -> ((JButton) find(ui.workspace, "credit-copy")).isEnabled()));
+                assertEquals(before, f.snapshot());
+                var accepted = new java.util.concurrent.atomic.AtomicBoolean();
+                var acceptTimer = creditCopyResponse(ui, JOptionPane.OK_OPTION, accepted);
+                try {
+                    waitFor(() -> accepted.get() && edt(() -> table(ui, "normalized-credits").getRowCount() == 2));
+                } finally { edt(() -> { acceptTimer.stop(); return null; }); }
+                assertEquals("1", f.value("SELECT COUNT(*) FROM customer_credit_invoice WHERE number=2 "
+                        + "AND crediting_invoice_number=1 AND NOT entered AND NOT stock_influencing"));
+            }
+        }
+    }
+
+    private static Timer creditCopyResponse(Host ui, int response, java.util.concurrent.atomic.AtomicBoolean answered) {
+        return edt(() -> {
+            var timer = new Timer(30, event -> {
+                for (var window : java.awt.Window.getWindows()) {
+                    if (window instanceof JDialog dialog && dialog.isShowing()) {
+                        for (var child : dialog.getContentPane().getComponents()) {
+                            if (child instanceof JOptionPane pane) {
+                                if (pane.getWantsInput() && java.util.Objects.equals(pane.getMessage(),
+                                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("customer.documents.creditcopydate"))) {
+                                    pane.setInputValue("2026-03-01");
+                                    pane.setValue(JOptionPane.OK_OPTION);
+                                } else if (dialog.getTitle().equals(se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle()
+                                        .getString("customer.documents.creditcopy"))) {
+                                    pane.setValue(response);
+                                    answered.set(true);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            timer.start();
+            ((JButton) find(ui.workspace, "credit-copy")).doClick();
+            return timer;
+        });
+    }
+
+    @Test
     void accountDeletionRequiresConfirmationAndClearsReview() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
             try (var setup = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {

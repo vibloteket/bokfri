@@ -306,6 +306,133 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
         return source;
     }
 
+    private record CreditCopyInput(se.swedsoft.bookkeeping.data.SSCreditInvoice credit,
+            se.swedsoft.bookkeeping.data.SSInvoice invoice, java.math.BigDecimal balance,
+            java.math.BigDecimal amount, boolean rounding) {}
+
+    /** An exact credit and original invoice, with the reviewed available balance. */
+    public final class CreditCopyReview {
+        private final long id;
+        private final LocalDate date;
+        private final List<Object> creditSnapshot;
+        private final List<Object> invoiceSnapshot;
+        private final Integer sourceNumber, invoiceNumber;
+        private final String customer;
+        private final int rows;
+        private final java.math.BigDecimal balance, amount;
+        private final boolean rounding;
+        private boolean used;
+        private CreditCopyReview(long id, LocalDate date, CreditCopyInput input) {
+            this.id = id;
+            this.date = date;
+            creditSnapshot = org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore.saleSnapshot(input.credit());
+            invoiceSnapshot = org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore.saleSnapshot(input.invoice());
+            sourceNumber = input.credit().getNumber();
+            invoiceNumber = input.credit().getCreditingNr();
+            customer = input.credit().getCustomerName();
+            rows = input.credit().getRows().size();
+            balance = input.balance();
+            amount = input.amount();
+            rounding = input.rounding();
+        }
+        public Integer sourceNumber() { return sourceNumber; }
+        public Integer invoiceNumber() { return invoiceNumber; }
+        public String customer() { return customer; }
+        public int rows() { return rows; }
+        public java.math.BigDecimal amount() { return amount; }
+        public java.math.BigDecimal balance() { return balance; }
+        private CustomerDocumentGuiSession session() { return CustomerDocumentGuiSession.this; }
+    }
+
+    public CreditCopyReview previewCreditCopy(long id, LocalDate date) throws SQLException {
+        return copyTransactions.run(false, true, sql -> new CreditCopyReview(id, date, creditCopySource(sql, id, date)));
+    }
+
+    public int confirmCreditCopy(CreditCopyReview expected) throws SQLException {
+        requireActive();
+        if (expected == null || expected.session() != this) throw new IllegalArgumentException("Företagsvalet har ändrats.");
+        return copyTransactions.run(true, true, sql -> {
+            if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+            expected.used = true;
+            var fresh = creditCopySource(sql, expected.id, expected.date);
+            if (!java.util.Objects.equals(expected.invoiceNumber, fresh.credit().getCreditingNr())
+                    || !expected.creditSnapshot.equals(org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore.saleSnapshot(fresh.credit()))
+                    || !expected.invoiceSnapshot.equals(org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore.saleSnapshot(fresh.invoice()))
+                    || expected.rounding != fresh.rounding() || expected.balance.compareTo(fresh.balance()) != 0
+                    || expected.amount.compareTo(fresh.amount()) != 0) {
+                throw new IllegalArgumentException("Kreditfakturan eller fordran har ändrats. Granska igen.");
+            }
+            var store = new NormalizedInvoiceStore(sql);
+            int number = store.nextCreditInvoiceNumber(company);
+            if (number <= 0) throw new SQLException("Inga fler kreditfakturanummer kan tilldelas.");
+            var copy = fresh.credit();
+            copy.setNumber(number);
+            copy.setLocalDate(expected.date);
+            copy.setDueDate();
+            copy.setVoucher(null);
+            copy.setEntered(false);
+            copy.setPrinted(false);
+            copy.setStockInfluencing(false);
+            copy.setOrderNumbers(null);
+            copy.setYourOrderNumber(null);
+            copy.setOCRNumber(null);
+            copy.setNumRemainders(0);
+            copy.setInterestInvoiced(false);
+            store.addCreditInvoice(company, copy);
+            return number;
+        });
+    }
+
+    private CreditCopyInput creditCopySource(Connection sql, long id, LocalDate date) throws SQLException {
+        var accounting = new NormalizedAccountingStore(sql, clock);
+        var selectedCompany = accounting.getCompanies().stream().filter(c -> c.getId() == company).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Företaget finns inte."));
+        accounting.setCurrentCompany(selectedCompany);
+        var selectedYear = accounting.getYears().stream().filter(y -> y.getId() == year).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Året finns inte i företaget."));
+        if (date == null || selectedYear.getLocalFrom() == null || selectedYear.getLocalTo() == null
+                || date.isBefore(selectedYear.getLocalFrom()) || date.isAfter(selectedYear.getLocalTo())) {
+            throw new IllegalArgumentException("Kreditfakturans datum måste ligga inom valt räkenskapsår.");
+        }
+        var store = new NormalizedInvoiceStore(sql);
+        var source = store.findCreditInvoice(company, id)
+                .orElseThrow(() -> new IllegalArgumentException("Kreditfakturan finns inte i valt företag.")).document();
+        Integer originalNumber = source.getCreditingNr();
+        if (originalNumber == null) throw new IllegalArgumentException("Kreditfakturan saknar ursprungsfaktura.");
+        var matches = store.listInvoices(company).stream()
+                .filter(item -> java.util.Objects.equals(item.document().getNumber(), originalNumber)).toList();
+        if (matches.size() != 1) throw new IllegalArgumentException("Ursprungsfakturan saknas eller är tvetydig.");
+        var original = matches.getFirst().document();
+        if (!original.isEntered() || original.getType() == SSInvoiceType.CASH || original.getLocalDate() == null
+                || date.isBefore(original.getLocalDate())) {
+            throw new IllegalArgumentException("Ursprungsfakturan måste vara bokförd och kreditdatumet får inte föregå fakturan.");
+        }
+        var originalCurrency = original.getCurrency() == null ? null : original.getCurrency().getName();
+        var creditCurrency = source.getCurrency() == null ? null : source.getCurrency().getName();
+        if (!java.util.Objects.equals(original.getCustomerNr(), source.getCustomerNr())
+                || !java.util.Objects.equals(originalCurrency, creditCurrency)
+                || !sameDecimal(original.getCurrencyRate(), source.getCurrencyRate())) {
+            throw new IllegalArgumentException("Kreditfakturans kund eller valuta stämmer inte med ursprungsfakturan.");
+        }
+        boolean rounding = selectedCompany.isRoundingOff();
+        var amount = money(se.swedsoft.bookkeeping.calc.math.SSSaleMath.getTotalSum(source, rounding));
+        var total = se.swedsoft.bookkeeping.calc.math.SSSaleMath.getTotalSum(original, rounding);
+        var balance = money(total.subtract(store.creditInvoiceSum(company, originalNumber, rounding))
+                .subtract(store.inpaymentSum(company, originalNumber)));
+        if (amount.signum() <= 0 || total.signum() <= 0 || amount.compareTo(balance) > 0) {
+            throw new IllegalArgumentException("Kreditbeloppet överstiger fakturans återstående fordran.");
+        }
+        return new CreditCopyInput(source, original, balance, amount, rounding);
+    }
+
+    private static java.math.BigDecimal money(java.math.BigDecimal value) {
+        return value.setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private static boolean sameDecimal(java.math.BigDecimal left, java.math.BigDecimal right) {
+        return left == null ? right == null : right != null && left.compareTo(right) == 0;
+    }
+
     private Connection open() throws SQLException {
         requireActive();
         Connection connection = connections.open();

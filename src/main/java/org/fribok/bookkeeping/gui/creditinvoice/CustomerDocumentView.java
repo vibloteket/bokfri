@@ -33,6 +33,7 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
     private final java.util.List<CustomerJournalDialog> journalDialogs = new java.util.ArrayList<>();
     private java.time.LocalDate yearFrom, yearTo;
     private final JButton invoiceCopy = new JButton(text("invoicecopy"));
+    private final JButton creditCopy = new JButton(text("creditcopy"));
     private final JButton invoicePdf = new JButton(text("invoicepdf"));
     private final JButton creditPdf = new JButton(text("creditpdf"));
     private boolean copying;
@@ -65,12 +66,15 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         actions.add(invoiceEdit);
         actions.add(creditEdit);
         actions.add(invoiceCopy);
+        actions.add(creditCopy);
         actions.add(invoicePdf);
         actions.add(creditPdf);
         invoicePdf.setName("invoice-pdf");
         creditPdf.setName("credit-pdf");
         invoicePdf.addActionListener(event -> exportDocument(false));
         creditPdf.addActionListener(event -> exportDocument(true));
+        creditCopy.setName("credit-copy");
+        creditCopy.addActionListener(event -> copyCredit());
         invoiceCopy.setName("invoice-copy");
         invoiceCopy.addActionListener(event -> copyInvoice());
         invoiceEdit.addActionListener(event -> financial(false));
@@ -114,6 +118,7 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         invoicePdf.setEnabled(active && !copying && invoiceTable.getSelectedRow() >= 0);
         creditPdf.setEnabled(active && !copying && creditTable.getSelectedRow() >= 0);
         invoiceCopy.setEnabled(active && !copying && invoiceTable.getSelectedRow() >= 0 && yearTo != null);
+        creditCopy.setEnabled(active && !copying && creditTable.getSelectedRow() >= 0 && yearTo != null);
         invoiceMetadata.setEnabled(active && invoiceTable.getSelectedRow() >= 0);
         creditMetadata.setEnabled(active && creditTable.getSelectedRow() >= 0);
         invoiceDelete.setEnabled(active && invoiceTable.getSelectedRow() >= 0);
@@ -202,6 +207,67 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         selectionEnablement();
         new SwingWorker<Integer, Void>() {
             @Override protected Integer doInBackground() throws Exception { return selected.confirmInvoiceCopy(review); }
+            @Override protected void done() {
+                copying = false;
+                selectionEnablement();
+                if (closed || session != selected || !selected.isActive()) return;
+                try {
+                    get();
+                    refresh();
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException failed) {
+                    status.setText(MessageFormat.format(text("failed"), failed.getCause().getMessage()));
+                }
+            }
+        }.execute();
+    }
+
+    private void copyCredit() {
+        var selected = session;
+        var id = selection(creditTable, credits);
+        if (!creditCopy.isEnabled() || id == null) return;
+        String input = JOptionPane.showInputDialog(this, text("creditcopydate"), yearTo.toString());
+        if (input == null || selected != session || !selected.isActive()) return;
+        final java.time.LocalDate date;
+        try {
+            date = java.time.LocalDate.parse(input.strip());
+        } catch (java.time.format.DateTimeParseException invalid) {
+            status.setText(text("creditcopydate"));
+            return;
+        }
+        copying = true;
+        selectionEnablement();
+        new SwingWorker<CustomerDocumentGuiSession.CreditCopyReview, Void>() {
+            @Override protected CustomerDocumentGuiSession.CreditCopyReview doInBackground() throws Exception {
+                return selected.previewCreditCopy(id, date);
+            }
+            @Override protected void done() {
+                copying = false;
+                selectionEnablement();
+                if (closed || session != selected || !selected.isActive()) return;
+                try {
+                    var review = get();
+                    String summary = MessageFormat.format(text("creditcopyconfirm"), review.sourceNumber(),
+                            review.invoiceNumber(), review.customer(), date, review.rows(),
+                            review.amount().toPlainString(), review.balance().toPlainString());
+                    if (JOptionPane.showConfirmDialog(CustomerDocumentView.this, summary, text("creditcopy"),
+                            JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION && session == selected
+                            && selected.isActive()) confirmCreditCopy(selected, review);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException failed) {
+                    status.setText(MessageFormat.format(text("failed"), failed.getCause().getMessage()));
+                }
+            }
+        }.execute();
+    }
+
+    private void confirmCreditCopy(CustomerDocumentGuiSession selected, CustomerDocumentGuiSession.CreditCopyReview review) {
+        copying = true;
+        selectionEnablement();
+        new SwingWorker<Integer, Void>() {
+            @Override protected Integer doInBackground() throws Exception { return selected.confirmCreditCopy(review); }
             @Override protected void done() {
                 copying = false;
                 selectionEnablement();
