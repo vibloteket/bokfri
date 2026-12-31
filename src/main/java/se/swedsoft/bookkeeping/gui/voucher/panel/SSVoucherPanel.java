@@ -1,6 +1,11 @@
 package se.swedsoft.bookkeeping.gui.voucher.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
+import se.swedsoft.bookkeeping.gui.util.components.SSCurrencyTextField;
 import se.swedsoft.bookkeeping.calc.math.SSVoucherMath;
 import se.swedsoft.bookkeeping.data.*;
 import se.swedsoft.bookkeeping.data.system.SSDB;
@@ -97,6 +102,7 @@ public class SSVoucherPanel implements TableModelListener, ListSelectionListener
     public SSVoucherPanel(final SSDialog  iDialog) {
         iVoucher = null;
         // iModel     =  new SSVoucherRowTableModelOld(false, false);
+        initializeUi();
         iModel = new SSVoucherRowTableModel();
         iModel.addColumn(SSVoucherRowTableModel.COLUMN_ACCOUNT, true);
         iModel.addColumn(SSVoucherRowTableModel.COLUMN_DESCRIPTION, true);
@@ -802,5 +808,142 @@ public class SSVoucherPanel implements TableModelListener, ListSelectionListener
         sb.append(", textField1=").append(textField1);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(6, 4, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        this.amountMessage = new JLabel();
+        this.iPanel.add(this.amountMessage, new GridConstraints(5, 0, 1, 4, 8, 0, 1, 0,
+                null, null, null));
+        JScrollPane jScrollPane = new JScrollPane();
+        jScrollPane.setVerticalScrollBarPolicy(22);
+        this.iPanel.add(jScrollPane, new GridConstraints(2, 0, 1, 4, 0, 3, 7, 7,
+                null, null, null));
+        this.iTable = new SSTable();
+        jScrollPane.setViewportView(this.iTable);
+        this.iStoreAsTemplate = new JCheckBox();
+        this.iStoreAsTemplate.setSelected(false);
+        SwingText.setButton(this.iStoreAsTemplate, SSBundle.getBundle().getString("voucherpanel.storeastemplate"));
+        this.iPanel.add(this.iStoreAsTemplate, new GridConstraints(1, 0, 1, 1, 9, 0, 3, 0,
+                null, null, null));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(2, 5, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 4, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("voucherpanel.number"));
+        jPanel2.add(jLabel3, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                new Dimension(80, -1), null, null));
+        this.iNumber = new JFormattedTextField();
+        this.iNumber.setEditable(false);
+        ((Component)this.iNumber).setEnabled(true);
+        this.iNumber.setFocusable(false);
+        jPanel2.add(this.iNumber, new GridConstraints(0, 1, 1, 1, 8, 1, 2, 0,
+                null, new Dimension(80, -1), null));
+        JLabel jLabel4 = new JLabel();
+        SwingText.setLabel(jLabel4, SSBundle.getBundle().getString("voucherpanel.description"));
+        jPanel2.add(jLabel4, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                new Dimension(80, -1), null, null));
+        this.iDescription = new SSTableComboBox<>();
+        jPanel2.add(this.iDescription, new GridConstraints(1, 1, 1, 4, 8, 1, 3, 3,
+                null, null, null));
+        Spacer spacer = new Spacer();
+        jPanel2.add(spacer, new GridConstraints(0, 2, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JLabel jLabel5 = new JLabel();
+        SwingText.setLabel(jLabel5, SSBundle.getBundle().getString("voucherpanel.date"));
+        jPanel2.add(jLabel5, new GridConstraints(0, 3, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iDate = new SSDateChooser();
+        this.iDate.setDateFormatString(SSBundle.getBundle().getString("date.formatstring"));
+        jPanel2.add(this.iDate, new GridConstraints(0, 4, 1, 1, 4, 0, 3, 3,
+                new Dimension(150, -1), null, null));
+        this.iDeleteRowButton = new JButton();
+        SwingText.setButton(this.iDeleteRowButton, SSBundle.getBundle().getString("voucherpanel.deleterow"));
+        this.iDeleteRowButton.setToolTipText(SSBundle.getBundle().getString("voucherpanel.deleterow"));
+        this.iPanel.add(this.iDeleteRowButton, new GridConstraints(1, 3, 1, 1, 0, 1, 3, 0,
+                null, new Dimension(80, -1), null));
+        this.iMarkRowButton = new JButton();
+        SwingText.setButton(this.iMarkRowButton, SSBundle.getBundle().getString("voucherpanel.markrow"));
+        this.iMarkRowButton.setToolTipText(SSBundle.getBundle().getString("voucherpanel.markrow"));
+        this.iPanel.add(this.iMarkRowButton, new GridConstraints(1, 2, 1, 1, 0, 1, 3, 0,
+                null, new Dimension(80, -1), null));
+        JPanel jPanel3 = new JPanel();
+        jPanel3.setLayout(new GridLayoutManager(1, 5, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        this.iPanel.add(jPanel3, new GridConstraints(3, 0, 1, 4, 0, 3, 3, 3,
+                null, null, null));
+        jPanel3.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JPanel jPanel4 = new JPanel();
+        jPanel4.setLayout(new GridLayoutManager(2, 2, new Insets(0, 0, 0, 0), 0, 0, false, false));
+        ((Component)jPanel4).setEnabled(true);
+        jPanel3.add(jPanel4, new GridConstraints(0, 0, 1, 1, 0, 3, 1, 3,
+                null, null, null));
+        this.iDebetSum = new SSCurrencyTextField();
+        this.iDebetSum.setEditable(false);
+        this.iDebetSum.setText("0,00");
+        jPanel4.add(this.iDebetSum, new GridConstraints(0, 0, 1, 1, 0, 0, 3, 3,
+                new Dimension(100, -1), null, null));
+        this.iCreditSum = new SSCurrencyTextField();
+        this.iCreditSum.setEditable(false);
+        this.iCreditSum.setText("0,00");
+        jPanel4.add(this.iCreditSum, new GridConstraints(0, 1, 1, 1, 0, 0, 3, 3,
+                new Dimension(100, -1), null, null));
+        this.iDifference = new SSCurrencyTextField();
+        this.iDifference.setEditable(false);
+        this.iDifference.setText("0,00");
+        jPanel4.add(this.iDifference, new GridConstraints(1, 1, 1, 1, 0, 0, 3, 3,
+                new Dimension(100, -1), null, null));
+        JLabel jLabel6 = new JLabel();
+        jLabel6.setInheritsPopupMenu(true);
+        SwingText.setLabel(jLabel6, SSBundle.getBundle().getString("voucherpanel.difference"));
+        jPanel4.add(jLabel6, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                new Dimension(80, -1), null, null));
+        Spacer spacer2 = new Spacer();
+        jPanel3.add(spacer2, new GridConstraints(0, 3, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JPanel jPanel5 = new JPanel();
+        jPanel5.setLayout(new GridLayoutManager(2, 2, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        jPanel3.add(jPanel5, new GridConstraints(0, 4, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        JLabel jLabel7 = new JLabel();
+        jLabel7.setText("Saldo:");
+        jPanel5.add(jLabel7, new GridConstraints(0, 0, 1, 1, 5, 0, 0, 0,
+                null, null, null));
+        this.iSaldo = new SSBigDecimalTextField();
+        this.iSaldo.setEditable(false);
+        jPanel5.add(this.iSaldo, new GridConstraints(0, 1, 1, 1, 9, 0, 7, 3,
+                null, new Dimension(100, -1), null));
+        this.iErrorLabel = new JLabel();
+        this.iErrorLabel.setText("Felmeddelande");
+        jPanel3.add(this.iErrorLabel, new GridConstraints(0, 2, 1, 1, 9, 0, 0, 0,
+                null, null, null));
+        JPanel jPanel6 = new JPanel();
+        jPanel6.setLayout(new GridLayoutManager(1, 6, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        this.iPanel.add(jPanel6, new GridConstraints(4, 0, 1, 4, 2, 3, 3, 3,
+                null, null, null));
+        this.iOkButton = new SSButton();
+        SwingText.setButton(this.iOkButton, SSBundle.getBundle().getString("button.register"));
+        jPanel6.add(this.iOkButton, new GridConstraints(0, 4, 1, 1, 2, 0, 3, 3,
+                new Dimension(100, -1), null, new Dimension(100, -1)));
+        this.iCancelButton = new SSButton();
+        SwingText.setButton(this.iCancelButton, SSBundle.getBundle().getString("button.cancel"));
+        jPanel6.add(this.iCancelButton, new GridConstraints(0, 5, 1, 1, 2, 0, 3, 3,
+                new Dimension(100, -1), null, new Dimension(100, -1)));
+        this.iReopenDialog = new JCheckBox();
+        SwingText.setButton(this.iReopenDialog, SSBundle.getBundle().getString("voucherframe.reopendialog"));
+        jPanel6.add(this.iReopenDialog, new GridConstraints(0, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        this.iAddAccountButton = new SSButton();
+        this.iAddAccountButton.setText("L\u00e4gg till konto");
+        jPanel6.add(this.iAddAccountButton, new GridConstraints(0, 2, 1, 1, 8, 0, 3, 3,
+                new Dimension(120, -1), null, new Dimension(120, -1)));
+        Spacer spacer3 = new Spacer();
+        jPanel6.add(spacer3, new GridConstraints(0, 3, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        Spacer spacer4 = new Spacer();
+        this.iPanel.add(spacer4, new GridConstraints(1, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
     }
 }

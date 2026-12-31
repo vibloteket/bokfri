@@ -4,6 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:
+      - '**/*.form'
       - 'src/**'
       - 'pom.xml'
       - '.mvn/**'
@@ -68,6 +69,15 @@ jobs:
       uses: actions/checkout@v7
       with:
         fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+
+    - name: Reject IntelliJ GUI Designer forms
+      shell: bash
+      run: |
+        forms=$(git ls-files -- '*.form')
+        if [[ -n "$forms" ]]; then
+          printf 'Build Swing panels in Java instead of adding .form files:\n%s\n' "$forms" >&2
+          exit 1
+        fi
 
     - name: Select PDF gallery
       id: pdf_gallery

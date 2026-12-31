@@ -1,6 +1,9 @@
 package se.swedsoft.bookkeeping.gui.purchasesuggestion.dialog;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import java.awt.Insets;
 import se.swedsoft.bookkeeping.calc.math.SSPurchaseOrderMath;
 import se.swedsoft.bookkeeping.data.SSProduct;
 import se.swedsoft.bookkeeping.data.SSPurchaseOrder;
@@ -48,6 +51,7 @@ public class SSPurchaseSuggestionDialog extends SSDialog {
     public SSPurchaseSuggestionDialog(SSMainFrame iMainFrame) {
         super(iMainFrame, SSBundle.getBundle().getString("purchasesuggestiondialog.title"));
 
+        initializeUi();
         iProducts = getProductsForPurchaseSuggestion();
 
         iModel = new SSPurchaseSuggestionTableModel(iProducts);
@@ -208,5 +212,23 @@ public class SSPurchaseSuggestionDialog extends SSDialog {
         sb.append(", iTable=").append(iTable);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 0, 1, 7, 1,
+                null, null, null));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(2, 1, new Insets(0, 0, 0, 0), 0, 0, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JScrollPane jScrollPane = new JScrollPane();
+        jPanel2.add(jScrollPane, new GridConstraints(1, 0, 1, 1, 0, 3, 7, 7,
+                null, null, null));
+        this.iTable = new SSTable();
+        jScrollPane.setViewportView(this.iTable);
     }
 }

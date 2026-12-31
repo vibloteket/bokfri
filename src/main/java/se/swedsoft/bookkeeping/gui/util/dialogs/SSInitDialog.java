@@ -2,6 +2,9 @@ package se.swedsoft.bookkeeping.gui.util.dialogs;
 
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import se.swedsoft.bookkeeping.gui.util.components.SSProgressBar;
 import javax.swing.*;
 import java.awt.*;
 
@@ -23,6 +26,7 @@ public class SSInitDialog extends SSDialog {
     public SSInitDialog(JFrame iFrame, String iTitle) {
         super(iFrame, iTitle, false);
 
+        initializeUi();
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
 
         setPanel(iPanel);
@@ -39,6 +43,7 @@ public class SSInitDialog extends SSDialog {
     public SSInitDialog(JDialog iDialog, String iTitle) {
         super(iDialog, iTitle, false);
 
+        initializeUi();
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
 
         setPanel(iPanel);
@@ -119,5 +124,25 @@ public class SSInitDialog extends SSDialog {
         sb.append("{iPanel=").append(iPanel);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(2, 1, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        ((Component)this.iPanel).setEnabled(false);
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(1, 1, new Insets(12, 12, 0, 12), -1, -1, true, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        JPanel jPanel3 = new JPanel();
+        jPanel3.setLayout(new GridLayoutManager(1, 1, new Insets(0, 12, 12, 12), -1, -1, false, true));
+        this.iPanel.add(jPanel3, new GridConstraints(1, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        SSProgressBar sSProgressBar = new SSProgressBar();
+        sSProgressBar.setBorderPainted(true);
+        sSProgressBar.setStringPainted(false);
+        sSProgressBar.setValue(50);
+        jPanel3.add(sSProgressBar, new GridConstraints(0, 0, 1, 1, 0, 0, 3, 3,
+                new Dimension(250, -1), null, null));
     }
 }

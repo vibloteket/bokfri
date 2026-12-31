@@ -1,6 +1,13 @@
 package se.swedsoft.bookkeeping.print.dialog;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Insets;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.calc.math.SSVoucherMath;
 import se.swedsoft.bookkeeping.calc.util.SSFilter;
 import se.swedsoft.bookkeeping.calc.util.SSFilterFactory;
@@ -59,6 +66,7 @@ public class SSVoucherListDialog extends SSDialog {
     public SSVoucherListDialog(SSMainFrame iMainFrame) {
         super(iMainFrame, SSBundle.getBundle().getString("voucherlistreport.dialog.title"));
 
+        initializeUi();
         List<SSVoucher> iVouchers = SSDB.getInstance().getCurrentYear().getVouchers();
 
         setPanel(iPanel);
@@ -246,5 +254,61 @@ public class SSVoucherListDialog extends SSDialog {
         sb.append(", iToVoucher=").append(iToVoucher);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(6, 4, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        this.iRadioAll = new JRadioButton();
+        SwingText.setButton(this.iRadioAll, SSBundle.getBundle().getString("voucherlistreport.dialog.filter.all"));
+        jPanel2.add(this.iRadioAll, new GridConstraints(1, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        this.iRadioNumber = new JRadioButton();
+        SwingText.setButton(this.iRadioNumber, SSBundle.getBundle().getString("voucherlistreport.dialog.number"));
+        jPanel2.add(this.iRadioNumber, new GridConstraints(2, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        this.iRadioDate = new JRadioButton();
+        SwingText.setButton(this.iRadioDate, SSBundle.getBundle().getString("voucherlistreport.dialog.date"));
+        jPanel2.add(this.iRadioDate, new GridConstraints(3, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        JLabel jLabel = new JLabel();
+        SwingText.setLabel(jLabel, SSBundle.getBundle().getString("voucherlistreport.dialog.message"));
+        jPanel2.add(jLabel, new GridConstraints(0, 0, 1, 4, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel2 = new JLabel();
+        SwingText.setLabel(jLabel2, SSBundle.getBundle().getString("date.separator"));
+        jPanel2.add(jLabel2, new GridConstraints(2, 2, 1, 1, 0, 0, 0, 0,
+                null, null, null));
+        this.iFromDate = new SSDateChooser();
+        this.iFromDate.setDateFormatString(SSBundle.getBundle().getString("date.formatstring"));
+        this.iFromDate.setFocusTraversalPolicyProvider(false);
+        jPanel2.add(this.iFromDate, new GridConstraints(3, 1, 1, 1, 8, 0, 3, 3,
+                new Dimension(120, -1), null, null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("date.separator"));
+        jPanel2.add(jLabel3, new GridConstraints(3, 2, 1, 1, 0, 0, 0, 0,
+                null, null, null));
+        this.iToDate = new SSDateChooser();
+        this.iToDate.setDateFormatString(SSBundle.getBundle().getString("date.formatstring"));
+        ((Component)this.iToDate).setEnabled(true);
+        jPanel2.add(this.iToDate, new GridConstraints(3, 3, 1, 1, 8, 0, 3, 3,
+                new Dimension(120, -1), null, null));
+        this.iFromVoucher = new SSTableComboBox<>();
+        jPanel2.add(this.iFromVoucher, new GridConstraints(2, 1, 1, 1, 8, 0, 3, 3,
+                null, new Dimension(120, -1), null));
+        this.iToVoucher = new SSTableComboBox<>();
+        jPanel2.add(this.iToVoucher, new GridConstraints(2, 3, 1, 1, 8, 0, 3, 3,
+                null, new Dimension(120, -1), null));
+        Spacer spacer = new Spacer();
+        this.iPanel.add(spacer, new GridConstraints(1, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 0, 3, 7, 1,
+                null, null, null));
     }
 }

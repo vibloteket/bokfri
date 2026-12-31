@@ -1,6 +1,10 @@
 package se.swedsoft.bookkeeping.gui.inpayment.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.calc.math.SSInpaymentMath;
 import se.swedsoft.bookkeeping.calc.math.SSInvoiceMath;
 import se.swedsoft.bookkeeping.data.*;
@@ -75,6 +79,7 @@ public class SSInpaymentPanel {
      */
     public SSInpaymentPanel(SSDialog iDialog) {
 
+        initializeUi();
         iModel = new SSInpaymentRowTableModel();
         iModel.addColumn(SSInpaymentRowTableModel.COLUMN_INVOICE, true);
         iModel.addColumn(SSInpaymentRowTableModel.COLUMN_CURRENCY);
@@ -447,5 +452,148 @@ public class SSInpaymentPanel {
         sb.append(", iVoucherTableModel=").append(iVoucherTableModel);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        JTabbedPane jTabbedPane = new JTabbedPane();
+        this.iPanel.add(jTabbedPane, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, new Dimension(200, 200), null));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(4, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jTabbedPane.addTab(SSBundle.getBundle().getString("inpaymentframe.panel.1"), null, jPanel2, null);
+        JPanel jPanel3 = new JPanel();
+        jPanel3.setLayout(new GridLayoutManager(3, 2, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        jPanel2.add(jPanel3, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel3.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel = new JLabel();
+        SwingText.setLabel(jLabel, SSBundle.getBundle().getString("inpaymentframe.date"));
+        jPanel3.add(jLabel, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel2 = new JLabel();
+        SwingText.setLabel(jLabel2, SSBundle.getBundle().getString("inpaymentframe.text"));
+        jPanel3.add(jLabel2, new GridConstraints(2, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iNumber = new JFormattedTextField();
+        this.iNumber.setEditable(false);
+        jPanel3.add(this.iNumber, new GridConstraints(0, 1, 1, 1, 8, 1, 6, 0,
+                new Dimension(150, -1), new Dimension(150, -1), new Dimension(150, -1)));
+        this.iDate = new SSDateChooser();
+        this.iDate.setDateFormatString(SSBundle.getBundle().getString("date.formatstring"));
+        jPanel3.add(this.iDate, new GridConstraints(1, 1, 1, 1, 8, 0, 3, 3,
+                new Dimension(200, -1), new Dimension(200, -1), new Dimension(200, 20)));
+        this.iText = new JTextField();
+        jPanel3.add(this.iText, new GridConstraints(2, 1, 1, 1, 8, 1, 6, 0,
+                new Dimension(250, -1), new Dimension(250, -1), new Dimension(250, 20)));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("inpaymentframe.number"));
+        jPanel3.add(jLabel3, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JScrollPane jScrollPane = new JScrollPane();
+        jPanel2.add(jScrollPane, new GridConstraints(1, 0, 1, 2, 0, 3, 7, 7,
+                null, null, null));
+        this.iTable = new SSTable();
+        jScrollPane.setViewportView(this.iTable);
+        Spacer spacer = new Spacer();
+        jPanel2.add(spacer, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JPanel jPanel4 = new JPanel();
+        jPanel4.setLayout(new GridLayoutManager(2, 2, new Insets(0, 2, 2, 2), 2, 0, false, false));
+        jPanel2.add(jPanel4, new GridConstraints(2, 0, 1, 2, 0, 3, 3, 3,
+                null, null, null));
+        jPanel4.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel4 = new JLabel();
+        SwingText.setLabel(jLabel4, SSBundle.getBundle().getString("inpaymentframe.sum"));
+        jPanel4.add(jLabel4, new GridConstraints(0, 1, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iSum = new SSBigDecimalTextField();
+        this.iSum.setEditable(false);
+        jPanel4.add(this.iSum, new GridConstraints(1, 1, 1, 1, 0, 1, 1, 3,
+                null, new Dimension(120, -1), new Dimension(-1, 20)));
+        Spacer spacer2 = new Spacer();
+        jPanel4.add(spacer2, new GridConstraints(1, 0, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JPanel jPanel5 = new JPanel();
+        jPanel5.setLayout(new GridLayoutManager(2, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jTabbedPane.addTab(SSBundle.getBundle().getString("inpaymentframe.panel.2"), null, jPanel5, null);
+        this.iDefaultAccounts = new SSDefaultAccountPanel();
+        jPanel5.add(this.iDefaultAccounts, new GridConstraints(0, 0, 1, 1, 9, 0, 3, 3,
+                null, null, null));
+        Spacer spacer3 = new Spacer();
+        jPanel5.add(spacer3, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        Spacer spacer4 = new Spacer();
+        jPanel5.add(spacer4, new GridConstraints(1, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        JPanel jPanel6 = new JPanel();
+        jPanel6.setLayout(new GridLayoutManager(2, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jTabbedPane.addTab(SSBundle.getBundle().getString("inpaymentframe.panel.3"), null, jPanel6, null);
+        JPanel jPanel7 = new JPanel();
+        jPanel7.setLayout(new GridLayoutManager(2, 3, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jPanel6.add(jPanel7, new GridConstraints(0, 0, 1, 1, 0, 3, 7, 3,
+                null, null, null));
+        jPanel7.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JScrollPane jScrollPane2 = new JScrollPane();
+        jPanel7.add(jScrollPane2, new GridConstraints(1, 0, 1, 3, 0, 3, 3, 3,
+                null, new Dimension(600, 250), null));
+        this.iDifferenceTable = new SSTable();
+        jScrollPane2.setViewportView(this.iDifferenceTable);
+        JLabel jLabel5 = new JLabel();
+        jLabel5.setHorizontalAlignment(2);
+        jLabel5.setHorizontalTextPosition(2);
+        SwingText.setLabel(jLabel5, SSBundle.getBundle().getString("inpaymentframe.difference"));
+        jLabel5.setVerticalAlignment(1);
+        jLabel5.setVerticalTextPosition(1);
+        jPanel7.add(jLabel5, new GridConstraints(0, 0, 1, 3, 8, 3, 0, 0,
+                null, null, null));
+        Spacer spacer5 = new Spacer();
+        jPanel6.add(spacer5, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        Spacer spacer6 = new Spacer();
+        jPanel6.add(spacer6, new GridConstraints(1, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        JPanel jPanel8 = new JPanel();
+        jPanel8.setLayout(new GridLayoutManager(3, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jTabbedPane.addTab(SSBundle.getBundle().getString("inpaymentframe.panel.4"), null, jPanel8, null);
+        JPanel jPanel9 = new JPanel();
+        jPanel9.setLayout(new GridLayoutManager(2, 3, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jPanel8.add(jPanel9, new GridConstraints(0, 0, 1, 1, 0, 3, 7, 3,
+                null, null, null));
+        jPanel9.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JScrollPane jScrollPane3 = new JScrollPane();
+        jPanel9.add(jScrollPane3, new GridConstraints(1, 0, 1, 3, 0, 3, 3, 3,
+                null, new Dimension(600, 250), null));
+        this.iVoucherTable = new SSTable();
+        jScrollPane3.setViewportView(this.iVoucherTable);
+        this.iRefreshVoucher = new JButton();
+        SwingText.setButton(this.iRefreshVoucher, SSBundle.getBundle().getString("inpaymentframe.voucherrefresh"));
+        jPanel9.add(this.iRefreshVoucher, new GridConstraints(0, 2, 1, 1, 0, 1, 3, 0,
+                null, null, null));
+        Spacer spacer7 = new Spacer();
+        jPanel9.add(spacer7, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JLabel jLabel6 = new JLabel();
+        jLabel6.setHorizontalAlignment(2);
+        jLabel6.setHorizontalTextPosition(2);
+        SwingText.setLabel(jLabel6, SSBundle.getBundle().getString("inpaymentframe.voucher"));
+        jLabel6.setVerticalAlignment(1);
+        jLabel6.setVerticalTextPosition(1);
+        jPanel9.add(jLabel6, new GridConstraints(0, 0, 1, 1, 8, 3, 0, 0,
+                null, null, null));
+        Spacer spacer8 = new Spacer();
+        jPanel8.add(spacer8, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        Spacer spacer9 = new Spacer();
+        jPanel8.add(spacer9, new GridConstraints(2, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        this.iEntered = new JCheckBox();
+        SwingText.setButton(this.iEntered, SSBundle.getBundle().getString("inpaymentframe.entered"));
+        jPanel8.add(this.iEntered, new GridConstraints(1, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 0, 1, 7, 1,
+                null, null, null));
     }
 }

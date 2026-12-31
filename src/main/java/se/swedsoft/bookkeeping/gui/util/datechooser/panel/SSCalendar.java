@@ -1,6 +1,8 @@
 package se.swedsoft.bookkeeping.gui.util.datechooser.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
@@ -40,6 +42,7 @@ public class SSCalendar implements ActionListener {
      *
      */
     public SSCalendar() {
+        initializeUi();
         iChangeListeners = new LinkedList<>();
 
         iYearPanel.setLayout(new BorderLayout());
@@ -204,5 +207,23 @@ public class SSCalendar implements ActionListener {
         sb.append(", iYearPanel=").append(iYearPanel);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(2, 1, new Insets(0, 0, 0, 0), 0, 0, false, false));
+        this.iDayPanel = new JPanel();
+        this.iPanel.add(this.iDayPanel, new GridConstraints(1, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        JPanel jPanel5 = new JPanel();
+        jPanel5.setLayout(new GridLayoutManager(1, 2, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        this.iPanel.add(jPanel5, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 1,
+                null, null, null));
+        this.iMonthPanel = new JPanel();
+        jPanel5.add(this.iMonthPanel, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        this.iYearPanel = new JPanel();
+        jPanel5.add(this.iYearPanel, new GridConstraints(0, 1, 1, 1, 0, 3, 3, 3,
+                null, null, null));
     }
 }

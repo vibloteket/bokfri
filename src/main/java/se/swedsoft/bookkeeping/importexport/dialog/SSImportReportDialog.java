@@ -1,6 +1,9 @@
 package se.swedsoft.bookkeeping.importexport.dialog;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import java.awt.Insets;
 import se.swedsoft.bookkeeping.gui.util.SSButtonPanel;
 import se.swedsoft.bookkeeping.gui.util.dialogs.SSDialog;
 
@@ -27,6 +30,7 @@ public class SSImportReportDialog extends SSDialog {
     public SSImportReportDialog(JFrame iFrame, String title) {
         super(iFrame, title);
 
+        initializeUi();
         setPanel(iPanel);
 
         iButtonPanel.addOkActionListener(e -> closeDialog(JOptionPane.OK_OPTION));
@@ -54,5 +58,20 @@ public class SSImportReportDialog extends SSDialog {
         sb.append(", iTextPane=").append(iTextPane);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        JScrollPane jScrollPane = new JScrollPane();
+        this.iPanel.add(jScrollPane, new GridConstraints(0, 0, 1, 1, 0, 3, 7, 7,
+                null, null, null));
+        this.iTextPane = new JTextPane();
+        this.iTextPane.setContentType("text/html");
+        this.iTextPane.setEditable(false);
+        jScrollPane.setViewportView(this.iTextPane);
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 0, 3, 7, 1,
+                null, null, null));
     }
 }

@@ -1,6 +1,10 @@
 package se.swedsoft.bookkeeping.gui.outdelivery.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.calc.math.SSProductMath;
 import se.swedsoft.bookkeeping.data.SSOutdelivery;
 import se.swedsoft.bookkeeping.data.SSOutdeliveryRow;
@@ -51,6 +55,7 @@ public class SSOutdeliveryPanel {
      * @param iDialog
      */
     public SSOutdeliveryPanel(SSDialog iDialog) {
+        initializeUi();
         iTable.setColorReadOnly(true);
         iTable.setColumnSortingEnabled(false);
         iTable.setSingleSelect();
@@ -199,5 +204,50 @@ public class SSOutdeliveryPanel {
         sb.append(", iText=").append(iText);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(3, 6, new Insets(4, 4, 4, 4), 4, 1, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel = new JLabel();
+        SwingText.setLabel(jLabel, SSBundle.getBundle().getString("outdeliveryframe.number"));
+        jPanel2.add(jLabel, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iNumber = new JFormattedTextField();
+        this.iNumber.setEditable(false);
+        jPanel2.add(this.iNumber, new GridConstraints(0, 1, 1, 1, 8, 1, 2, 0,
+                null, new Dimension(150, -1), null));
+        JLabel jLabel2 = new JLabel();
+        SwingText.setLabel(jLabel2, SSBundle.getBundle().getString("outdeliveryframe.date"));
+        jPanel2.add(jLabel2, new GridConstraints(0, 3, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        Spacer spacer = new Spacer();
+        jPanel2.add(spacer, new GridConstraints(0, 2, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        this.iDate = new SSDateChooser();
+        this.iDate.setDateFormatString(SSBundle.getBundle().getString("date.formatstring"));
+        ((Component)this.iDate).setEnabled(true);
+        jPanel2.add(this.iDate, new GridConstraints(0, 4, 1, 1, 4, 0, 1, 3,
+                null, new Dimension(200, -1), null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("outdeliveryframe.text"));
+        jPanel2.add(jLabel3, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iText = new JTextField();
+        jPanel2.add(this.iText, new GridConstraints(1, 1, 1, 4, 8, 1, 2, 0,
+                null, null, null));
+        JScrollPane jScrollPane = new JScrollPane();
+        this.iPanel.add(jScrollPane, new GridConstraints(1, 0, 1, 1, 0, 3, 7, 7,
+                new Dimension(-1, 120), null, null));
+        this.iTable = new SSTable();
+        jScrollPane.setViewportView(this.iTable);
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 0, 1, 7, 1,
+                null, null, null));
     }
 }

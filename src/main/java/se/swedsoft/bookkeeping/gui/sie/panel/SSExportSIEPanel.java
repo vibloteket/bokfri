@@ -1,6 +1,12 @@
 package se.swedsoft.bookkeeping.gui.sie.panel;
 
 
+import se.swedsoft.bookkeeping.gui.util.SSBundle;
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import java.awt.Dimension;
+import java.awt.Insets;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.gui.util.SSButtonPanel;
 import se.swedsoft.bookkeeping.importexport.sie.util.SIEType;
 
@@ -30,6 +36,7 @@ public class SSExportSIEPanel {
     private JRadioButton iSIERadio4;
 
     public SSExportSIEPanel() {
+        initializeUi();
         ButtonGroup iButtonGroup = new ButtonGroup();
 
         iButtonGroup.add(iSIERadio1);
@@ -113,5 +120,42 @@ public class SSExportSIEPanel {
         sb.append(", iSIERadio4=").append(iSIERadio4);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(4, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        this.iSetupPanel = new JPanel();
+        this.iSetupPanel.setLayout(new GridLayoutManager(4, 1, new Insets(0, 0, 0, 0), 4, 0, false, false));
+        this.iPanel.add(this.iSetupPanel, new GridConstraints(1, 0, 1, 2, 0, 3, 3, 3,
+                null, null, null));
+        this.iSetupPanel.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), SSBundle.getBundle().getString("siepanel.selecttype"), 0, 0, null, null));
+        this.iSIERadio1 = new JRadioButton();
+        this.iSIERadio1.setSelected(true);
+        SwingText.setButton(this.iSIERadio1, SSBundle.getBundle().getString("siepanel.selecttype.1"));
+        this.iSetupPanel.add(this.iSIERadio1, new GridConstraints(0, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        this.iSIERadio3 = new JRadioButton();
+        SwingText.setButton(this.iSIERadio3, SSBundle.getBundle().getString("siepanel.selecttype.3"));
+        this.iSetupPanel.add(this.iSIERadio3, new GridConstraints(2, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        this.iSIERadio4 = new JRadioButton();
+        SwingText.setButton(this.iSIERadio4, SSBundle.getBundle().getString("siepanel.selecttype.4"));
+        this.iSetupPanel.add(this.iSIERadio4, new GridConstraints(3, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        this.iSIERadio2 = new JRadioButton();
+        SwingText.setButton(this.iSIERadio2, SSBundle.getBundle().getString("siepanel.selecttype.2"));
+        this.iSetupPanel.add(this.iSIERadio2, new GridConstraints(1, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        this.iCommentLabel = new JLabel();
+        SwingText.setLabel(this.iCommentLabel, SSBundle.getBundle().getString("siepanel.comment"));
+        this.iPanel.add(this.iCommentLabel, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iComment = new JTextField();
+        this.iPanel.add(this.iComment, new GridConstraints(0, 1, 1, 1, 8, 1, 6, 0,
+                new Dimension(250, -1), new Dimension(150, -1), new Dimension(250, 20)));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(3, 1, 1, 1, 0, 3, 7, 1,
+                null, null, null));
     }
 }

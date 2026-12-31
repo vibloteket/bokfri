@@ -1,6 +1,11 @@
 package se.swedsoft.bookkeeping.gui.company.panel;
 
 
+import se.swedsoft.bookkeeping.gui.util.SSBundle;
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.data.SSAddress;
 
 import javax.swing.*;
@@ -39,6 +44,7 @@ public class SSAdressPanel extends JPanel {
      *
      */
     public SSAdressPanel() {
+        initializeUi();
         setLayout(new BorderLayout());
 
         add(iPanel, BorderLayout.CENTER);
@@ -285,5 +291,59 @@ public class SSAdressPanel extends JPanel {
         sb.append(", iZipCode=").append(iZipCode);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(8, 2, new Insets(0, 0, 0, 0), 2, 1, false, false));
+        this.iAddress = new JTextField();
+        this.iPanel.add(this.iAddress, new GridConstraints(2, 1, 1, 1, 8, 0, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.iStreet = new JTextField();
+        this.iPanel.add(this.iStreet, new GridConstraints(3, 1, 1, 1, 8, 0, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.iCountry = new JTextField();
+        this.iPanel.add(this.iCountry, new GridConstraints(6, 1, 1, 1, 8, 0, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.iCity = new JTextField();
+        this.iPanel.add(this.iCity, new GridConstraints(5, 1, 1, 1, 8, 0, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.iZipCode = new JTextField();
+        this.iPanel.add(this.iZipCode, new GridConstraints(4, 1, 1, 1, 8, 0, 6, 0,
+                null, new Dimension(70, -1), null));
+        this.iName = new JTextField();
+        this.iPanel.add(this.iName, new GridConstraints(1, 1, 1, 1, 8, 0, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.iTitle = new JLabel();
+        this.iTitle.setText("??? titel ???");
+        this.iPanel.add(this.iTitle, new GridConstraints(0, 1, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel2 = new JLabel();
+        SwingText.setLabel(jLabel2, SSBundle.getBundle().getString("addresspanel.name"));
+        this.iPanel.add(jLabel2, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("addresspanel.address1"));
+        this.iPanel.add(jLabel3, new GridConstraints(2, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel4 = new JLabel();
+        SwingText.setLabel(jLabel4, SSBundle.getBundle().getString("addresspanel.address2"));
+        this.iPanel.add(jLabel4, new GridConstraints(3, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel5 = new JLabel();
+        SwingText.setLabel(jLabel5, SSBundle.getBundle().getString("addresspanel.zipcode"));
+        this.iPanel.add(jLabel5, new GridConstraints(4, 0, 1, 1, 8, 0, 0, 0,
+                new Dimension(80, -1), null, null));
+        JLabel jLabel6 = new JLabel();
+        SwingText.setLabel(jLabel6, SSBundle.getBundle().getString("addresspanel.city"));
+        this.iPanel.add(jLabel6, new GridConstraints(5, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel7 = new JLabel();
+        SwingText.setLabel(jLabel7, SSBundle.getBundle().getString("addresspanel.country"));
+        this.iPanel.add(jLabel7, new GridConstraints(6, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        Spacer spacer = new Spacer();
+        this.iPanel.add(spacer, new GridConstraints(7, 1, 1, 1, 0, 2, 1, 6,
+                null, null, null));
     }
 }

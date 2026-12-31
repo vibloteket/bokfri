@@ -1,6 +1,10 @@
 package se.swedsoft.bookkeeping.gui.invoice.dialog;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.data.common.SSInvoiceType;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
@@ -35,6 +39,7 @@ public class SSInvoiceTypeDialog extends SSDialog {
     public SSInvoiceTypeDialog(SSMainFrame iMainFrame) {
         super(iMainFrame, SSBundle.getBundle().getString("invoiceframe.type.title"));
 
+        initializeUi();
         add(iPanel, BorderLayout.CENTER);
         pack();
 
@@ -99,5 +104,30 @@ public class SSInvoiceTypeDialog extends SSDialog {
         sb.append(", iType2Button=").append(iType2Button);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        this.iType1Button = new JButton();
+        SwingText.setButton(this.iType1Button, SSBundle.getBundle().getString("invoiceframe.type.1"));
+        jPanel2.add(this.iType1Button, new GridConstraints(0, 0, 1, 1, 0, 1, 3, 0,
+                null, new Dimension(150, -1), null));
+        this.iType2Button = new JButton();
+        SwingText.setButton(this.iType2Button, SSBundle.getBundle().getString("invoiceframe.type.2"));
+        jPanel2.add(this.iType2Button, new GridConstraints(1, 0, 1, 1, 0, 1, 3, 0,
+                null, new Dimension(150, -1), null));
+        this.iCancelButton = new JButton();
+        SwingText.setButton(this.iCancelButton, SSBundle.getBundle().getString("okcancelpanel.cancelbutton"));
+        this.iPanel.add(this.iCancelButton, new GridConstraints(2, 0, 1, 1, 4, 1, 3, 0,
+                null, new Dimension(100, -1), new Dimension(100, -1)));
+        Spacer spacer = new Spacer();
+        this.iPanel.add(spacer, new GridConstraints(1, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
     }
 }

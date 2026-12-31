@@ -1,6 +1,8 @@
 package se.swedsoft.bookkeeping.gui.company.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
 import se.swedsoft.bookkeeping.data.SSStandardText;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
@@ -35,6 +37,7 @@ public class SSStandardTextPanel extends JPanel {
      *
      */
     public SSStandardTextPanel() {
+        initializeUi();
         setLayout(new BorderLayout());
         add(iPanel, BorderLayout.CENTER);
 
@@ -147,4 +150,22 @@ public class SSStandardTextPanel extends JPanel {
         }
     }
 
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(2, 3, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        this.iPanel.setInheritsPopupMenu(false);
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(1, 1, new Insets(2, 2, 2, 2), -1, -1, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(1, 0, 1, 2, 0, 3, 3, 7,
+                null, null, null));
+        JScrollPane jScrollPane = new JScrollPane();
+        jPanel2.add(jScrollPane, new GridConstraints(0, 0, 1, 1, 9, 3, 7, 7,
+                new Dimension(400, 120), null, new Dimension(400, 120)));
+        this.iTextPane = new JTextPane();
+        ((Component)this.iTextPane).setEnabled(true);
+        jScrollPane.setViewportView(this.iTextPane);
+        this.iComboBox = new JComboBox<>();
+        this.iPanel.add(this.iComboBox, new GridConstraints(0, 0, 1, 1, 8, 0, 2, 0,
+                new Dimension(150, -1), null, new Dimension(-1, 22)));
+    }
 }

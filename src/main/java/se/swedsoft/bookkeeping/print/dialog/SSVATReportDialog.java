@@ -1,6 +1,12 @@
 package se.swedsoft.bookkeeping.print.dialog;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import java.awt.Dimension;
+import java.awt.Insets;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.calc.math.SSAccountMath;
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
@@ -69,6 +75,7 @@ public class SSVATReportDialog extends SSDialog {    private static final Logger
             SSNewAccountingYear selectedYear, List<SSNewAccountingYear> years) {
         super(iMainFrame, SSBundle.getBundle().getString("vatreport2007.dialog.title"));
 
+        initializeUi();
         setPanel(iPanel);
 
         setStartVoucher(1);
@@ -254,5 +261,83 @@ public class SSVATReportDialog extends SSDialog {    private static final Logger
         sb.append(", txtAccountR2=").append(txtAccountR2);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(4, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(3, 0, 1, 1, 0, 3, 7, 1,
+                null, null, null));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(4, 3, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), SSBundle.getBundle().getString("vatreport2015.dialog.date"), 0, 0, null, null));
+        this.iFrom = new SSDateChooser();
+        jPanel2.add(this.iFrom, new GridConstraints(0, 0, 1, 1, 8, 0, 3, 3,
+                null, new Dimension(160, -1), null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("date.separator"));
+        jPanel2.add(jLabel3, new GridConstraints(0, 1, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iTo = new SSDateChooser();
+        jPanel2.add(this.iTo, new GridConstraints(0, 2, 1, 1, 8, 0, 3, 3,
+                null, new Dimension(160, -1), null));
+        this.iPeriodNote = new JLabel();
+        jPanel2.add(this.iPeriodNote, new GridConstraints(2, 0, 1, 3, 8, 1, 3, 0,
+                null, null, null));
+        this.iManualPeriod = new JCheckBox();
+        SwingText.setButton(this.iManualPeriod, SSBundle.getBundle().getString("vatperiod.report.confirm"));
+        jPanel2.add(this.iManualPeriod, new GridConstraints(3, 0, 1, 3, 8, 1, 3, 0,
+                null, null, null));
+        this.startVoucherLabel = new JLabel();
+        SwingText.setLabel(this.startVoucherLabel, SSBundle.getBundle().getString("vatreport2015.dialog.startvoucher"));
+        jPanel2.add(this.startVoucherLabel, new GridConstraints(1, 0, 1, 2, 8, 0, 0, 0,
+                new Dimension(-1, 20), null, null));
+        this.txtStartVoucher = new JTextField();
+        jPanel2.add(this.txtStartVoucher, new GridConstraints(1, 2, 1, 1, 1, 1, 6, 0,
+                null, new Dimension(120, -1), null));
+        Spacer spacer = new Spacer();
+        this.iPanel.add(spacer, new GridConstraints(2, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        JPanel jPanel3 = new JPanel();
+        jPanel3.setLayout(new GridLayoutManager(3, 3, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iPanel.add(jPanel3, new GridConstraints(1, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel3.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), SSBundle.getBundle().getString("vatreport2015.dialog.accounts"), 0, 0, null, null));
+        JLabel jLabel4 = new JLabel();
+        SwingText.setLabel(jLabel4, SSBundle.getBundle().getString("vatreport2015.dialog.accountR2"));
+        jPanel3.add(jLabel4, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iAccountR1 = new SSTableComboBox<>();
+        jPanel3.add(this.iAccountR1, new GridConstraints(0, 1, 1, 1, 8, 0, 3, 3,
+                null, new Dimension(120, -1), null));
+        this.iAccountR2 = new SSTableComboBox<>();
+        jPanel3.add(this.iAccountR2, new GridConstraints(1, 1, 1, 1, 8, 0, 3, 3,
+                null, new Dimension(120, -1), null));
+        this.iAccountA = new SSTableComboBox<>();
+        jPanel3.add(this.iAccountA, new GridConstraints(2, 1, 1, 1, 8, 0, 3, 3,
+                null, new Dimension(120, -1), null));
+        JLabel jLabel5 = new JLabel();
+        SwingText.setLabel(jLabel5, SSBundle.getBundle().getString("vatreport2015.dialog.accountA"));
+        jPanel3.add(jLabel5, new GridConstraints(2, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.txtAccountR1 = new JTextField();
+        this.txtAccountR1.setEditable(false);
+        jPanel3.add(this.txtAccountR1, new GridConstraints(0, 2, 1, 1, 8, 1, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.txtAccountR2 = new JTextField();
+        this.txtAccountR2.setEditable(false);
+        jPanel3.add(this.txtAccountR2, new GridConstraints(1, 2, 1, 1, 8, 1, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.txtAccountA = new JTextField();
+        this.txtAccountA.setEditable(false);
+        jPanel3.add(this.txtAccountA, new GridConstraints(2, 2, 1, 1, 8, 1, 6, 0,
+                null, new Dimension(150, -1), null));
+        JLabel jLabel6 = new JLabel();
+        SwingText.setLabel(jLabel6, SSBundle.getBundle().getString("vatreport2015.dialog.accountR1"));
+        jPanel3.add(jLabel6, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
     }
 }
