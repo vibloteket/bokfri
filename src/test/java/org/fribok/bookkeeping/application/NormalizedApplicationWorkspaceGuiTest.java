@@ -694,6 +694,146 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void registerXlsxRequiresConfirmationAndClearsReviewOnCompanyChange(@TempDir Path temp) throws Exception {
+        var file = temp.resolve("customers.xlsx");
+        var customer = SSCustomer.forPersistence();
+        customer.setNumber("001");
+        customer.setName("Xlsx customer");
+        new org.fribok.bookkeeping.service.spreadsheet.CustomerSpreadsheetService()
+                .write(List.of(customer), file, false);
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(); var ui = new Host(f)) {
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                        .setSelectedComponent(find(ui.workspace, "workspace-register-xlsx"));
+                assertFalse(find(ui.workspace, "register-xlsx-apply").isEnabled());
+                return null;
+            });
+            chooseRegisterWorkbook(ui, "register-xlsx-preview", file);
+            waitFor(() -> edt(() -> find(ui.workspace, "register-xlsx-apply").isEnabled()));
+            assertEquals("0", f.value("SELECT COUNT(*) FROM customer"));
+            apply(ui, 72, 12);
+            loaded(ui, 72, 0);
+            assertFalse(edt(() -> find(ui.workspace, "register-xlsx-apply").isEnabled()));
+            chooseRegisterWorkbook(ui, "register-xlsx-preview", file);
+            waitFor(() -> edt(() -> find(ui.workspace, "register-xlsx-apply").isEnabled()));
+            edt(() -> {
+                SwingUtilities.invokeLater(() -> click(ui.workspace, "register-xlsx-apply"));
+                return null;
+            });
+            waitFor(() -> edt(() -> articleDeletionDialog(ui) != null));
+            edt(() -> { articleDeletionDialog(ui).setValue(JOptionPane.OK_OPTION); return null; });
+            waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "register-xlsx-output"))
+                    .getText().equals("Importerade 1 rader.")));
+            assertEquals("72", f.value("SELECT c.legacy_id FROM customer r JOIN company c ON r.company_id=c.id"));
+            var destination = temp.resolve("exported");
+            chooseRegisterWorkbook(ui, "register-xlsx-export", destination);
+            waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "register-xlsx-output"))
+                    .getText().startsWith("Exporten sparades")));
+            assertTrue(java.nio.file.Files.isRegularFile(temp.resolve("exported.xlsx")));
+        }
+    }
+
+    private static void chooseRegisterWorkbook(Host ui, String action, Path path) throws Exception {
+        edt(() -> {
+            SwingUtilities.invokeLater(() -> click(ui.workspace, action));
+            return null;
+        });
+        waitFor(() -> edt(() -> registerWorkbookChooser(ui) != null));
+        edt(() -> {
+            var chooser = registerWorkbookChooser(ui);
+            chooser.setSelectedFile(path.toFile());
+            chooser.approveSelection();
+            return null;
+        });
+    }
+
+    private static JFileChooser registerWorkbookChooser(Host ui) {
+        for (var window : ui.frame.getOwnedWindows()) {
+            if (window.isShowing() && find(window, "register-xlsx-file") instanceof JFileChooser chooser) return chooser;
+        }
+        return null;
+    }
+
+    @Test
+    void customerOrdersGuiConfirmsMultiRowDraftAndShowsLinkedOrderReadOnly() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(); var ui = new Host(f)) {
+            NormalizedApplicationCustomerOrdersTest.seed(f);
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                        .setSelectedComponent(find(ui.workspace, "workspace-customer-orders"));
+                click(ui.workspace, "customer-orders-new");
+                text(ui.workspace, "customer-orders-customer", "C1");
+                click(ui.workspace, "customer-orders-add");
+                var table = (JTable) find(ui.workspace, "customer-orders-rows");
+                for (int row = 0; row < 2; row++) {
+                    table.setValueAt(row == 0 ? "ITEM" : "ITEM-2", row, 0);
+                    table.setValueAt("Line " + row, row, 1);
+                    table.setValueAt("2", row, 2);
+                    table.setValueAt("12,375", row, 3);
+                }
+                return null;
+            });
+            confirmCustomerOrder(ui, JOptionPane.CANCEL_OPTION);
+            assertEquals("0", f.value("SELECT COUNT(*) FROM customer_order"));
+            confirmCustomerOrder(ui, JOptionPane.OK_OPTION);
+            waitFor(() -> edt(() -> customerOrderStatus(ui).startsWith("Order 41 sparades")));
+            assertEquals("2", f.value("SELECT COUNT(*) FROM customer_order_row"));
+            openFirstCustomerOrder(ui);
+            waitFor(() -> edt(() -> find(ui.workspace, "customer-orders-save").isEnabled()));
+            edt(() -> {
+                var table = (JTable) find(ui.workspace, "customer-orders-rows");
+                assertEquals("12.375", table.getValueAt(0, 3));
+                table.setValueAt("3", 0, 2);
+                return null;
+            });
+            confirmCustomerOrder(ui, JOptionPane.OK_OPTION);
+            waitFor(() -> edt(() -> customerOrderStatus(ui).startsWith("Order 41 sparades")));
+            assertEquals("3", f.value("SELECT CAST(quantity AS INTEGER) FROM customer_order_row WHERE row_number=0"));
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE customer_order SET invoice_number=1");
+            }
+            f.anchor.commit();
+            openFirstCustomerOrder(ui);
+            waitFor(() -> edt(() -> customerOrderStatus(ui).startsWith("Fakturakopplad order")));
+            edt(() -> {
+                assertFalse(find(ui.workspace, "customer-orders-save").isEnabled());
+                assertFalse(((JTable) find(ui.workspace, "customer-orders-rows")).isCellEditable(0, 2));
+                return null;
+            });
+        }
+    }
+
+    private static String customerOrderStatus(Host ui) {
+        return ((JTextArea) find(ui.workspace, "customer-orders-status")).getText();
+    }
+
+    private static void openFirstCustomerOrder(Host ui) throws Exception {
+        edt(() -> { click(ui.workspace, "customer-orders-load"); return null; });
+        waitFor(() -> edt(() -> find(ui.workspace, "customer-orders-choice").isEnabled()));
+        edt(() -> {
+            ((JComboBox<?>) find(ui.workspace, "customer-orders-choice")).setSelectedIndex(0);
+            click(ui.workspace, "customer-orders-open");
+            return null;
+        });
+    }
+
+    private static void confirmCustomerOrder(Host ui, int option) throws Exception {
+        edt(() -> {
+            SwingUtilities.invokeLater(() -> click(ui.workspace, "customer-orders-save"));
+            return null;
+        });
+        waitFor(() -> edt(() -> articleDeletionDialog(ui) != null));
+        edt(() -> { articleDeletionDialog(ui).setValue(option); return null; });
+        waitFor(() -> edt(() -> articleDeletionDialog(ui) == null));
+    }
+
+    @Test
     void cancellationRequiresConfirmationAndSurvivesReopening(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("purchase-cancellation");
         var date = LocalDate.of(2026, 3, 1);

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import org.dhatim.fastexcel.reader.Row;
+import se.swedsoft.bookkeeping.data.SSAddress;
 import se.swedsoft.bookkeeping.data.SSCustomer;
 import se.swedsoft.bookkeeping.importexport.util.SSImportException;
 
@@ -43,33 +44,49 @@ public final class CustomerSpreadsheetService {
     List<SSCustomer> customers = new ArrayList<>();
     for (Row row : rows.subList(1, rows.size())) {
       if (FastExcelSupport.empty(row)) continue;
-      SSCustomer customer = new SSCustomer();
-      customer.setNumber(text(row, columns, 0));
-      customer.setName(text(row, columns, 1));
-      customer.setPhone1(text(row, columns, 2));
-      customer.setPhone2(text(row, columns, 3));
-      customer.setTelefax(text(row, columns, 4));
-      customer.setEMail(text(row, columns, 5));
-      customer.setYourContactPerson(text(row, columns, 6));
-      customer.setRegistrationNumber(text(row, columns, 7));
-      customer.setBankgiro(text(row, columns, 8));
-      customer.setPlusgiro(text(row, columns, 9));
-      customer.getInvoiceAddress().setName(text(row, columns, 10));
-      customer.getInvoiceAddress().setAddress1(text(row, columns, 11));
-      customer.getInvoiceAddress().setAddress2(text(row, columns, 12));
-      customer.getInvoiceAddress().setZipCode(text(row, columns, 13));
-      customer.getInvoiceAddress().setCity(text(row, columns, 14));
-      customer.getInvoiceAddress().setCountry(text(row, columns, 15));
-      customer.getDeliveryAddress().setName(text(row, columns, 16));
-      customer.getDeliveryAddress().setAddress1(text(row, columns, 17));
-      customer.getDeliveryAddress().setAddress2(text(row, columns, 18));
-      customer.getDeliveryAddress().setZipCode(text(row, columns, 19));
-      customer.getDeliveryAddress().setCity(text(row, columns, 20));
-      customer.getDeliveryAddress().setCountry(text(row, columns, 21));
+      SSCustomer customer = readRow(row, columns, new SSCustomer());
       if (!customer.getNumber().isBlank()) customers.add(customer);
     }
     if (customers.isEmpty()) throw new SSImportException("Excelbladet innehåller inga kunder.");
     return customers;
+  }
+
+  /** Reads every nonblank row without consulting the legacy company. */
+  public List<SpreadsheetRow<SSCustomer>> readForNormalizedImport(Path input) throws IOException {
+    return FastExcelSupport.strictRows(input, HEADINGS, (row, columns) -> {
+      var customer = SSCustomer.forPersistence();
+      customer.setInvoiceAddress(new SSAddress());
+      customer.setDeliveryAddress(new SSAddress());
+      readRow(row, columns, customer);
+      customer.setNumber(customer.getNumber().strip());
+      return customer;
+    });
+  }
+
+  private static SSCustomer readRow(Row row, Map<String, Integer> columns, SSCustomer customer) {
+    customer.setNumber(text(row, columns, 0));
+    customer.setName(text(row, columns, 1));
+    customer.setPhone1(text(row, columns, 2));
+    customer.setPhone2(text(row, columns, 3));
+    customer.setTelefax(text(row, columns, 4));
+    customer.setEMail(text(row, columns, 5));
+    customer.setYourContactPerson(text(row, columns, 6));
+    customer.setRegistrationNumber(text(row, columns, 7));
+    customer.setBankgiro(text(row, columns, 8));
+    customer.setPlusgiro(text(row, columns, 9));
+    customer.getInvoiceAddress().setName(text(row, columns, 10));
+    customer.getInvoiceAddress().setAddress1(text(row, columns, 11));
+    customer.getInvoiceAddress().setAddress2(text(row, columns, 12));
+    customer.getInvoiceAddress().setZipCode(text(row, columns, 13));
+    customer.getInvoiceAddress().setCity(text(row, columns, 14));
+    customer.getInvoiceAddress().setCountry(text(row, columns, 15));
+    customer.getDeliveryAddress().setName(text(row, columns, 16));
+    customer.getDeliveryAddress().setAddress1(text(row, columns, 17));
+    customer.getDeliveryAddress().setAddress2(text(row, columns, 18));
+    customer.getDeliveryAddress().setZipCode(text(row, columns, 19));
+    customer.getDeliveryAddress().setCity(text(row, columns, 20));
+    customer.getDeliveryAddress().setCountry(text(row, columns, 21));
+    return customer;
   }
 
   public Path write(List<SSCustomer> customers, Path output, boolean overwrite) throws IOException {
@@ -81,6 +98,8 @@ public final class CustomerSpreadsheetService {
           FastExcelSupport.header(sheet, HEADINGS);
           int row = 1;
           for (SSCustomer c : customers) {
+            SSAddress invoice = c.getInvoiceAddress() == null ? new SSAddress() : c.getInvoiceAddress();
+            SSAddress delivery = c.getDeliveryAddress() == null ? new SSAddress() : c.getDeliveryAddress();
             String[] values = {
               c.getNumber(),
               c.getName(),
@@ -92,18 +111,18 @@ public final class CustomerSpreadsheetService {
               c.getRegistrationNumber(),
               c.getBankgiro(),
               c.getPlusgiro(),
-              c.getInvoiceAddress().getName(),
-              c.getInvoiceAddress().getAddress1(),
-              c.getInvoiceAddress().getAddress2(),
-              c.getInvoiceAddress().getZipCode(),
-              c.getInvoiceAddress().getCity(),
-              c.getInvoiceAddress().getCountry(),
-              c.getDeliveryAddress().getName(),
-              c.getDeliveryAddress().getAddress1(),
-              c.getDeliveryAddress().getAddress2(),
-              c.getDeliveryAddress().getZipCode(),
-              c.getDeliveryAddress().getCity(),
-              c.getDeliveryAddress().getCountry()
+              invoice.getName(),
+              invoice.getAddress1(),
+              invoice.getAddress2(),
+              invoice.getZipCode(),
+              invoice.getCity(),
+              invoice.getCountry(),
+              delivery.getName(),
+              delivery.getAddress1(),
+              delivery.getAddress2(),
+              delivery.getZipCode(),
+              delivery.getCity(),
+              delivery.getCountry()
             };
             for (int column = 0; column < values.length; column++)
               FastExcelSupport.string(sheet, row, column, values[column]);

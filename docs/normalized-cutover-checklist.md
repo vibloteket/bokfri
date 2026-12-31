@@ -454,6 +454,16 @@ fail-closed repository boundaries, not a new claim of complete business validati
   scoped to a company; numbers still referenced by documents or packages cannot be
   reused. Changing the stock flag or deleting an article requires an unambiguous
   number without document, stock or package references. Package composition is unchanged.
+- [x] **Register-Excel** previews numbered rows from the first customer or article XLSX
+  worksheet, rejects invalid rows and duplicate or referenced numbers, and applies
+  the reviewed additions atomically under the same company/year selection. Exports
+  only that company's data to a new file without overwriting. The existing workbook
+  formats are register extracts, not backups: article stock counts are export-only;
+  imports create ordinary stock articles, not packages or inventory movements.
+- [x] **Kundorder** lists and opens orders by stable ID in the selected company.
+  Confirmed multi-row drafts receive the next company order number; updates recheck
+  the stored snapshot and leave invoice-linked orders read-only. Open orders reserve
+  stock through the existing projection; copying and conversion remain separate.
 - [x] Cancel the reviewed outstanding quantities of a tracked purchase order after
   explicit confirmation. No delivery, allocation or accounting rows change. The
   closed order stays in receipt history with its remainder marked cancelled. Uses

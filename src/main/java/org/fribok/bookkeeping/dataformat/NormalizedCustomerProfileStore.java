@@ -80,8 +80,7 @@ public final class NormalizedCustomerProfileStore {
     /** Creates a profile and both optional addresses in the caller's transaction. */
     public void create(Details details) throws SQLException {
         requireTransaction();
-        validate(details, null);
-        requireAvailableNumber(details.number());
+        validateNew(details);
         long id;
         try (var insert = connection.prepareStatement("INSERT INTO customer (legacy_id,company_id," + COLUMNS
                 + ") SELECT (SELECT COALESCE(MAX(legacy_id),0)+1 FROM customer),id," + VALUES
@@ -96,6 +95,12 @@ public final class NormalizedCustomerProfileStore {
         }
         insertAddress(id, "invoice", details.invoice());
         insertAddress(id, "delivery", details.delivery());
+    }
+
+    /** Checks whether a new profile can be inserted without claiming a used number. */
+    public void validateNew(Details details) throws SQLException {
+        validate(details, null);
+        requireAvailableNumber(details.number());
     }
 
     /** Updates only the reviewed company profile. False means it is stale or no longer in scope. */

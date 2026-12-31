@@ -21,6 +21,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierReview;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierSettings;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierSettingsChoices;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterSpreadsheet;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterSpreadsheet.Register;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryDocument;
@@ -30,6 +32,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
+import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders;
+import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders.Draft;
 import org.fribok.bookkeeping.service.backup.BackupService;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
@@ -579,6 +583,45 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     .delete(expected));
         }
 
+        /** Default date for a new customer order. */
+        public LocalDate customerOrderDefaultDate() { return LocalDate.now(clock); }
+
+        /** Lists customer orders for this company. Run off EDT. */
+        public List<NormalizedCustomerOrders.Header> customerOrders() throws SQLException {
+            return readSelection(connection -> new NormalizedCustomerOrders(connection, company.id()).list());
+        }
+
+        /** Binds one exact saved order to the active selection for compare-and-save. */
+        public final class CustomerOrderReview {
+            private final NormalizedCustomerOrders.Review review;
+
+            private CustomerOrderReview(NormalizedCustomerOrders.Review review) { this.review = review; }
+
+            public NormalizedCustomerOrders.Header header() { return review.header(); }
+            public Draft draft() { return review.draft(); }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Loads company-scoped order details by SQL identity. Run off EDT. */
+        public Optional<CustomerOrderReview> customerOrder(long id) throws SQLException {
+            return readSelection(connection -> new NormalizedCustomerOrders(connection, company.id())
+                    .read(id).map(CustomerOrderReview::new));
+        }
+
+        /** Assigns the number and creates an order in one guarded transaction. Run off EDT. */
+        public NormalizedCustomerOrders.Header createCustomerOrder(Draft draft) throws SQLException {
+            return writeSelection(true, connection -> new NormalizedCustomerOrders(connection, company.id()).create(draft));
+        }
+
+        /** Saves only the reviewed version under its own company selection. Run off EDT. */
+        public NormalizedCustomerOrders.Header updateCustomerOrder(CustomerOrderReview expected, Draft draft)
+                throws SQLException {
+            Objects.requireNonNull(expected);
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> new NormalizedCustomerOrders(connection, company.id())
+                    .update(expected.review, draft));
+        }
+
         /** Lists exact base descriptions for the active company. Run off EDT. */
         public List<ProductDescription> productDescriptions() throws SQLException {
             return readSelection(connection -> new NormalizedRegisterStore(connection).productDescriptions(company.id()));
@@ -639,6 +682,55 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         throw failure;
                     }
                 }
+            }
+        }
+
+        /** Opaque company/year-bound preview of one workbook. */
+        public final class RegisterImportPreview {
+            private final NormalizedRegisterSpreadsheet.Review review;
+            private boolean used;
+
+            private RegisterImportPreview(NormalizedRegisterSpreadsheet.Review review) { this.review = review; }
+
+            public List<NormalizedRegisterSpreadsheet.Row> rows() { return review.rows(); }
+
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads and reviews the first worksheet. No import is performed. Run off EDT. */
+        public RegisterImportPreview previewRegisterImport(Register register, Path input) throws IOException, SQLException {
+            return workbookRead(connection -> new RegisterImportPreview(
+                    new NormalizedRegisterSpreadsheet(connection, company.id()).preview(register, input)));
+        }
+
+        /** Applies one confirmed preview atomically. Run off EDT. */
+        public int applyRegisterImport(RegisterImportPreview preview) throws SQLException {
+            Objects.requireNonNull(preview);
+            if (preview.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                if (preview.used) throw new IllegalArgumentException("Granska importen igen.");
+                preview.used = true;
+                return new NormalizedRegisterSpreadsheet(connection, company.id()).apply(preview.review);
+            });
+        }
+
+        /** Exports this company's register to a new file. Run off EDT. */
+        public Path exportRegister(Register register, Path output) throws IOException, SQLException {
+            return workbookRead(connection -> new NormalizedRegisterSpreadsheet(connection, company.id())
+                    .export(register, output));
+        }
+
+        private <T> T workbookRead(WorkbookRead<T> work) throws IOException, SQLException {
+            try {
+                return readSelection(connection -> {
+                    try {
+                        return work.run(connection);
+                    } catch (IOException failure) {
+                        throw new java.io.UncheckedIOException(failure);
+                    }
+                });
+            } catch (java.io.UncheckedIOException failure) {
+                throw failure.getCause();
             }
         }
 
@@ -837,6 +929,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         public NormalizedPaymentJournalService.Preview journal() { return plan.preview(); }
+    }
+
+    @FunctionalInterface
+    private interface WorkbookRead<T> {
+        T run(Connection connection) throws IOException, SQLException;
     }
 
     @FunctionalInterface

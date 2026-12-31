@@ -13,6 +13,8 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Kundorder i skyddat format 3-läge**: Lista och visa kundorder, skapa order med flera rader och redigera order som inte är fakturakopplade (#453).
+- **Register-Excel i skyddat format 3-läge**: Granska och importera kunder och artiklar från XLSX i en transaktion, eller exportera valt företags register till en ny fil (#452).
 - **Artikelregister i skyddat format 3-läge**: Skapa artiklar, redigera priser och lagerinställningar samt ta bort artiklar utan referenser. Sparade dokumentrader ändras inte (#451).
 - **Fristående utleverans i skyddat format 3-läge**: Granska lagersaldot och bekräfta en utleverans utan orderkoppling eller bokföring.
 - **Inventering i skyddat format 3-läge**: Granska tidigare lagersaldo, räknat antal och differens för en artikel innan inventeringen sparas.
@@ -32,6 +34,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ### Changed
 - **Java**: Bokfri byggs nu med Java 25 LTS och distributionspaketen inkluderar Java 25.
+- **Bygge**: Tog bort IntelliJ:s formulärkompilator och dess oanvända beroenden. Swing-layouten är oförändrad.
 - **Skrivbordsgränssnittet**: Swing-formulären byggs nu direkt i Java i stället för från IntelliJ GUI Designer-filer (#48).
 - **Kundregister i skyddat format 3-läge**: Skapa kunder och redigera identitet, adresser och kundinställningar. Byt kundnummer eller ta bort kunden bara om numret inte används i företagets dokumenthistorik. Sparade dokument ändras inte (#449).
 - **Artikelregister i skyddat format 3-läge**: Redigera artikelns grundbeskrivning utan att ändra priser, lager, översättningar eller tidigare dokument (#75).
