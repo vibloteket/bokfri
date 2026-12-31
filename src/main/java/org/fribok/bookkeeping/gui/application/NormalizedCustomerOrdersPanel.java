@@ -64,6 +64,7 @@ final class NormalizedCustomerOrdersPanel extends JPanel {
     };
     private final JTable table = new JTable(rows);
     private final Consumer<Selection> onSaved;
+    private final Consumer<Selection> onInvoiceCreated;
     private Selection lease;
     private CustomerOrderReview review;
     private boolean creating;
@@ -71,9 +72,10 @@ final class NormalizedCustomerOrdersPanel extends JPanel {
     private boolean busy;
     private long revision;
 
-    NormalizedCustomerOrdersPanel(Consumer<Selection> onSaved) {
+    NormalizedCustomerOrdersPanel(Consumer<Selection> onSaved, Consumer<Selection> onInvoiceCreated) {
         super(new BorderLayout(8, 8));
         this.onSaved = onSaved;
+        this.onInvoiceCreated = onInvoiceCreated;
         setName("workspace-customer-orders");
         orders.setName("customer-orders-choice");
         table.setName("customer-orders-rows");
@@ -279,6 +281,8 @@ final class NormalizedCustomerOrdersPanel extends JPanel {
                 run(() -> current.confirmSaleConversion(proposal), saved -> {
                     display(null, false);
                     orders.setModel(new DefaultComboBoxModel<>());
+                    onSaved.accept(current);
+                    onInvoiceCreated.accept(current);
                     status.setText(MessageFormat.format(text("converted"), saved.number()));
                 });
             });

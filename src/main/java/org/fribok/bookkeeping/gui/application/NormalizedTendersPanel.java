@@ -71,8 +71,11 @@ final class NormalizedTendersPanel extends JPanel {
     private boolean busy;
     private long revision;
 
-    NormalizedTendersPanel() {
+    private final Consumer<Selection> onConverted;
+
+    NormalizedTendersPanel(Consumer<Selection> onConverted) {
         super(new BorderLayout(8, 8));
+        this.onConverted = onConverted;
         setName("workspace-tenders");
         orders.setName("tenders-choice");
         table.setName("tenders-rows");
@@ -297,6 +300,7 @@ final class NormalizedTendersPanel extends JPanel {
                 run(() -> current.confirmSaleConversion(proposal), saved -> {
                     display(null, false);
                     orders.setModel(new DefaultComboBoxModel<>());
+                    onConverted.accept(current);
                     status.setText(MessageFormat.format(text("converted"), saved.number()));
                 });
             });
