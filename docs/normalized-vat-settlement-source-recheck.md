@@ -75,3 +75,19 @@ are distinct from source references; fractional cents and storage/manual-entry
 range observations do not round, repair or authorize posting. Source checks remain
 status-only; old warnings/PDF stay frozen/exported without SQL. Empty findings, a
 source match and balance do not approve posting or the remaining gates.
+
+## Hypothetical recorded-history scenario
+
+The preview's **Inspect history scenario** action displays the evidence captured when the preview
+was generated. Every coverage claim starts unselected. The user can explicitly choose which claims
+to *assume* in a hypothetical scenario; all captured known-settlement claims still produce overlap
+warnings even when their record was not selected. The result identifies the assumed evidence IDs,
+uncovered intervals and claimed overlaps. If more than 200 records were captured the view declines to
+show a scenario rather than silently omit evidence. Cancel makes no changes.
+
+This is a frozen scenario, not a current-source check, acceptance of coverage, human authorization,
+proof of completeness or a posting/period-lock capability. It performs no database reads or writes,
+does not change the preview or PDF, and invalidates with the underlying preview. Generate again and
+use the separate source recheck to inspect current source equality; even a matching recheck is not
+posting approval. Actual VAT posting, durable approval, duplicate prevention and period locks remain
+unimplemented.
