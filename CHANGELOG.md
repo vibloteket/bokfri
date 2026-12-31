@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Verifikationsmallar i skyddat format 3-läge**: Granska en mall och lägg till dess konton i ett obokfört utkast utan att skriva över befintliga rader (#462).
 - **Automatkontering i skyddat format 3-läge**: Granska en sparad fördelning och lägg till uttryckliga rader i ett obokfört verifikationsutkast. Resultat med delar av ören avvisas utan avrundning (#462).
 - **Budget i skyddat format 3-läge**: Granska och redigera månadsbudget för valt företag och räkenskapsår utan att skriva i huvudboken (#462).
 - **Migrerade periodiska serier i skyddat format 3-läge**: Granska och flytta entydigt väntande delfakturors datum framåt utan att skriva om mallar, utfärdade delar eller skapade fakturor (#460).

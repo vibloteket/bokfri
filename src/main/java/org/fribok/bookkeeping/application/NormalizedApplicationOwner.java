@@ -536,6 +536,21 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Expands only a template reviewed for this selection and still present unchanged. */
+        public NormalizedVoucherTemplate.Applied previewVoucherTemplate(
+                AccountingDefinitionReview review, Template template, java.util.Set<Integer> existingAccounts)
+                throws SQLException {
+            if (review == null || review.selection() != this || !review.templates().contains(template)) {
+                throw new IllegalArgumentException("Den granskade mallen tillhör inte detta val.");
+            }
+            return readSelection(connection -> {
+                if (!new NormalizedAccountingDefinitions(connection, company.id()).templates().contains(template)) {
+                    throw new IllegalArgumentException("Mallen har ändrats. Läs in den igen.");
+                }
+                return NormalizedVoucherTemplate.apply(template, existingAccounts);
+            });
+        }
+
         /** Expands only a distribution reviewed for this selection and still present unchanged. */
         public NormalizedAutoDistribution.Applied previewAutoDistribution(
                 AccountingDefinitionReview review, Distribution distribution, NormalizedManualVoucherCommands.Row trigger)

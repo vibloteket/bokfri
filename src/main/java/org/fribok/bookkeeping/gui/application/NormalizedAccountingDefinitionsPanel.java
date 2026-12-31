@@ -47,6 +47,9 @@ final class NormalizedAccountingDefinitionsPanel extends JPanel {
     NormalizedAccountingDefinitionsPanel() {
         super(new BorderLayout());
         setName("workspace-accounting-definitions");
+        kind.setName("definitions-kind"); choices.setName("definitions-choices");
+        load.setName("definitions-load"); create.setName("definitions-create");
+        edit.setName("definitions-edit"); delete.setName("definitions-delete"); status.setName("definitions-status");
         var actions = new JPanel();
         for (var item : new JComponent[] {kind, load, choices, create, edit, delete}) actions.add(item);
         add(actions, BorderLayout.NORTH);
@@ -126,6 +129,7 @@ final class NormalizedAccountingDefinitionsPanel extends JPanel {
         if (distribution != null) for (var row : distribution.rows()) model.addRow(new Object[] {row.account(),
                 row.description(), row.percentage(), row.debit(), row.credit(), row.project(), row.resultUnit()});
         var table = new JTable(model);
+        table.setName("definitions-rows");
         table.putClientProperty("terminateEditOnFocusLost", true);
         table.setPreferredScrollableViewportSize(new java.awt.Dimension(650, 200));
         if (template) {
@@ -145,6 +149,7 @@ final class NormalizedAccountingDefinitionsPanel extends JPanel {
         var buttons = new JPanel();
         var plus = new JButton(text("add"));
         var minus = new JButton(text("remove"));
+        plus.setName("definitions-add-row"); minus.setName("definitions-remove-row");
         plus.addActionListener(event -> model.addRow(new Object[keys.length]));
         minus.addActionListener(event -> {
             if (table.isEditing()) table.getCellEditor().cancelCellEditing();
@@ -194,6 +199,7 @@ final class NormalizedAccountingDefinitionsPanel extends JPanel {
     }
     private static void field(JPanel panel, String key, JTextField input) {
         var label = new JLabel(text(key));
+        input.setName("definitions-field-" + key);
         label.setLabelFor(input);
         panel.add(label);
         panel.add(input);
