@@ -221,6 +221,71 @@ class NormalizedApplicationPaymentJournalGuiTest {
         }
     }
 
+    @Test
+    void editsUnpostedPaymentsAtomicallyAndPreservesIdentityAcrossBothDirections(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("edit-payment") + ";shutdown=true";
+        long[] invoiceIds = seed(url);
+        var values = org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Direction.values();
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "SA", ""), CLOCK)) {
+            var active = owner.select(71, 11);
+            for (int i = 0; i < values.length; i++) {
+                var direction = values[i];
+                var original = new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Draft(direction,
+                        DATE, "Original", List.of(new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService
+                                .Allocation(invoiceIds[i], new BigDecimal("25"), null)));
+                active.registerPayment(active.previewPayment(original));
+                var review = active.unbookedPayments(direction);
+                var source = review.payments().getFirst();
+                var input = active.unbookedPaymentInput(review, source);
+                var replacement = new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Draft(direction,
+                        DATE, "Edited", List.of(new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService
+                                .Allocation(input.allocations().getFirst().invoiceId(), new BigDecimal("35"), null)));
+                var expected = active.previewUnbookedPaymentEdit(review, source, replacement);
+                assertThat(expected.payment().paymentNumber()).isEqualTo(source.number());
+                assertThat(expected.payment().lines().getFirst().invoice().outstanding()).isEqualByComparingTo("100");
+                assertThat(active.unbookedPayments(direction).payments().getFirst()).isEqualTo(source);
+                String table = direction == org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Direction.IN
+                        ? "inpayment_row" : "outpayment_row";
+                try (var db = DriverManager.getConnection(url, "SA", ""); var sql = db.createStatement()) {
+                    sql.execute("ALTER TABLE " + table + " ADD CONSTRAINT TEST_EDIT_VALUE CHECK(value < 30)");
+                }
+                org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class,
+                        () -> active.confirmUnbookedPaymentEdit(expected));
+                assertThat(active.unbookedPayments(direction).payments().getFirst()).isEqualTo(source);
+                try (var db = DriverManager.getConnection(url, "SA", ""); var sql = db.createStatement()) {
+                    sql.execute("ALTER TABLE " + table + " DROP CONSTRAINT TEST_EDIT_VALUE");
+                }
+                var fresh = active.previewUnbookedPaymentEdit(review, source, replacement);
+                active.confirmUnbookedPaymentEdit(fresh);
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                        () -> active.confirmUnbookedPaymentEdit(fresh));
+                var changed = active.unbookedPayments(direction).payments().getFirst();
+                assertThat(changed.id()).isEqualTo(source.id());
+                assertThat(changed.number()).isEqualTo(source.number());
+                assertThat(changed.accounts()).isEqualTo(source.accounts());
+                assertThat(changed.rows().getFirst().amount()).isEqualByComparingTo("35");
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                        () -> active.previewUnbookedPaymentEdit(review, source, replacement));
+                var journal = direction == org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Direction.IN
+                        ? org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService.Direction.IN
+                        : org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService.Direction.OUT;
+                active.postPaymentJournal(active.previewPaymentJournal(journal, DATE, DATE));
+                assertThat(active.unbookedPayments(direction).payments()).isEmpty();
+            }
+        }
+        try (var db = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            assertThat(new NormalizedInvoiceStore(db).inpaymentSum(71, 7)).isEqualByComparingTo("35");
+            assertThat(new NormalizedOutpaymentStore(db).outpaymentSum(71, 8)).isEqualByComparingTo("35");
+            var accounting = new NormalizedAccountingStore(db, CLOCK);
+            var company = accounting.getCompanies().stream().filter(c -> c.getId() == 71).findFirst().orElseThrow();
+            accounting.setCurrentCompany(company);
+            var vouchers = accounting.getVouchers(accounting.getYears().getFirst());
+            assertThat(vouchers).hasSize(2);
+            verify(vouchers.stream().filter(v -> v.getNumber() == 1).findFirst().orElseThrow(), 1510, "-35", "35");
+            verify(vouchers.stream().filter(v -> v.getNumber() == 2).findFirst().orElseThrow(), 2440, "35", "-35");
+        }
+    }
+
     private static void verify(SSVoucher voucher, int control, String movement, String cash) {
         assertThat(voucher.getRows()).hasSize(2).anySatisfy(row -> {
             assertThat(row.getAccountNr()).isEqualTo(control);

@@ -46,6 +46,7 @@ import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceC
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.payment.NormalizedUnbookedPaymentDeletion;
+import org.fribok.bookkeeping.service.payment.NormalizedUnbookedPaymentEdit;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
 import org.fribok.bookkeeping.service.stock.NormalizedStockCorrection;
 import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount;
@@ -408,6 +409,52 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         .delete(year.from(), year.to(), payment);
                 return null;
             });
+        }
+
+        /** Single-use edit proposal bound to its company, year and exact payment graph. */
+        public final class PaymentEditReview {
+            private final NormalizedUnbookedPaymentEdit.Proposal proposal;
+            private boolean used;
+            private PaymentEditReview(NormalizedUnbookedPaymentEdit.Proposal proposal) { this.proposal = proposal; }
+            public NormalizedPaymentRegistrationService.Preview payment() { return proposal.payment(); }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public NormalizedPaymentRegistrationService.Draft unbookedPaymentInput(PaymentDeletionReview review,
+                NormalizedUnbookedPaymentDeletion.Payment source) throws SQLException {
+            requireReviewedPayment(review, source);
+            return readSelection(connection -> paymentEditor(connection, review.direction).input(source));
+        }
+
+        public PaymentEditReview previewUnbookedPaymentEdit(PaymentDeletionReview review,
+                NormalizedUnbookedPaymentDeletion.Payment source, NormalizedPaymentRegistrationService.Draft draft)
+                throws SQLException {
+            requireReviewedPayment(review, source);
+            return readSelection(connection -> new PaymentEditReview(paymentEditor(connection, review.direction)
+                    .preview(source, draft)));
+        }
+
+        public void confirmUnbookedPaymentEdit(PaymentEditReview expected) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            writeSelection(true, connection -> {
+                if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                expected.used = true;
+                yearAccounting(connection, this, company.id());
+                paymentEditor(connection, expected.proposal.draft().direction()).confirm(expected.proposal);
+                return null;
+            });
+        }
+
+        private void requireReviewedPayment(PaymentDeletionReview review, NormalizedUnbookedPaymentDeletion.Payment source) {
+            if (review.selection() != this || !review.payments().contains(source)) {
+                throw new IllegalArgumentException("Betalningen tillhör inte det granskade företagsvalet.");
+            }
+        }
+
+        private NormalizedUnbookedPaymentEdit paymentEditor(Connection connection,
+                NormalizedPaymentRegistrationService.Direction direction) throws SQLException {
+            yearAccounting(connection, this, company.id());
+            return new NormalizedUnbookedPaymentEdit(connection, clock, company.id(), year.id(), year.from(), year.to(), direction);
         }
 
         /** Previews the exact journal in this lease without persisting any changes. */
