@@ -67,7 +67,7 @@ public final class NormalizedStockDocumentStore {
     }
 
     public enum HistoryKind {
-        INVENTORY(Kind.INVENTORY), OUTDELIVERY(Kind.OUT);
+        INVENTORY(Kind.INVENTORY), OUTDELIVERY(Kind.OUT), INDELIVERY(Kind.IN);
 
         private final Kind kind;
         HistoryKind(Kind kind) { this.kind = kind; }

@@ -1221,7 +1221,21 @@ class NormalizedApplicationWorkspaceGuiTest {
             assertEquals(before, f.snapshot());
             apply(ui, 71, 11);
             loaded(ui, 71, 1);
-            previewInventory(ui, "3");
+            waitFor(() -> edt(() -> find(ui.workspace, "inventory-count-add").isEnabled()));
+            edt(() -> {
+                ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                        .setSelectedComponent(find(ui.workspace, "workspace-inventory-count"));
+                text(ui.workspace, "inventory-count-date", "2026-03-05");
+                text(ui.workspace, "inventory-count-article", "ITEM");
+                text(ui.workspace, "inventory-count-counted", "3");
+                click(ui.workspace, "inventory-count-add");
+                text(ui.workspace, "inventory-count-article", "ITEM-2");
+                text(ui.workspace, "inventory-count-counted", "6");
+                click(ui.workspace, "inventory-count-add");
+                click(ui.workspace, "inventory-count-preview");
+                return null;
+            });
+            waitFor(() -> edt(() -> find(ui.workspace, "inventory-count-confirm").isEnabled()));
             edt(() -> {
                 click(ui.workspace, "inventory-count-confirm");
                 assertFalse(find(ui.workspace, "inventory-count-confirm").isEnabled());
@@ -1229,8 +1243,9 @@ class NormalizedApplicationWorkspaceGuiTest {
             });
             waitFor(() -> edt(() -> ((javax.swing.JLabel) find(ui.workspace, "inventory-count-status"))
                     .getText().startsWith("Inventering 1 sparades.")));
-            assertEquals("2", f.value("SELECT stock_quantity FROM inventory_row"));
-            assertEquals("1", f.value("SELECT change_quantity FROM inventory_row"));
+            assertEquals("2", f.value("SELECT stock_quantity FROM inventory_row WHERE product_number='ITEM'"));
+            assertEquals("1", f.value("SELECT change_quantity FROM inventory_row WHERE product_number='ITEM'"));
+            assertEquals("6", f.value("SELECT change_quantity FROM inventory_row WHERE product_number='ITEM-2'"));
             var after = f.snapshot();
             after.put("INVENTORY", before.get("INVENTORY"));
             after.put("INVENTORY_ROW", before.get("INVENTORY_ROW"));

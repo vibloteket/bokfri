@@ -39,6 +39,9 @@ final class NormalizedCompanyDeletion {
             if (tables.next()) delete(connection, "DELETE FROM purchase_receipt WHERE company_id=?", companyId);
         }
         document(connection, companyId, "purchase_order", "purchase_order_id", "row", "default_account", "address");
+        try (var tables = connection.getMetaData().getTables(null, "PUBLIC", "STOCK_CORRECTION", null)) {
+            if (tables.next()) delete(connection, "DELETE FROM stock_correction WHERE company_id=?", companyId);
+        }
         for (String stock : List.of("indelivery", "outdelivery", "inventory")) {
             document(connection, companyId, stock, stock + "_id", "row");
         }

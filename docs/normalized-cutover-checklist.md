@@ -497,16 +497,16 @@ fail-closed repository boundaries, not a new claim of complete business validati
   read-only company selection, listing physical, reserved, available and ordered
   quantities for stock articles including expired ones. Missing or duplicate
   article numbers show no counts; no inventory adjustment is available here.
-- [x] The guarded selection previews a physical count for one active stock
-  article without writing. Confirmation rechecks stock and numbering in a
-  serializable transaction and saves the previous balance and count difference.
-  Reservations, purchase orders and accounting are unchanged. In **Ny inventering**,
-  review the previous balance, counted quantity and difference before confirming.
-  Edits or a selection change clear the review.
-- [x] **Lagerhistorik** lists saved inventories and outbound delivery headers
-  for the active company, across accounting years. Rows are read by document
-  type and SQL ID and show saved quantities, including missing values. No stock
-  or document writes are available here.
+- [x] **Ny inventering** previews one physical count document with distinct
+  active stock articles. Confirmation rechecks all balances and numbering, then
+  saves each prior balance and difference atomically. Edits or a selection
+  change clear the review. Reservations, purchase orders and accounting are unchanged.
+- [x] **Lagerhistorik** lists saved inventories and deliveries by company, type
+  and SQL ID. A separate confirmation can reverse the net physical effect of a
+  count or standalone delivery against current stock. V26 links the adjustment
+  to its unchanged source in both directions. The review requires a reason and
+  a date in the active accounting year, rejects known order receipts and repeat
+  reversals, and never reconstructs missing historical allocations.
 - [x] The guarded selection previews a standalone outbound delivery and saves
   it only after rechecking stock and numbering in a serializable transaction.
   Repeated article rows count together against physical and available stock, but

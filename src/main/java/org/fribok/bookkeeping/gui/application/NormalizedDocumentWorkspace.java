@@ -108,7 +108,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         openingBalances = new NormalizedOpeningBalancesPanel();
         paymentJournals = new NormalizedPaymentJournalPanel();
         supplierContacts = new NormalizedSupplierContactsPanel();
-        stockHistory = new NormalizedStockHistoryPanel();
+        stockHistory = new NormalizedStockHistoryPanel(this::refreshStockViews);
         stockHistory.addPropertyChangeListener("busy", event -> controls());
         stockOverview = new NormalizedStockOverviewPanel();
         stockOverview.addPropertyChangeListener("busy", event -> controls());
