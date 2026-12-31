@@ -67,6 +67,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton yearDates = new JButton(text("yeardates"));
     private final JButton deleteYear = new JButton(text("yeardelete"));
+    private final JButton deleteCompany = new JButton(text("companydelete"));
     private final NormalizedYearCreationPanel yearCreation;
     private final NormalizedCompanyCreationPanel companyCreation;
     private final NormalizedManualVoucherPanel vouchers;
@@ -221,6 +222,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         var actions = new JPanel();
         actions.add(createInvoice);
         actions.add(companyContact);
+        actions.add(deleteCompany);
+        deleteCompany.setName("workspace-company-delete");
+        deleteCompany.addActionListener(event -> deleteCompany());
         actions.add(yearDates);
         actions.add(deleteYear);
         deleteYear.setName("workspace-year-delete");
@@ -418,6 +422,62 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             }
         });
         dialog.setVisible(true);
+    }
+
+    private void deleteCompany() {
+        var choice = (CompanyChoice) companies.getSelectedItem();
+        if (!available() || choice == null || choice.value() == null || !choice.value().years().isEmpty()
+                || selected != null && selected.company().id() == choice.value().id()) return;
+        busy = true;
+        long request = ++revision;
+        controls();
+        new SwingWorker<NormalizedApplicationOwner.EmptyCompanyDeletionReview, Void>() {
+            @Override protected NormalizedApplicationOwner.EmptyCompanyDeletionReview doInBackground() throws Exception {
+                return application.previewEmptyCompanyDeletion(choice.value());
+            }
+            @Override protected void done() {
+                if (closed || request != revision) return;
+                busy = false;
+                controls();
+                try {
+                    var review = get();
+                    if (!available() || companies.getSelectedItem() != choice) return;
+                    String summary = text("companydeleteconfirm") + "\n" + review.companyId() + " / "
+                            + literal(review.name()) + "\n" + text("companydeleteidentity") + " "
+                            + literal(review.corporateId()) + " / " + literal(review.vatNumber());
+                    if (javax.swing.JOptionPane.showConfirmDialog(NormalizedDocumentWorkspace.this, summary,
+                                    text("companydelete"), javax.swing.JOptionPane.OK_CANCEL_OPTION,
+                                    javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.OK_OPTION
+                            || !available() || request != revision || companies.getSelectedItem() != choice) return;
+                    commitCompanyDeletion(review);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt(); status.setText(text("companydeletefailed"));
+                } catch (ExecutionException failed) {
+                    status.setText(text("companydeletefailed") + " " + failed.getCause().getMessage());
+                }
+                controls();
+            }
+        }.execute();
+    }
+
+    private void commitCompanyDeletion(NormalizedApplicationOwner.EmptyCompanyDeletionReview review) {
+        busy = true;
+        long request = ++revision;
+        controls();
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws Exception { application.deleteEmptyCompany(review); return null; }
+            @Override protected void done() {
+                if (closed || request != revision) return;
+                busy = false;
+                boolean saved = false;
+                try { get(); saved = true; }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); status.setText(text("companydeletefailed")); }
+                catch (ExecutionException failure) { status.setText(text("companydeletefailed") + " " + failure.getCause().getMessage()); }
+                checkHealth();
+                controls();
+                if (saved && !closed && !blocked) reload();
+            }
+        }.execute();
     }
 
     private void deleteYear() {
@@ -853,6 +913,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
         var company = (CompanyChoice) companies.getSelectedItem();
+        deleteCompany.setEnabled(active && company != null && company.value() != null
+                && company.value().years().isEmpty()
+                && (selected == null || selected.company().id() != company.value().id()));
         var year = (YearChoice) years.getSelectedItem();
         apply.setEnabled(
                 active

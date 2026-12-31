@@ -16,6 +16,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Radera oanvänt räkenskapsår i skyddat format 3-läge**: Granska och bekräfta borttagning av senaste obokförda året och dess kontoplan; bokföring, balans, budget, momsevidens eller företagsdokument blockerar (#463).
 - **Räkenskapsår i skyddat format 3-läge**: Granska och utöka datumen för det senaste obokförda året utan budget, ingående balans eller momsevidens; välj året på nytt efter ändringen (#463).
 - **Kontoborttagning i skyddat format 3-läge**: Granska och ta bort ett oanvänt konto endast i senaste obokförda året; bokföring, momsevidens och referenser i hela databasen blockerar borttagning (#463).
+- **Borttagning av tomt företag i skyddat format 3-läge**: Granska och ta bort ett företag utan räkenskapsår eller andra företagsposter. Befintliga register, inställningsrader och historik blockerar borttagningen (#463).
 - **Migrerade periodiska serier i skyddat format 3-läge**: Granska och flytta entydigt väntande delfakturors datum framåt utan att skriva om mallar, utfärdade delar eller skapade fakturor (#460).
 - **Periodiska serier i skyddat format 3-läge**: Skapa och redigera manuella fakturamallar, schemalägg framtida delar och avsluta serier utan att ändra redan genererade fakturor (#460).
 - **Offerter i skyddat format 3-läge**: Lista, visa, skapa, redigera, kopiera och ta bort offerter utan lager- eller bokföringsändringar (#454).

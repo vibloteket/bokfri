@@ -1941,6 +1941,87 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    /** Owner-bound, single-use deletion review for one company without any child rows. */
+    public final class EmptyCompanyDeletionReview {
+        private final NormalizedApplicationOwner owner = NormalizedApplicationOwner.this;
+        private final org.fribok.bookkeeping.dataformat.NormalizedEmptyCompanyDeletion.Plan plan;
+        private boolean used;
+        private EmptyCompanyDeletionReview(org.fribok.bookkeeping.dataformat.NormalizedEmptyCompanyDeletion.Plan plan) {
+            this.plan = plan;
+        }
+        public int companyId() { return plan.company(); }
+        public String name() { return plan.name(); }
+        public String corporateId() { return plan.corporateId(); }
+        public String vatNumber() { return plan.vatNumber(); }
+    }
+
+    /** Reviews an explicit company choice; never changes the active company/year selection. */
+    public EmptyCompanyDeletionReview previewEmptyCompanyDeletion(Company choice) throws SQLException {
+        Objects.requireNonNull(choice, "explicit company choice");
+        synchronized (gate) {
+            requireAvailable();
+            requireNotCurrentCompany(choice.id());
+            if (!choice.years().isEmpty()) throw new IllegalArgumentException("Företaget har räkenskapsår.");
+            try (var connection = openValidated()) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var plan = new org.fribok.bookkeeping.dataformat.NormalizedEmptyCompanyDeletion(connection)
+                            .preview(choice.id());
+                    if (!Objects.equals(choice.name(), plan.name())) throw new IllegalArgumentException("Företaget har ändrats. Läs in listan igen.");
+                    connection.rollback();
+                    requireAvailable();
+                    return new EmptyCompanyDeletionReview(plan);
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            }
+        }
+    }
+
+    /** Deletes only a still-empty reviewed company. Uncertain commit blocks the owner. */
+    public void deleteEmptyCompany(EmptyCompanyDeletionReview review) throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            if (review == null || review.owner != this || review.used)
+                throw new IllegalArgumentException("Granskningen tillhör inte denna ägare eller har redan använts.");
+            requireNotCurrentCompany(review.companyId());
+            review.used = true;
+            var connection = openValidated();
+            boolean committing = false, committed = false;
+            Throwable failure = null;
+            try {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                new org.fribok.bookkeeping.dataformat.NormalizedEmptyCompanyDeletion(connection).confirm(review.plan);
+                committing = true;
+                connection.commit();
+                committed = true;
+            } catch (SQLException | RuntimeException | Error error) {
+                failure = error;
+                if (committing && !committed) blocked = true;
+                rollback(connection, error);
+                throw error;
+            } finally {
+                try { connection.close(); }
+                catch (SQLException close) {
+                    if (failure != null) failure.addSuppressed(close);
+                    else if (committed) org.slf4j.LoggerFactory.getLogger(NormalizedApplicationOwner.class)
+                            .warn("Company deletion committed but connection close failed; do not retry", close);
+                    else throw close;
+                }
+            }
+        }
+    }
+
+    private void requireNotCurrentCompany(int companyId) throws SQLException {
+        synchronized (state) {
+            if (current != null && current.company().id() == companyId)
+                throw new SQLException("Det aktiva företaget kan inte tas bort.");
+        }
+    }
+
     private static CompanyDraft validateCompanyDraft(CompanyDraft input) {
         Objects.requireNonNull(input, "company draft");
         String name = companyText(input.name(), 255);
