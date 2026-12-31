@@ -44,6 +44,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
     private final JTextField paymentDate = new JTextField();
     private final JTextField paymentText = new JTextField();
     private final JButton reviewPayment = new JButton(text("reviewpayment"));
+    private final JButton deletePayment = new JButton(text("deletepayment"));
     private final JButton savePayment = new JButton(text("savepayment"));
     private PaymentRegistrationPreview paymentToken;
     private Selection selection;
@@ -88,6 +89,9 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         savePayment.setName("payment-registration-save");
         actions.add(reviewPayment);
         actions.add(savePayment);
+        actions.add(deletePayment);
+        deletePayment.setName("payment-registration-delete");
+        deletePayment.addActionListener(event -> deletePayment());
         var footer = new JPanel(new BorderLayout());
         allocationList.setName("payment-registration-allocations");
         allocationList.setVisibleRowCount(2);
@@ -219,6 +223,37 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
                 GuiNumbers.parse(amount.getText()), null);
     }
 
+    private record PaymentChoice(org.fribok.bookkeeping.service.payment.NormalizedUnbookedPaymentDeletion.Payment value) {
+        @Override public String toString() { return value.number() + " | " + value.date() + " | " + oneLine(value.text()); }
+    }
+
+    private void deletePayment() {
+        if (!available()) return;
+        var lease = selection;
+        var family = (Choice) direction.getSelectedItem();
+        var chosenDirection = NormalizedPaymentRegistrationService.Direction.valueOf(family.direction().name());
+        run(() -> lease.unbookedPayments(chosenDirection), review -> {
+            if (review.payments().isEmpty()) {
+                status.setText(text("deleteempty"));
+                return;
+            }
+            var choices = review.payments().stream().map(PaymentChoice::new).toArray(PaymentChoice[]::new);
+            var chosen = (PaymentChoice) JOptionPane.showInputDialog(this, text("deletechoose"), text("deletepayment"),
+                    JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (chosen == null || selection != lease || !available() || direction.getSelectedItem() != family) return;
+            var summary = new StringBuilder(text("deleteconfirm")).append('\n').append(chosen);
+            for (var row : chosen.value().rows()) summary.append('\n').append(row.invoice()).append(" | ")
+                    .append(row.amount()).append(' ').append(oneLine(row.currency()));
+            var area = new JTextArea(summary.toString(), 10, 52);
+            area.setEditable(false);
+            if (JOptionPane.showConfirmDialog(this, new JScrollPane(area), text("deletepayment"),
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
+                    || selection != lease || !available() || direction.getSelectedItem() != family) return;
+            run(() -> { lease.deleteUnbookedPayment(review, chosen.value()); return true; },
+                    deleted -> status.setText(text("deletesaved")));
+        });
+    }
+
     private void savePayment() {
         if (!available() || paymentToken == null) return;
         var accepted = paymentToken;
@@ -325,6 +360,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         reviewPayment.setEnabled(active && !paymentDate.getText().isBlank() && !paymentText.getText().isBlank()
                 && (enteredLine || !allocations.isEmpty() && invoice.getText().isBlank() && amount.getText().isBlank()));
         savePayment.setEnabled(active && paymentToken != null);
+        deletePayment.setEnabled(active);
     }
 
     @Override public void close() {

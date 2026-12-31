@@ -189,6 +189,38 @@ class NormalizedApplicationPaymentJournalGuiTest {
         }
     }
 
+    @Test
+    void deletesOnlyReviewedUnpostedPaymentsAndKeepsTheirNumbers(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("delete-payment") + ";shutdown=true";
+        long[] ids = seed(url);
+        var direction = org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Direction.IN;
+        var draft = new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Draft(direction,
+                DATE, "Payment", List.of(new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService
+                        .Allocation(ids[0], new BigDecimal("25"), null)));
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "SA", ""), CLOCK)) {
+            var active = owner.select(71, 11);
+            active.registerPayment(active.previewPayment(draft));
+            var review = active.unbookedPayments(direction);
+            var first = review.payments().getFirst();
+            active.deleteUnbookedPayment(review, first);
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> active.deleteUnbookedPayment(review, first));
+            var fresh = active.previewPayment(draft);
+            assertThat(fresh.payment().paymentNumber()).isEqualTo(2);
+            assertThat(fresh.payment().lines().getFirst().invoice().outstanding()).isEqualByComparingTo("100");
+            active.registerPayment(fresh);
+            var stale = active.unbookedPayments(direction);
+            active.postPaymentJournal(active.previewPaymentJournal(
+                    org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService.Direction.IN, DATE, DATE));
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> active.deleteUnbookedPayment(stale, stale.payments().getFirst()));
+            assertThat(active.unbookedPayments(direction).payments()).isEmpty();
+        }
+        try (var db = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            assertThat(new NormalizedInvoiceStore(db).inpaymentSum(71, 7)).isEqualByComparingTo("25");
+        }
+    }
+
     private static void verify(SSVoucher voucher, int control, String movement, String cash) {
         assertThat(voucher.getRows()).hasSize(2).anySatisfy(row -> {
             assertThat(row.getAccountNr()).isEqualTo(control);
