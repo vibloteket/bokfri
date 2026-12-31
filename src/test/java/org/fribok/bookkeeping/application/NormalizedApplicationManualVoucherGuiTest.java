@@ -362,6 +362,139 @@ class NormalizedApplicationManualVoucherGuiTest {
         }
     }
 
+    @Test
+    void reviewedAutomaticDistributionBecomesExplicitDraftBeforePosting() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var host = new Host(f)) {
+            var lease = edt(() -> host.workspace.selection().orElseThrow());
+            var review = lease.accountingDefinitions();
+            lease.saveAutoDistribution(review, null,
+                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Distribution(
+                            1910, "Sale", null, java.util.List.of(
+                            new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.DistributionRow(
+                                    0, 3010, null, new java.math.BigDecimal("-100"), null, null, null, null))));
+            var before = f.snapshot();
+            host.fill();
+            edt(() -> { table(host.frame).setRowSelectionInterval(1, 1); button(host.frame, "voucher-create-remove").doClick();
+                table(host.frame).setRowSelectionInterval(0, 0); return null; });
+            var cancelled = distributionResponse(host.frame, javax.swing.JOptionPane.CANCEL_OPTION);
+            try {
+                await(() -> status(host.frame).getText().equals(SSBundle.getBundle().getString("normalized.vouchercreate.distributioncancelled")));
+            } finally { edt(() -> { cancelled.stop(); return null; }); }
+            assertEquals(1, edt(() -> table(host.frame).getRowCount()));
+            assertEquals(before, f.snapshot());
+            var timer = distributionResponse(host.frame, javax.swing.JOptionPane.OK_OPTION);
+            try {
+                await(() -> status(host.frame).getText().equals(SSBundle.getBundle().getString("normalized.vouchercreate.distributionadded")));
+            } finally { edt(() -> { timer.stop(); return null; }); }
+            assertEquals(before, f.snapshot());
+            assertEquals(2, edt(() -> table(host.frame).getRowCount()));
+            assertTrue(edt(() -> table(host.frame).getValueAt(1, 0).toString().startsWith("3010 :")));
+            assertEquals(0, new java.math.BigDecimal("125.50").compareTo(
+                    (java.math.BigDecimal) edt(() -> table(host.frame).getValueAt(1, 2))));
+            click(host.frame, "voucher-create-preview");
+            await(() -> button(host.frame, "voucher-create-post").isEnabled());
+            click(host.frame, "voucher-create-post");
+            host.posted();
+            assertEquals(1, NormalizedApplicationManualVoucherTest.count(f, 11));
+        }
+    }
+
+    @Test
+    void missingDistributionAccountDoesNotPartiallyChangeDraft() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var host = new Host(f)) {
+            var lease = edt(() -> host.workspace.selection().orElseThrow());
+            lease.saveAutoDistribution(lease.accountingDefinitions(), null,
+                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Distribution(
+                            1910, "Missing", null, java.util.List.of(
+                            new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.DistributionRow(
+                                    0, 9999, null, new java.math.BigDecimal("-100"), null, null, null, null))));
+            host.fill();
+            var before = f.snapshot();
+            edt(() -> { table(host.frame).setRowSelectionInterval(0, 0); button(host.frame, "voucher-create-distribute").doClick(); return null; });
+            await(() -> status(host.frame).getText().contains("9999"));
+            assertEquals(before, f.snapshot());
+            assertEquals(2, edt(() -> table(host.frame).getRowCount()));
+            assertEquals("125.50", edt(() -> table(host.frame).getValueAt(0, 1)));
+            assertEquals("125.50", edt(() -> table(host.frame).getValueAt(1, 2)));
+            assertFalse(edt(() -> button(host.frame, "voucher-create-post").isEnabled()));
+        }
+    }
+
+    @Test
+    void templateKeepsExistingRowsReusesBlankAndRequiresSeparatePost() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var host = new Host(f)) {
+            var lease = edt(() -> host.workspace.selection().orElseThrow());
+            lease.saveVoucherTemplate(lease.accountingDefinitions(), null,
+                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template("Sale", "Template description", null,
+                            java.util.List.of(
+                                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.TemplateRow(0, 1910, true),
+                                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.TemplateRow(1, 3010, false))));
+            host.fill();
+            edt(() -> {
+                table(host.frame).setRowSelectionInterval(1, 1);
+                button(host.frame, "voucher-create-remove").doClick();
+                button(host.frame, "voucher-create-add").doClick();
+                return null;
+            });
+            var before = f.snapshot();
+            var timer = edt(() -> {
+                var t = new javax.swing.Timer(30, event -> {
+                    for (var window : java.awt.Window.getWindows()) {
+                        if (window instanceof javax.swing.JDialog dialog && dialog.isShowing()
+                                && dialog.getTitle().equals(SSBundle.getBundle().getString("normalized.vouchercreate.template"))) {
+                            for (var child : dialog.getContentPane().getComponents()) {
+                                if (child instanceof javax.swing.JOptionPane pane) {
+                                    if (pane.getWantsInput()) pane.setInputValue(pane.getSelectionValues()[0]);
+                                    pane.setValue(javax.swing.JOptionPane.OK_OPTION);
+                                }
+                            }
+                        }
+                    }
+                });
+                t.start();
+                button(host.frame, "voucher-create-template").doClick();
+                return t;
+            });
+            try {
+                await(() -> status(host.frame).getText().equals(SSBundle.getBundle().getString("normalized.vouchercreate.templateadded")));
+            } finally { edt(() -> { timer.stop(); return null; }); }
+            assertEquals(before, f.snapshot());
+            assertEquals("Template description", edt(() -> field(host.frame, "voucher-create-description").getText()));
+            assertEquals(2, edt(() -> table(host.frame).getRowCount()));
+            assertEquals("125.50", edt(() -> table(host.frame).getValueAt(0, 1)));
+            assertTrue(edt(() -> table(host.frame).getValueAt(1, 0).toString().startsWith("3010 :")));
+            assertEquals(0, java.math.BigDecimal.ZERO.compareTo(
+                    (java.math.BigDecimal) edt(() -> table(host.frame).getValueAt(1, 2))));
+            edt(() -> { table(host.frame).setValueAt("125.50", 1, 2); return null; });
+            click(host.frame, "voucher-create-preview");
+            await(() -> button(host.frame, "voucher-create-post").isEnabled());
+            click(host.frame, "voucher-create-post");
+            host.posted();
+            assertEquals(1, NormalizedApplicationManualVoucherTest.count(f, 11));
+        }
+    }
+
+    private static javax.swing.Timer distributionResponse(JFrame frame, int response) throws Exception {
+        return edt(() -> {
+            var timer = new javax.swing.Timer(30, event -> {
+                for (var window : java.awt.Window.getWindows()) {
+                    if (window instanceof javax.swing.JDialog dialog && dialog.isShowing()
+                            && dialog.getTitle().equals(SSBundle.getBundle().getString("normalized.vouchercreate.distribute"))) {
+                        for (var child : dialog.getContentPane().getComponents()) {
+                            if (child instanceof javax.swing.JOptionPane pane) pane.setValue(response);
+                        }
+                    }
+                }
+            });
+            timer.start();
+            button(frame, "voucher-create-distribute").doClick();
+            return timer;
+        });
+    }
+
     private static final class Host implements AutoCloseable {
         final NormalizedApplicationOwner owner;
         final JFrame frame;
