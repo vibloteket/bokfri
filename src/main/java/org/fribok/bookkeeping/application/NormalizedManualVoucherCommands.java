@@ -430,6 +430,7 @@ public final class NormalizedManualVoucherCommands implements AutoCloseable {
                 }
             }
         }
+        org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter.requireNoPaymentJournalLinks(connection, "voucher_id", id);
         requireStandalone(connection, number);
         List<Row> result = new ArrayList<>();
         try (var query =
