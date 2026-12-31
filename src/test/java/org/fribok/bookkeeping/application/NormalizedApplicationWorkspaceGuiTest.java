@@ -2620,6 +2620,54 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void yearDateExpansionRequiresReviewAndClearsOldSelection() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(); var ui = new Host(f)) {
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            var previous = edt(() -> ui.workspace.selection().orElseThrow());
+            var before = f.snapshot();
+            var timer = edt(() -> {
+                var t = new Timer(30, event -> {
+                    for (var window : java.awt.Window.getWindows()) {
+                        if (window instanceof JDialog dialog && dialog.isShowing()
+                                && dialog.getTitle().equals(se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle()
+                                        .getString("normalized.workspace.yeardates"))) {
+                            for (var child : dialog.getContentPane().getComponents()) {
+                                if (child instanceof JOptionPane pane) {
+                                    var first = find(pane, "year-dates-from");
+                                    var last = find(pane, "year-dates-to");
+                                    if (first instanceof JTextField field && last instanceof JTextField end) {
+                                        field.setText("2025-12-01");
+                                        end.setText("2027-01-31");
+                                    }
+                                    pane.setValue(JOptionPane.OK_OPTION);
+                                }
+                            }
+                        }
+                    }
+                });
+                t.start();
+                button(ui, "year-dates").doClick();
+                return t;
+            });
+            try {
+                waitFor(() -> edt(() -> !ui.workspace.isBusy() && ui.workspace.selection().isEmpty()
+                        && combo(ui, "year").getItemCount() > 1
+                        && combo(ui, "year").getItemAt(1).toString().contains("2025-12-01 - 2027-01-31")));
+            } finally { edt(() -> { timer.stop(); return null; }); }
+            assertFalse(previous.isActive());
+            var after = f.snapshot();
+            assertNotEquals(before.get("ACCOUNTING_YEAR"), after.get("ACCOUNTING_YEAR"));
+            after.put("ACCOUNTING_YEAR", before.get("ACCOUNTING_YEAR"));
+            assertEquals(before, after);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            assertEquals(java.time.LocalDate.of(2025, 12, 1), edt(() -> ui.workspace.selection().orElseThrow().year().from()));
+        }
+    }
+
+    @Test
     void bankFeeGuiConfirmsAndCanRemoveUnpostedDifference() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
             NormalizedPaymentBankFeeTest.prepare(f);
