@@ -418,7 +418,8 @@ public final class NormalizedSaleDocumentStore {
                 sale.getCustomerName(), sale.getOurContactPerson(), sale.getYourContactPerson(),
                 sale.getStoredDelayInterest(), sale.getCurrency() == null ? null : sale.getCurrency().getName(),
                 sale instanceof SSOrder order ? order.getStoredCurrencyRate()
-                        : ((SSTender) sale).getStoredCurrencyRate(),
+                        : sale instanceof SSTender tender ? tender.getStoredCurrencyRate()
+                        : ((se.swedsoft.bookkeeping.data.SSInvoice) sale).getCurrencyRate(),
                 sale.getPaymentTerm() == null ? null : sale.getPaymentTerm().getName(),
                 sale.getDeliveryTerm() == null ? null : sale.getDeliveryTerm().getName(),
                 sale.getDeliveryWay() == null ? null : sale.getDeliveryWay().getName(),
@@ -428,9 +429,12 @@ public final class NormalizedSaleDocumentStore {
         if (sale instanceof SSOrder order) {
             values.addAll(Arrays.asList(order.getYourOrderNumber(), order.getEstimatedDelivery(), order.getInvoiceNr(),
                     order.getPeriodicInvoiceNr(), order.getPurchaseOrderNr(), order.getHideUnitprice()));
-        } else {
-            SSTender tender = (SSTender) sale;
+        } else if (sale instanceof SSTender tender) {
             values.addAll(Arrays.asList(tender.getLocalExpires(), tender.getOrderNr()));
+        } else if (sale instanceof se.swedsoft.bookkeeping.data.SSInvoice invoice) {
+            values.addAll(Arrays.asList(invoice.getLocalDueDate(), invoice.getType(), invoice.isEntered(),
+                    invoice.isStockInfluencing(), invoice.getYourOrderNumber(), invoice.getOrderNumbers(),
+                    invoice.getOCRNumber(), invoice.getNumReminders(), invoice.isInterestInvoiced()));
         }
         return values;
     }

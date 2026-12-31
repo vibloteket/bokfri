@@ -1,6 +1,7 @@
 package org.fribok.bookkeeping.application;
 
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
+import org.fribok.bookkeeping.dataformat.NormalizedCatalogue;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions;
@@ -13,6 +14,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Profile;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
+import org.fribok.bookkeeping.dataformat.NormalizedPeriodicLifecycle;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.CustomerContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.ProductDescription;
@@ -48,6 +50,7 @@ import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneratio
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
+import org.fribok.bookkeeping.service.payment.NormalizedUnbookedPaymentDeletion;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
 import org.fribok.bookkeeping.service.stock.NormalizedStockCorrection;
 import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount;
@@ -153,6 +156,74 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Initial-only opening balances bound to this immutable company/year lease. */
         public NormalizedOpeningBalanceCommands openingBalances() {
             return openingBalances;
+        }
+
+        /** Selection-bound series snapshot for lifecycle edits. */
+        public final class PeriodicSeriesReview {
+            private final NormalizedPeriodicLifecycle.Review value;
+            private PeriodicSeriesReview(NormalizedPeriodicLifecycle.Review value) { this.value = value; }
+            public NormalizedPeriodicLifecycle.Review value() { return value; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public List<PeriodicSeriesReview> periodicLifecycle() throws SQLException {
+            return readSelection(connection -> new NormalizedPeriodicLifecycle(connection, company.id(), year.id())
+                    .list().stream().map(PeriodicSeriesReview::new).toList());
+        }
+
+        public long savePeriodicSeries(PeriodicSeriesReview expected, NormalizedPeriodicLifecycle.Draft draft)
+                throws SQLException {
+            if (expected != null) requirePeriodicReview(expected);
+            return writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                return new NormalizedPeriodicLifecycle(connection, company.id(), year.id())
+                        .save(expected == null ? null : expected.value(), draft);
+            });
+        }
+
+        /** Single-use review of explicit pending-date changes to a migrated series. */
+        public final class PeriodicShiftReview {
+            private final org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan;
+            private boolean used;
+            private PeriodicShiftReview(org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan) { this.plan = plan; }
+            public org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan() { return plan; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PeriodicShiftReview previewMigratedPeriodicShift(PeriodicSeriesReview expected, int days) throws SQLException {
+            requirePeriodicReview(expected);
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PeriodicShiftReview(new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift(
+                        connection, company.id(), year.id()).preview(expected.value(), days));
+            });
+        }
+
+        public void confirmMigratedPeriodicShift(PeriodicShiftReview expected) throws SQLException {
+            if (expected == null || expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            writeSelection(true, connection -> {
+                if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                expected.used = true;
+                yearAccounting(connection, this, company.id());
+                new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift(connection, company.id(), year.id())
+                        .confirm(expected.plan);
+                return null;
+            });
+        }
+
+        public void finishPeriodicSeries(PeriodicSeriesReview expected, boolean delete) throws SQLException {
+            requirePeriodicReview(expected);
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                var service = new NormalizedPeriodicLifecycle(connection, company.id(), year.id());
+                if (delete) service.delete(expected.value());
+                else service.close(expected.value());
+                return null;
+            });
+        }
+
+        private void requirePeriodicReview(PeriodicSeriesReview expected) {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
         }
 
         /** Lists stored periodic series in this lease's company. Run off EDT. */
@@ -307,6 +378,41 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     throw failure;
                 }
             }
+        }
+
+        /** Immutable, company/year-bound selection of deletable payments. */
+        public final class PaymentDeletionReview {
+            private final NormalizedPaymentRegistrationService.Direction direction;
+            private final List<NormalizedUnbookedPaymentDeletion.Payment> payments;
+            private PaymentDeletionReview(NormalizedPaymentRegistrationService.Direction direction,
+                    List<NormalizedUnbookedPaymentDeletion.Payment> payments) {
+                this.direction = direction;
+                this.payments = payments;
+            }
+            public List<NormalizedUnbookedPaymentDeletion.Payment> payments() { return payments; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PaymentDeletionReview unbookedPayments(NormalizedPaymentRegistrationService.Direction direction)
+                throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PaymentDeletionReview(direction, new NormalizedUnbookedPaymentDeletion(connection,
+                        company.id(), direction).list(year.from(), year.to()));
+            });
+        }
+
+        public void deleteUnbookedPayment(PaymentDeletionReview review, NormalizedUnbookedPaymentDeletion.Payment payment)
+                throws SQLException {
+            if (review.selection() != this || !review.payments().contains(payment)) {
+                throw new IllegalArgumentException("Betalningen tillhör inte det granskade företagsvalet.");
+            }
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                new NormalizedUnbookedPaymentDeletion(connection, company.id(), review.direction)
+                        .delete(year.from(), year.to(), payment);
+                return null;
+            });
         }
 
         /** Previews the exact journal in this lease without persisting any changes. */
@@ -469,6 +575,34 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 yearAccounting(connection, this, company.id());
                 return new BudgetReview(new NormalizedBudgetStore(
                         connection, company.id(), year.id()).replace(expected.rows(), draft, year.from(), year.to()));
+            });
+        }
+
+        /** Catalogue review bound to the exact active selection. */
+        public final class CatalogueReview {
+            private final NormalizedCatalogue.Kind kind;
+            private final List<NormalizedCatalogue.Entry> entries;
+            private CatalogueReview(NormalizedCatalogue.Kind kind, List<NormalizedCatalogue.Entry> entries) {
+                this.kind = kind;
+                this.entries = entries;
+            }
+            public List<NormalizedCatalogue.Entry> entries() { return entries; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public CatalogueReview catalogue(NormalizedCatalogue.Kind kind) throws SQLException {
+            return readSelection(connection -> new CatalogueReview(kind,
+                    new NormalizedCatalogue(connection, company.id()).list(kind)));
+        }
+
+        public void saveCatalogue(CatalogueReview review, NormalizedCatalogue.Entry expected,
+                NormalizedCatalogue.Entry next) throws SQLException {
+            if (review.selection() != this || expected != null && !review.entries.contains(expected)) {
+                throw new IllegalArgumentException("Katalogunderlaget tillhör inte detta företagsval.");
+            }
+            writeSelection(true, connection -> {
+                new NormalizedCatalogue(connection, company.id()).save(review.kind, expected, next);
+                return null;
             });
         }
 

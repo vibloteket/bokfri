@@ -14,6 +14,8 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ### Added
 - **Budget i skyddat format 3-läge**: Granska och redigera månadsbudget för valt företag och räkenskapsår utan att skriva i huvudboken (#462).
+- **Migrerade periodiska serier i skyddat format 3-läge**: Granska och flytta entydigt väntande delfakturors datum framåt utan att skriva om mallar, utfärdade delar eller skapade fakturor (#460).
+- **Periodiska serier i skyddat format 3-läge**: Skapa och redigera manuella fakturamallar, schemalägg framtida delar och avsluta serier utan att ändra redan genererade fakturor (#460).
 - **Offerter i skyddat format 3-läge**: Lista, visa, skapa, redigera, kopiera och ta bort offerter utan lager- eller bokföringsändringar (#454).
 - **Kundorder i skyddat format 3-läge**: Lista och visa kundorder, skapa order med flera rader och redigera order som inte är fakturakopplade (#453).
 - **Konvertering i skyddat format 3-läge**: Granska och konvertera en sparad offert till order och en sparad kundorder till obokfört fakturautkast (#455).
@@ -27,6 +29,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Lageröversikt i skyddat format 3-läge**: Se fysiskt, reserverat, disponibelt och beställt antal för valt företag utan att ändra lagret.
 - **Annullera restantal i skyddat format 3-läge**: Avsluta återstående antal på en inköpsorder utan att ändra lagersaldo eller tidigare inleveranser.
 - **Fakturaunderlag i skyddat format 3-läge**: Granska mottagna antal och belopp till lagrat orderpris för en vald inleverans, utan att skapa en faktura eller beräkna moms.
+- **Projekt och uppslag i skyddat format 3-läge**: Underhåll företagets projekt och resultatenheter samt de gemensamma katalogerna för enheter och betalnings- och leveransvillkor (#464).
 - **Inleveranshistorik i skyddat format 3-läge**: Se sparade inleveranser per inköpsorder, även när ordern är färdig. Äldre inleveranser visas utan gissade orderrader.
 - **Kopiera inköpsorder i skyddat format 3-läge**: Kopiera sparade orderrader till ett osparat utkast utan att föra över gamla inleverans- eller fakturakopplingar (#456).
 - **Konteringsmallar i skyddat format 3-läge**: Underhåll företagets verifikationsmallar och automatkonteringar utan att ändra huvudboken (#462).
@@ -39,6 +42,8 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Changed
+- **Tester**: Tog bort fasta väntetider för synkrona databasutlösare och kontrollerar nekad omladdning direkt i Swing.
+- **Tester**: Återställnings- och CLI-tester använder isolerade databaskopior. JaCoCo mäter projektets egna paket.
 - **Java**: Bokfri byggs nu med Java 25 LTS och distributionspaketen inkluderar Java 25.
 - **Bygge**: Tog bort IntelliJ:s formulärkompilator och dess oanvända beroenden. Swing-layouten är oförändrad.
 - **Skrivbordsgränssnittet**: Swing-formulären byggs nu direkt i Java i stället för från IntelliJ GUI Designer-filer (#48).

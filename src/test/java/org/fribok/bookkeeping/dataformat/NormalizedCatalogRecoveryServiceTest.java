@@ -1,7 +1,9 @@
 package org.fribok.bookkeeping.dataformat;
 
+import org.fribok.bookkeeping.DatabaseFixtures;
 import org.fribok.bookkeeping.cli.BokfriCli;
 import org.fribok.bookkeeping.cli.BokfriRuntime;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAccount;
@@ -28,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NormalizedCatalogRecoveryServiceTest {
+    @TempDir static Path template;
     @TempDir Path temporary;
 
     @Test
@@ -262,8 +265,9 @@ class NormalizedCatalogRecoveryServiceTest {
         }
     }
 
-    private Fixture fixture() throws Exception {
-        Path data = temporary.resolve("data");
+    @BeforeAll
+    static void prepareTemplate() throws Exception {
+        Path data = template.resolve("data");
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
             SSAccountPlan plan = new SSAccountPlan("Recovery template");
             plan.setBaseName("Original catalogue base");
@@ -304,7 +308,7 @@ class NormalizedCatalogRecoveryServiceTest {
             voucher.setVoucherRows(new java.util.ArrayList<>(java.util.List.of(debit, credit)));
             runtime.addVoucher(voucher);
         }
-        Path backup = temporary.resolve("trusted-legacy.zip");
+        Path backup = template.resolve("trusted-legacy.zip");
         Files.copy(migration.activation().rollbackArchive(), backup);
         try (Connection connection = open(data); var statement = connection.createStatement()) {
             // Simulate actual V18, removing every later additive table as well as its history.
@@ -323,6 +327,11 @@ class NormalizedCatalogRecoveryServiceTest {
                     + "(1,'Created after normalization',91234.5678,X'0102FF')");
             shutdown(connection);
         }
+    }
+
+    private Fixture fixture() throws Exception {
+        Path data = DatabaseFixtures.copy(template.resolve("data"), temporary.resolve("data"));
+        Path backup = Files.copy(template.resolve("trusted-legacy.zip"), temporary.resolve("trusted-legacy.zip"));
         return new Fixture(data, backup);
     }
 
@@ -348,12 +357,12 @@ class NormalizedCatalogRecoveryServiceTest {
         return new NormalizedCatalogRecoveryService(Clock.systemUTC());
     }
 
-    private Connection open(Path data) throws Exception {
+    private static Connection open(Path data) throws Exception {
         return DriverManager.getConnection("jdbc:hsqldb:file:" + data.resolve("db/JFSDB")
                 + ";ifexists=true;shutdown=true", "sa", "");
     }
 
-    private void shutdown(Connection connection) throws Exception {
+    private static void shutdown(Connection connection) throws Exception {
         try (var statement = connection.createStatement()) { statement.execute("SHUTDOWN SCRIPT"); }
     }
 
