@@ -22,12 +22,16 @@ final class CustomerDocumentTransactions {
     }
     boolean isBlocked() { return blocked; }
     <T> T run(boolean write, Work<T> work) throws SQLException {
+        return run(write, false, work);
+    }
+    <T> T run(boolean write, boolean serializable, Work<T> work) throws SQLException {
         synchronized (gate) {
             if (blocked) throw new SQLException("Previous commit outcome is unknown; refresh the application context before another request");
             Connection connection = connections.open(); boolean committed = false, committing = false;
             Throwable failure = null;
             try {
                 if (!connection.getAutoCommit()) throw new SQLException("GUI factory must supply a fresh session");
+                if (serializable) connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
                 connection.setAutoCommit(false);
                 CustomerCreditDialogAdapter.validateNormalizedConnection(connection, clock);
                 var accounting = new NormalizedAccountingStore(connection, clock);

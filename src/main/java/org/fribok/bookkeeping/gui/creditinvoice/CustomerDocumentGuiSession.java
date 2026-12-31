@@ -23,6 +23,7 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
     private final Object gate;
     private final Clock clock;
     private final int company, year;
+    private final CustomerDocumentTransactions copyTransactions;
     private volatile boolean active = true;
 
     /** Creates a selection binding without opening a database or changing application startup. */
@@ -32,6 +33,7 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
         this.gate = Objects.requireNonNull(gate, "shared transaction gate");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.company = company; this.year = year;
+        copyTransactions = new CustomerDocumentTransactions(this::open, gate, company, year, clock);
     }
 
     /** Explicit selected company migration identity. */
@@ -223,6 +225,77 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
     public CustomerCreditDialogAdapter credit(long sourceId) throws SQLException {
         requireActive();
         return new CustomerCreditDialogAdapter(this::open, gate, company, year, sourceId, clock);
+    }
+
+    /** Selection-bound approval of a detached, stock-neutral invoice copy. */
+    public final class InvoiceCopyReview {
+        private final long id;
+        private final LocalDate date;
+        private final List<Object> snapshot;
+        private final Integer sourceNumber;
+        private final String customer;
+        private final int rows;
+        private boolean used;
+
+        private InvoiceCopyReview(long id, LocalDate date, se.swedsoft.bookkeeping.data.SSInvoice source) {
+            this.id = id;
+            this.date = date;
+            snapshot = org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore.saleSnapshot(source);
+            sourceNumber = source.getNumber();
+            customer = source.getCustomerName();
+            rows = source.getRows().size();
+        }
+        public Integer sourceNumber() { return sourceNumber; }
+        public String customer() { return customer; }
+        public int rows() { return rows; }
+        private CustomerDocumentGuiSession session() { return CustomerDocumentGuiSession.this; }
+    }
+
+    public InvoiceCopyReview previewInvoiceCopy(long id, LocalDate date) throws SQLException {
+        return copyTransactions.run(false, true, sql -> new InvoiceCopyReview(id, date, invoiceCopySource(sql, id, date)));
+    }
+
+    public int confirmInvoiceCopy(InvoiceCopyReview expected) throws SQLException {
+        requireActive();
+        if (expected.session() != this) throw new IllegalArgumentException("Företagsvalet har ändrats.");
+        return copyTransactions.run(true, true, sql -> {
+            if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+            expected.used = true;
+            var source = invoiceCopySource(sql, expected.id, expected.date);
+            if (!expected.snapshot.equals(org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore.saleSnapshot(source))) {
+                throw new IllegalArgumentException("Originalfakturan har ändrats. Granska den igen.");
+            }
+            var store = new NormalizedInvoiceStore(sql);
+            int number = store.nextInvoiceNumber(company);
+            if (number <= 0) throw new SQLException("Inga fler fakturanummer kan tilldelas.");
+            source.setNumber(number);
+            source.setLocalDate(expected.date);
+            source.setDueDate();
+            source.setVoucher(null);
+            source.setEntered(false);
+            source.setPrinted(false);
+            source.setStockInfluencing(false);
+            source.setOrderNumbers(null);
+            source.setYourOrderNumber(null);
+            source.setOCRNumber(null);
+            source.setNumRemainders(0);
+            source.setInterestInvoiced(false);
+            store.addInvoice(company, source);
+            return number;
+        });
+    }
+
+    private se.swedsoft.bookkeeping.data.SSInvoice invoiceCopySource(Connection sql, long id, LocalDate date)
+            throws SQLException {
+        var reader = new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader();
+        var selected = reader.years(sql, company).stream().filter(y -> y.getId() == year).findFirst().orElseThrow();
+        if (date == null || date.isBefore(selected.getLocalFrom()) || date.isAfter(selected.getLocalTo())) {
+            throw new IllegalArgumentException("Fakturadatum måste ligga inom valt räkenskapsår.");
+        }
+        var source = new NormalizedInvoiceStore(sql).findInvoice(company, id)
+                .orElseThrow(() -> new IllegalArgumentException("Fakturan finns inte i valt företag.")).document();
+        if (source.getType() != SSInvoiceType.NORMAL) throw new IllegalArgumentException("Endast vanliga fakturor kan kopieras.");
+        return source;
     }
 
     private Connection open() throws SQLException {
