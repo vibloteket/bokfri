@@ -13,6 +13,7 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
@@ -36,6 +37,8 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         }
     }
 
+    private final JButton manage = new JButton(text("manage"));
+    private final JButton shiftMigrated = new JButton(text("shiftmigrated"));
     private final JTextField date = new JTextField(10);
     private final JComboBox<Choice> pending = new JComboBox<>();
     private final JButton load = new JButton(text("load"));
@@ -73,6 +76,10 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         actions.add(load);
         actions.add(review);
         actions.add(create);
+        actions.add(manage);
+        actions.add(shiftMigrated);
+        shiftMigrated.setName("periodic-shift-migrated");
+        shiftMigrated.addActionListener(event -> shiftMigrated());
         var choices = new JPanel(new BorderLayout(8, 8));
         choices.add(pendingLabel, BorderLayout.WEST);
         choices.add(pending, BorderLayout.CENTER);
@@ -93,6 +100,17 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
                 status.setText(text("instructions"));
                 controls();
             }
+        });
+        manage.setName("periodic-manage");
+        manage.addActionListener(event -> {
+            if (!available()) return;
+            var lease = selection;
+            run(lease::periodicLifecycle, series -> {
+                var operation = PeriodicSeriesEditor.review(this, lease, series);
+                if (operation.isEmpty() || selection != lease || !available()) return;
+                clearList();
+                run(operation.orElseThrow(), done -> status.setText(text("seriessaved")), false);
+            }, true);
         });
         load.addActionListener(event -> load());
         review.addActionListener(event -> review());
@@ -147,6 +165,52 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         return null;
     }
 
+    private record MigratedChoice(Selection.PeriodicSeriesReview review) {
+        @Override public String toString() {
+            var item = review.value();
+            return item.id() + " / " + value(item.number()) + " | " + value(item.draft().description());
+        }
+    }
+
+    /** Shows each old/new date before the only write; existing template and issued rows stay intact. */
+    private void shiftMigrated() {
+        if (!available()) return;
+        var lease = selection;
+        run(lease::periodicLifecycle, series -> {
+            var choices = series.stream().filter(item -> !item.value().managed() && !item.value().closed())
+                    .map(MigratedChoice::new).toArray(MigratedChoice[]::new);
+            if (choices.length == 0) { status.setText(text("shiftempty")); return; }
+            var chosen = (MigratedChoice) JOptionPane.showInputDialog(this, text("shiftchoose"), text("shiftmigrated"),
+                    JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (chosen == null) { status.setText(text("shiftcancelled")); return; }
+            if (selection != lease || !available()) return;
+            var input = JOptionPane.showInputDialog(this, text("shiftdays"));
+            if (input == null) { status.setText(text("shiftcancelled")); return; }
+            if (selection != lease || !available()) return;
+            final int days;
+            try { days = Integer.parseInt(input.strip()); }
+            catch (NumberFormatException invalid) { status.setText(text("shiftinvalid")); return; }
+            run(() -> lease.previewMigratedPeriodicShift(chosen.review(), days), reviewed -> {
+                var summary = new StringBuilder(text("shiftconfirm"));
+                summary.append("\n").append(chosen);
+                for (var slot : reviewed.plan().slots()) {
+                    summary.append("\n").append(slot.installment()).append(" | ")
+                            .append(slot.before()).append(" → ").append(slot.after())
+                            .append(" | ").append(value(slot.beforeDue())).append(" → ").append(value(slot.afterDue()));
+                }
+                if (JOptionPane.showConfirmDialog(this, summary.toString(), text("shiftmigrated"),
+                        JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+                    status.setText(text("shiftcancelled"));
+                    return;
+                }
+                if (selection != lease || !available()) return;
+                clearList();
+                run(() -> { lease.confirmMigratedPeriodicShift(reviewed); return true; },
+                        ignored -> status.setText(text("shiftsaved")), false);
+            }, true);
+        }, true);
+    }
+
     private void load() {
         if (!available()) return;
         var lease = selection;
@@ -183,7 +247,11 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
                     .append(lease.company().id()).append(" / ").append(lease.year().id()).append('\n')
                     .append(text("date")).append(' ').append(preview.issueDate()).append('\n')
                     .append(new Choice(snapshot.installment())).append('\n')
-                    .append(value(details.currency())).append(" | ").append(value(details.paymentTerm())).append('\n')
+                    .append(text("currencyrate")).append(' ').append(value(details.currency()))
+                    .append(" / ").append(value(details.currencyRate())).append('\n')
+                    .append(text("taxflags")).append(' ').append(details.taxFree()).append(" / ")
+                    .append(details.euCommodity()).append(" / ").append(details.euThirdPartyCommodity()).append('\n')
+                    .append(text("paymentterm")).append(' ').append(value(details.paymentTerm())).append('\n')
                     .append(value(details.text())).append('\n').append(text("lines")).append('\n');
             for (var line : snapshot.lines()) {
                 summary.append(value(line.description())).append(" | ").append(value(line.productNumber()))
@@ -252,6 +320,8 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
 
     private void controls() {
         boolean active = available();
+        manage.setEnabled(active);
+        shiftMigrated.setEnabled(active);
         date.setEnabled(active);
         load.setEnabled(active && !date.getText().isBlank());
         pending.setEnabled(active && pending.getItemCount() > 0);
@@ -269,7 +339,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         setBusy(false);
     }
 
-    private static String text(String key) {
+    static String text(String key) {
         return SSBundle.getBundle().getString("normalized.periodic." + key);
     }
 

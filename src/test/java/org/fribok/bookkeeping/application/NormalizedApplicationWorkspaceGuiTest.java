@@ -2717,6 +2717,66 @@ class NormalizedApplicationWorkspaceGuiTest {
         });
     }
 
+    @Test
+    void migratedPeriodicShiftCanBeCancelledAndConfirmedWithoutChangingInvoices() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
+            long id;
+            try (var setup = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+                id = NormalizedMigratedPeriodicShiftTest.seed(f, setup.select(71, 11));
+            }
+            var before = f.snapshot();
+            try (var ui = new Host(f)) {
+                ready(ui);
+                apply(ui, 71, 11);
+                waitFor(() -> edt(() -> ui.workspace.selection().isPresent()
+                        && ((JButton) find(ui.workspace, "periodic-shift-migrated")).isEnabled()
+                        && table(ui, "normalized-invoices").getRowCount() == 2));
+                var cancel = migratedShiftResponse(ui, JOptionPane.CANCEL_OPTION);
+                try { waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "periodic-status")).getText().equals(
+                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.periodic.shiftcancelled")))); }
+                finally { edt(() -> { cancel.stop(); return null; }); }
+                assertEquals(before, f.snapshot());
+                var accept = migratedShiftResponse(ui, JOptionPane.OK_OPTION);
+                try { waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "periodic-status")).getText().equals(
+                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.periodic.shiftsaved")))); }
+                finally { edt(() -> { accept.stop(); return null; }); }
+                assertEquals("2026-03-31", f.value("SELECT invoice_date FROM periodic_invoice_instance "
+                        + "WHERE periodic_invoice_id=" + id + " AND row_number=1"));
+                var after = f.snapshot();
+                after.put("PERIODIC_INVOICE_INSTANCE", before.get("PERIODIC_INVOICE_INSTANCE"));
+                assertEquals(before, after);
+            }
+        }
+    }
+
+    private static Timer migratedShiftResponse(Host ui, int response) {
+        return edt(() -> {
+            var timer = new Timer(30, event -> {
+                for (var window : java.awt.Window.getWindows()) {
+                    if (window instanceof JDialog dialog && dialog.isShowing()) {
+                        for (var child : dialog.getContentPane().getComponents()) {
+                            if (child instanceof JOptionPane pane && pane.getWantsInput()) {
+                                if (pane.getSelectionValues() != null && dialog.getTitle().equals(
+                                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.periodic.shiftmigrated"))) {
+                                    pane.setInputValue(pane.getSelectionValues()[0]); pane.setValue(JOptionPane.OK_OPTION);
+                                } else if (java.util.Objects.equals(pane.getMessage(),
+                                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.periodic.shiftdays"))) {
+                                    pane.setInputValue("30"); pane.setValue(JOptionPane.OK_OPTION);
+                                }
+                            } else if (child instanceof JOptionPane pane && dialog.getTitle().equals(
+                                    se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.periodic.shiftmigrated"))) {
+                                pane.setValue(response);
+                            }
+                        }
+                    }
+                }
+            });
+            timer.start();
+            ((JButton) find(ui.workspace, "periodic-shift-migrated")).doClick();
+            return timer;
+        });
+    }
+
     static final class Host implements AutoCloseable {
         final JFrame frame;
         final NormalizedDocumentWorkspace workspace;
