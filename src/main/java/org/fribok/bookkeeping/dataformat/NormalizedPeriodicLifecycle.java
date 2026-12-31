@@ -18,7 +18,9 @@ public final class NormalizedPeriodicLifecycle {
         public Draft { lines = List.copyOf(lines); }
     }
     public record Review(long id, Integer number, boolean managed, boolean closed, int issued,
-            LocalDate lastIssuedSlot, int nextSlot, Draft draft) {}
+            LocalDate lastIssuedSlot, int nextSlot, Draft draft, List<List<Object>> snapshot) {
+        public Review { snapshot = List.copyOf(snapshot); }
+    }
 
     private final Connection sql;
     private final int company;
@@ -48,7 +50,7 @@ public final class NormalizedPeriodicLifecycle {
                     var draft = new Draft(rows.getString(5), rows.getString(6), rows.getObject(7, LocalDate.class),
                             rows.getInt(8), rows.getInt(9), managed ? lines(id) : List.of());
                     result.add(new Review(id, rows.getObject(2, Integer.class), managed, rows.getBoolean(4),
-                            rows.getInt(10), rows.getObject(11, LocalDate.class), nextSlot(id), draft));
+                            rows.getInt(10), rows.getObject(11, LocalDate.class), nextSlot(id), draft, snapshot(id)));
                 }
             }
         }
@@ -81,6 +83,8 @@ public final class NormalizedPeriodicLifecycle {
         if (!expected.managed() || expected.issued() != 0) throw invalid("Serien har historik och kan endast avslutas.");
         execute("DELETE FROM periodic_invoice_template_row WHERE periodic_invoice_id=?", expected.id());
         removePending(expected.id());
+        execute("DELETE FROM periodic_invoice_address WHERE periodic_invoice_id=? AND invoice_index=-1", expected.id());
+        execute("DELETE FROM periodic_invoice_default_account WHERE periodic_invoice_id=? AND invoice_index=-1", expected.id());
         execute("DELETE FROM periodic_invoice_snapshot WHERE periodic_invoice_id=? AND invoice_index=-1", expected.id());
         execute("DELETE FROM periodic_invoice WHERE id=?", expected.id());
     }
@@ -93,6 +97,15 @@ public final class NormalizedPeriodicLifecycle {
             if (!expected.managed() || expected.closed()) throw invalid("Serien kan inte schemaläggas om här.");
         }
         var customer = validate(draft);
+        var defaults = new NormalizedAccountingReader().companies(sql).stream()
+                .filter(c -> c.getId() == company).findFirst().orElseThrow();
+        var currency = customer.getStoredInvoiceCurrency() == null ? defaults.getCurrency()
+                : customer.getStoredInvoiceCurrency();
+        var rate = currency == null ? BigDecimal.ONE : storedCurrencyRate(currency.getName());
+        if (rate == null || rate.signum() <= 0 || !exact(rate, 30)) {
+            throw invalid("Valutakursen måste vara positiv och kunna sparas exakt.");
+        }
+        var payment = customer.getPaymentTerm() == null ? defaults.getPaymentTerm() : customer.getPaymentTerm();
         if (expected != null && expected.lastIssuedSlot() != null && !draft.start().isAfter(expected.lastIssuedSlot())) {
             throw invalid("Kvarvarande schema måste börja efter den senaste skapade delfakturans schemadatum.");
         }
@@ -105,10 +118,25 @@ public final class NormalizedPeriodicLifecycle {
         execute("""
                 UPDATE periodic_invoice SET description=?,template_customer_number=?,template_customer_name=?,
                   start_date=?,count=?,period_months=?,template_date=?,template_tax_rate_1=?,template_tax_rate_2=?,
-                  template_tax_rate_3=?,template_payment_term_name=? WHERE id=?
+                  template_tax_rate_3=?,template_payment_term_name=?,template_currency_code=?,template_currency_rate=?,
+                  template_tax_free=?,template_eu_sale_commodity=?,template_eu_sale_third_party_commodity=?,
+                  template_our_contact_person=?,template_customer_contact_person=?,template_delay_interest=?,
+                  template_delivery_term_name=?,template_delivery_way_name=? WHERE id=?
                 """, draft.description(), draft.customer(), customer.getName(), draft.start(), draft.count(), draft.months(),
-                draft.start(), companyRate("tax_rate_1"), companyRate("tax_rate_2"), companyRate("tax_rate_3"),
-                customer.getPaymentTerm() == null ? null : customer.getPaymentTerm().getName(), id);
+                draft.start(), defaults.getTaxRate1(), defaults.getTaxRate2(), defaults.getTaxRate3(),
+                payment == null ? null : payment.getName(), currency == null ? null : currency.getName(), rate,
+                customer.getTaxFree(), customer.getEuSaleCommodity(), customer.getEuSaleYhirdPartCommodity(),
+                customer.getOurContactPerson() == null ? defaults.getContactPerson() : customer.getOurContactPerson(),
+                customer.getYourContactPerson(), defaults.getDelayInterest(),
+                customer.getDeliveryTerm() == null ? null : customer.getDeliveryTerm().getName(),
+                customer.getDeliveryWay() == null ? null : customer.getDeliveryWay().getName(), id);
+        execute("DELETE FROM periodic_invoice_address WHERE periodic_invoice_id=? AND invoice_index=-1", id);
+        execute("DELETE FROM periodic_invoice_default_account WHERE periodic_invoice_id=? AND invoice_index=-1", id);
+        writeAddress(id, -1, "invoice", customer.getInvoiceAddress());
+        writeAddress(id, -1, "delivery", customer.getDeliveryAddress());
+        for (var entry : defaults.getDefaultAccounts().entrySet()) {
+            execute("INSERT INTO periodic_invoice_default_account VALUES(?,?,?,?)", id, -1, entry.getKey().name(), entry.getValue());
+        }
         int row = 0;
         for (var line : draft.lines()) execute("""
                 INSERT INTO periodic_invoice_template_row(periodic_invoice_id,row_number,description,unit_price,
@@ -119,14 +147,27 @@ public final class NormalizedPeriodicLifecycle {
             var date = draft.start().plusMonths((long) i * draft.months());
             execute("""
                     INSERT INTO periodic_invoice_instance(periodic_invoice_id,row_number,invoice_number,invoice_date,
-                      customer_number,customer_name,payment_term_name,tax_free,tax_rate_1,tax_rate_2,tax_rate_3,
-                      eu_sale_commodity,eu_sale_third_party_commodity,printed,invoice_type,entered,reminder_count,
+                      customer_number,customer_name,our_contact_person,customer_contact_person,delay_interest,currency_code,
+                      currency_rate,payment_term_name,delivery_term_name,delivery_way_name,tax_free,tax_rate_1,tax_rate_2,
+                      tax_rate_3,eu_sale_commodity,eu_sale_third_party_commodity,printed,invoice_type,entered,reminder_count,
                       interest_invoiced,stock_influencing,added)
-                    SELECT id,?,?,?,template_customer_number,template_customer_name,template_payment_term_name,
-                      template_tax_free,template_tax_rate_1,template_tax_rate_2,template_tax_rate_3,FALSE,FALSE,FALSE,
-                      'NORMAL',FALSE,0,FALSE,FALSE,FALSE FROM periodic_invoice WHERE id=?
+                    SELECT id,?,?,?,template_customer_number,template_customer_name,template_our_contact_person,
+                      template_customer_contact_person,template_delay_interest,template_currency_code,template_currency_rate,
+                      template_payment_term_name,template_delivery_term_name,template_delivery_way_name,template_tax_free,
+                      template_tax_rate_1,template_tax_rate_2,template_tax_rate_3,template_eu_sale_commodity,
+                      template_eu_sale_third_party_commodity,FALSE,'NORMAL',FALSE,0,FALSE,FALSE,FALSE
+                      FROM periodic_invoice WHERE id=?
                     """, ordinal, Math.addExact(ordinal, 1), date, id);
             execute("INSERT INTO periodic_invoice_snapshot VALUES(?,?,TRUE)", id, ordinal);
+            execute("""
+                    INSERT INTO periodic_invoice_address SELECT periodic_invoice_id,?,address_type,name,address_line_1,
+                      address_line_2,postal_code,city,country FROM periodic_invoice_address
+                      WHERE periodic_invoice_id=? AND invoice_index=-1
+                    """, ordinal, id);
+            execute("""
+                    INSERT INTO periodic_invoice_default_account SELECT periodic_invoice_id,?,account_type,account_number
+                      FROM periodic_invoice_default_account WHERE periodic_invoice_id=? AND invoice_index=-1
+                    """, ordinal, id);
             execute("INSERT INTO periodic_invoice_added_state VALUES(?,?,?,FALSE)", id, ordinal, ordinal + 1);
             execute("""
                     INSERT INTO periodic_invoice_instance_row(periodic_invoice_id,instance_row_number,row_number,
@@ -138,14 +179,51 @@ public final class NormalizedPeriodicLifecycle {
         return id;
     }
 
-    private BigDecimal companyRate(String column) throws SQLException {
-        try (var query = sql.prepareStatement("SELECT " + column + " FROM company WHERE legacy_id=?")) {
-            query.setInt(1, company);
+    private BigDecimal storedCurrencyRate(String code) throws SQLException {
+        try (var query = sql.prepareStatement("SELECT exchange_rate FROM currency WHERE code=?")) {
+            query.setString(1, code);
             try (var rows = query.executeQuery()) {
-                if (!rows.next()) throw new SQLException("Selected company no longer exists");
-                return rows.getBigDecimal(1);
+                return rows.next() ? rows.getBigDecimal(1) : null;
             }
         }
+    }
+
+    private void writeAddress(long id, int index, String type, se.swedsoft.bookkeeping.data.SSAddress address)
+            throws SQLException {
+        if (address != null) execute("INSERT INTO periodic_invoice_address VALUES(?,?,?,?,?,?,?,?,?)", id, index, type,
+                address.getName(), address.getAddress1(), address.getAddress2(), address.getZipCode(),
+                address.getCity(), address.getCountry());
+    }
+
+    /** Exact persisted graph, including pending and issued snapshots, for compare-and-save. */
+    private List<List<Object>> snapshot(long id) throws SQLException {
+        var all = new ArrayList<List<Object>>();
+        String[] queries = {
+            "SELECT * FROM periodic_invoice WHERE id=?",
+            "SELECT * FROM periodic_invoice_template_row WHERE periodic_invoice_id=? ORDER BY row_number",
+            "SELECT * FROM periodic_invoice_instance WHERE periodic_invoice_id=? ORDER BY row_number",
+            "SELECT * FROM periodic_invoice_instance_row WHERE periodic_invoice_id=? ORDER BY instance_row_number,row_number",
+            "SELECT * FROM periodic_invoice_snapshot WHERE periodic_invoice_id=? ORDER BY invoice_index",
+            "SELECT * FROM periodic_invoice_address WHERE periodic_invoice_id=? ORDER BY invoice_index,address_type",
+            "SELECT * FROM periodic_invoice_default_account WHERE periodic_invoice_id=? ORDER BY invoice_index,account_type",
+            "SELECT * FROM periodic_invoice_voucher WHERE periodic_invoice_id=? ORDER BY invoice_index",
+            "SELECT * FROM periodic_invoice_voucher_row WHERE periodic_invoice_id=? ORDER BY invoice_index,row_number",
+            "SELECT * FROM periodic_invoice_added_state WHERE periodic_invoice_id=? ORDER BY row_number"
+        };
+        for (String statement : queries) {
+            try (var query = sql.prepareStatement(statement)) {
+                query.setLong(1, id);
+                try (var rows = query.executeQuery()) {
+                    while (rows.next()) {
+                        var values = new ArrayList<Object>();
+                        values.add(statement);
+                        for (int i = 1; i <= rows.getMetaData().getColumnCount(); i++) values.add(rows.getObject(i));
+                        all.add(java.util.Collections.unmodifiableList(values));
+                    }
+                }
+            }
+        }
+        return List.copyOf(all);
     }
 
     private se.swedsoft.bookkeeping.data.SSCustomer validate(Draft draft) throws SQLException {
@@ -214,9 +292,31 @@ public final class NormalizedPeriodicLifecycle {
     }
 
     private void removePending(long id) throws SQLException {
-        // Native series have only empty metadata markers on their unissued installments.
+        // Never reinterpret missing or inconsistent historical evidence as an unissued slot.
+        try (var query = sql.prepareStatement("""
+                SELECT COUNT(*) FROM periodic_invoice_instance i
+                LEFT JOIN periodic_invoice_added_state s ON s.periodic_invoice_id=i.periodic_invoice_id
+                    AND s.row_number=i.row_number AND s.invoice_number=i.invoice_number
+                LEFT JOIN periodic_invoice_voucher v ON v.periodic_invoice_id=i.periodic_invoice_id
+                    AND v.invoice_index=i.row_number
+                WHERE i.periodic_invoice_id=? AND NOT i.added
+                  AND (i.invoice_number IS NULL OR s.row_number IS NULL OR s.added IS NULL
+                       OR s.added OR v.invoice_index IS NOT NULL)
+                """)) {
+            query.setLong(1, id);
+            try (var rows = query.executeQuery()) {
+                rows.next();
+                if (rows.getLong(1) != 0) {
+                    throw invalid("Delfakturornas historik är ofullständig eller har ändrats. Serien kan inte skrivas om.");
+                }
+            }
+        }
         String pending = " IN (SELECT row_number FROM periodic_invoice_instance WHERE periodic_invoice_id=? AND NOT added)";
         execute("DELETE FROM periodic_invoice_instance_row WHERE periodic_invoice_id=? AND instance_row_number" + pending, id, id);
+        execute("DELETE FROM periodic_invoice_voucher_row WHERE periodic_invoice_id=? AND invoice_index" + pending, id, id);
+        execute("DELETE FROM periodic_invoice_voucher WHERE periodic_invoice_id=? AND invoice_index" + pending, id, id);
+        execute("DELETE FROM periodic_invoice_address WHERE periodic_invoice_id=? AND invoice_index" + pending, id, id);
+        execute("DELETE FROM periodic_invoice_default_account WHERE periodic_invoice_id=? AND invoice_index" + pending, id, id);
         execute("DELETE FROM periodic_invoice_snapshot WHERE periodic_invoice_id=? AND invoice_index" + pending, id, id);
         execute("DELETE FROM periodic_invoice_added_state WHERE periodic_invoice_id=? AND row_number" + pending, id, id);
         execute("DELETE FROM periodic_invoice_instance WHERE periodic_invoice_id=? AND NOT added", id);

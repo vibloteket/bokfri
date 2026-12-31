@@ -196,7 +196,11 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
                     .append(lease.company().id()).append(" / ").append(lease.year().id()).append('\n')
                     .append(text("date")).append(' ').append(preview.issueDate()).append('\n')
                     .append(new Choice(snapshot.installment())).append('\n')
-                    .append(value(details.currency())).append(" | ").append(value(details.paymentTerm())).append('\n')
+                    .append(text("currencyrate")).append(' ').append(value(details.currency()))
+                    .append(" / ").append(value(details.currencyRate())).append('\n')
+                    .append(text("taxflags")).append(' ').append(details.taxFree()).append(" / ")
+                    .append(details.euCommodity()).append(" / ").append(details.euThirdPartyCommodity()).append('\n')
+                    .append(text("paymentterm")).append(' ').append(value(details.paymentTerm())).append('\n')
                     .append(value(details.text())).append('\n').append(text("lines")).append('\n');
             for (var line : snapshot.lines()) {
                 summary.append(value(line.description())).append(" | ").append(value(line.productNumber()))
