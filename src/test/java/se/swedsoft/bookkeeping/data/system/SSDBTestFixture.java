@@ -34,10 +34,7 @@ public final class SSDBTestFixture {
     static final String JDBC_URL = "jdbc:hsqldb:mem:bokfri_test";
 
     /**
-     * Collects uncaught exceptions from background threads (e.g. HSQLDB
-     * trigger threads).  Tests should call {@link #drainUncaughtExceptions()}
-     * after exercising code that fires database triggers to ensure no
-     * exceptions were silently swallowed on a background thread.
+     * Collects background failures for {@link #drainUncaughtExceptions()}.
      */
     private static final CopyOnWriteArrayList<Throwable> uncaughtExceptions =
             new CopyOnWriteArrayList<>();
@@ -61,7 +58,7 @@ public final class SSDBTestFixture {
         }
 
         // Install a default handler that captures uncaught exceptions from
-        // background threads (such as HSQLDB trigger threads) so that tests
+        // background threads so that tests
         // can assert that no errors occurred asynchronously.
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) ->
                 uncaughtExceptions.add(throwable));
@@ -117,25 +114,10 @@ public final class SSDBTestFixture {
      * Clears all SSDB in-memory list caches by re-setting the current company
      * and accounting year, then eagerly reloads the voucher list.
      *
-     * <p>A brief sleep before clearing is necessary because HSQLDB fires
-     * {@code AFTER} triggers on a background thread.  The trigger handler calls
-     * {@code getVoucher()} which can return {@code null} if the row has not yet
-     * been committed, and that {@code null} gets appended to {@code iVouchers}.
-     * Waiting for the background thread to finish before nulling {@code iVouchers}
-     * avoids this race condition.</p>
-     *
-     * <p>Eagerly calling {@link SSDB#getVouchers()} after the reset ensures that
-     * {@code iVouchers} is populated from the DB before the test body runs, so
-     * any subsequent trigger callbacks find a non-null list and operate on real
-     * voucher objects.</p>
+     * <p>SSLocalTriggers uses QUEUE 0 for every callback: the write has already
+     * run its triggers before returning. SSLocalTriggersTest guards this contract.</p>
      */
     public static void resetCaches() {
-        try {
-            // Let any in-flight HSQLDB background trigger threads complete.
-            Thread.sleep(200);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
         SSDB db = SSDB.getInstance();
         SSNewCompany current = db.getCurrentCompany();
         if (current != null) {
@@ -145,8 +127,6 @@ public final class SSDBTestFixture {
         if (currentYear != null) {
             db.setCurrentYear(currentYear);
         }
-        // Eagerly populate iVouchers from the DB so background triggers that
-        // fire afterwards operate on a non-null list and cannot add nulls.
         db.getVouchers();
     }
 
@@ -159,15 +139,8 @@ public final class SSDBTestFixture {
      * fail.</p>
      */
     public static void drainUncaughtExceptions() {
-        // Give background trigger threads a moment to finish.
-        try {
-            Thread.sleep(200);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-
         List<Throwable> captured = List.copyOf(uncaughtExceptions);
-        uncaughtExceptions.clear();
+        uncaughtExceptions.removeAll(captured);
 
         if (!captured.isEmpty()) {
             AssertionError error = new AssertionError(
