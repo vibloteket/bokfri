@@ -57,6 +57,10 @@ public final class NormalizedPurchaseReceipt {
     /** The stable SQL identity is retained even if a linked invoice has no display number. */
     public record InvoiceLink(long id, Integer number) {}
 
+    public record CopySource(long id, Integer number, LocalDate date, String supplier, boolean tracked) {
+        @Override public String toString() { return "ID " + id + " / " + number + " / " + date + " / " + supplier; }
+    }
+
     private final Connection sql;
     private final int company;
     private final NormalizedRegisterStore registers;
@@ -117,6 +121,58 @@ public final class NormalizedPurchaseReceipt {
             }
         }
         return List.copyOf(result);
+    }
+
+    /** Lists both tracked and migrated orders without assigning receipt eligibility to migrated rows. */
+    public List<CopySource> copySources() throws SQLException {
+        var result = new ArrayList<CopySource>();
+        try (var query = sql.prepareStatement("""
+                SELECT o.id,o.number,o.order_date,o.supplier_number,p.purchase_order_id IS NOT NULL
+                FROM purchase_order o JOIN company c ON c.id=o.company_id
+                LEFT JOIN purchase_receipt p ON p.purchase_order_id=o.id AND p.company_id=o.company_id
+                WHERE c.legacy_id=? ORDER BY o.id DESC
+                """)) {
+            query.setInt(1, company);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) result.add(new CopySource(rows.getLong(1), rows.getObject(2, Integer.class),
+                        rows.getObject(3, LocalDate.class), rows.getString(4), rows.getBoolean(5)));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /** Copies supplier and ordered lines, not dates, printed state, links or receipt progress. Does not write. */
+    public OrderDraft copyDraft(long id, LocalDate newDate) throws SQLException {
+        var order = new NormalizedPurchaseOrderStore(sql).findPurchaseOrder(company, id)
+                .orElseThrow(() -> new IllegalArgumentException("Inköpsordern finns inte i valt företag.")).document();
+        var lines = new ArrayList<Line>();
+        for (var row : order.getRows()) {
+            if (row.getQuantity() == null || row.getProductNr() == null || row.getProductNr().isBlank()) {
+                throw new IllegalArgumentException("Ordern saknar artikel eller antal på en rad och kan inte kopieras.");
+            }
+            lines.add(new Line(row.getProductNr(), row.getQuantity(), row.getUnitPrice()));
+        }
+        quantities(lines);
+        var products = registers.getProducts(company);
+        for (var line : lines) product(products, line.product());
+        requireSupplier(order.getSupplierNr());
+        return new OrderDraft(order.getSupplierNr(), newDate, lines);
+    }
+
+    private void requireTracked(long id) throws SQLException {
+        try (var query = sql.prepareStatement("""
+                SELECT p.purchase_order_id FROM purchase_order o JOIN company c ON c.id=o.company_id
+                LEFT JOIN purchase_receipt p ON p.purchase_order_id=o.id AND p.company_id=o.company_id
+                WHERE c.legacy_id=? AND o.id=?
+                """)) {
+            query.setInt(1, company);
+            query.setLong(2, id);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new IllegalArgumentException("Inköpsordern finns inte i valt företag.");
+                if (rows.getObject(1) == null) throw new IllegalArgumentException(
+                        "Ordern saknar verifierad inleveranshistorik. Kopiera den till ett nytt utkast i stället.");
+            }
+        }
     }
 
     /** Reads all tracked orders in this company, including completed orders. */
@@ -198,11 +254,7 @@ public final class NormalizedPurchaseReceipt {
         for (var entry : quantities.entrySet()) {
             checkedSum(totals.getOrdered(selected.get(entry.getKey())), entry.getValue());
         }
-        var suppliers = registers.getSuppliers(company).stream().filter(s -> Objects.equals(s.getNumber(), draft.supplier())).toList();
-        if (draft.supplier() == null || draft.supplier().isBlank() || suppliers.size() != 1) {
-            throw new IllegalArgumentException("Leverantörsnumret saknas eller är inte unikt i företaget.");
-        }
-        var supplier = suppliers.getFirst();
+        var supplier = requireSupplier(draft.supplier());
         var order = SSPurchaseOrder.forPersistence();
         order.setNumber(nextNumber("purchase_order", "purchaseorder"));
         order.setLocalDate(Objects.requireNonNull(draft.date()));
@@ -239,6 +291,7 @@ public final class NormalizedPurchaseReceipt {
     /** Receives the requested quantities in reviewed row order and verifies stock for every affected article. */
     public Receipt receive(Pending expected, LocalDate date, List<Integer> amounts) throws SQLException {
         requireTransaction();
+        requireTracked(expected.id());
         if (!pending(expected.id()).contains(expected)) {
             throw new IllegalArgumentException("Ordern har ändrats eller är redan inlevererad. Läs in igen.");
         }
@@ -314,6 +367,7 @@ public final class NormalizedPurchaseReceipt {
     /** Cancels only the outstanding quantities on the reviewed order; no delivery or ledger writes. */
     public List<Stock> cancelRemainder(Pending expected) throws SQLException {
         requireTransaction();
+        requireTracked(expected.id());
         if (!pending(expected.id()).contains(expected)) {
             throw new IllegalArgumentException("Ordern har ändrats eller är redan avslutad. Läs in igen.");
         }
@@ -384,6 +438,14 @@ public final class NormalizedPurchaseReceipt {
         } catch (ArithmeticException failure) {
             throw new IllegalArgumentException("Antalet ryms inte i lagersaldot.", failure);
         }
+    }
+
+    private se.swedsoft.bookkeeping.data.SSSupplier requireSupplier(String number) throws SQLException {
+        var matches = registers.getSuppliers(company).stream().filter(s -> Objects.equals(s.getNumber(), number)).toList();
+        if (number == null || number.isBlank() || matches.size() != 1) {
+            throw new IllegalArgumentException("Leverantörsnumret saknas eller är inte unikt i företaget.");
+        }
+        return matches.getFirst();
     }
 
     private static SSProduct product(List<SSProduct> products, String number) {

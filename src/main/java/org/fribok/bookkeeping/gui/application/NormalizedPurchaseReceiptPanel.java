@@ -4,6 +4,7 @@ import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSIntegerCellEditor;
 import se.swedsoft.bookkeeping.gui.util.table.editors.SSIntegerRenderer;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
+import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.CopySource;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryOrder;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.HistoryRow;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt.InvoiceLink;
@@ -78,6 +79,9 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
     private final JComboBox<HistoryOrder> historyOrders = new JComboBox<>();
     private final JButton loadHistory = button("history-load");
     private final JButton showHistory = button("history-show");
+    private final JComboBox<CopySource> copySources = new JComboBox<>();
+    private final JButton loadCopySources = button("copy-load");
+    private final JButton copyOrder = button("copy-draft");
     private final JButton invoicePreview = button("invoice-preview");
     private final JTextField invoiceDate = field("invoice-date");
     private final JTextField invoiceDue = field("invoice-due");
@@ -143,6 +147,29 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         var center = new JPanel(new GridLayout(2, 1, 8, 8));
         var draftPanel = new JPanel(new BorderLayout());
         draftPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(text("draft")));
+        var copyActions = new JPanel();
+        copySources.setName("purchase-copy-sources");
+        copyActions.add(loadCopySources);
+        copyActions.add(copySources);
+        copyActions.add(copyOrder);
+        draftPanel.add(copyActions, BorderLayout.NORTH);
+        loadCopySources.addActionListener(event -> {
+            if (!available()) return;
+            var lease = selection;
+            run(lease, lease::purchaseCopySources, list -> {
+                copySources.removeAllItems();
+                list.forEach(copySources::addItem);
+                copySources.setSelectedIndex(-1);
+                status.setText(text("copy-choose"));
+            });
+        });
+        copySources.addActionListener(event -> {
+            if (available() && copySources.getSelectedItem() instanceof CopySource source && !source.tracked()) {
+                status.setText(text("copy-migrated"));
+            }
+            controls();
+        });
+        copyOrder.addActionListener(event -> copyOrder());
         draftPanel.add(new JScrollPane(draftView), BorderLayout.CENTER);
         var draftActions = new JPanel();
         draftActions.add(removeLine);
@@ -415,6 +442,27 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
                 invoiceCurrency, invoiceRate};
     }
 
+    private void copyOrder() {
+        if (!available() || !(copySources.getSelectedItem() instanceof CopySource source)) return;
+        var lease = selection;
+        if (!draft.isEmpty() && javax.swing.JOptionPane.showConfirmDialog(this, text("copy-replace"),
+                text("copy-draft"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION) return;
+        if (!available() || selection != lease || copySources.getSelectedItem() != source) return;
+        final LocalDate date;
+        try {
+            date = LocalDate.parse(orderDate.getText().strip());
+        } catch (DateTimeParseException failure) {
+            status.setText(text("invalid"));
+            return;
+        }
+        run(lease, () -> lease.copyPurchaseDraft(source.id(), date), copy -> {
+            draft.clear();
+            copy.lines().forEach(draft::addElement);
+            supplier.setText(copy.supplier());
+            status.setText(text("copy-ready"));
+        });
+    }
+
     private void addLine() {
         if (!available()) return;
         try {
@@ -504,6 +552,7 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         clearHistory();
         orders.removeAllItems();
         draft.clear();
+        copySources.removeAllItems();
         for (var field : fields()) field.setText("");
         status.setText(lease == null ? "" : text("instructions"));
         setBusy(false);
@@ -526,6 +575,9 @@ final class NormalizedPurchaseReceiptPanel extends JPanel {
         boolean enabled = available();
         for (var field : fields()) field.setEnabled(enabled);
         for (var button : new JButton[] {addLine, load, balance}) button.setEnabled(enabled);
+        loadCopySources.setEnabled(enabled);
+        copySources.setEnabled(enabled && copySources.getItemCount() > 0);
+        copyOrder.setEnabled(enabled && copySources.getSelectedIndex() >= 0);
         draftView.setEnabled(enabled);
         create.setEnabled(enabled && !draft.isEmpty());
         removeLine.setEnabled(enabled && draftView.getSelectedIndex() >= 0);

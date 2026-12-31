@@ -396,6 +396,19 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).pending());
         }
 
+        /** Lists saved sources for a new purchase draft. Run off EDT. */
+        public List<NormalizedPurchaseReceipt.CopySource> purchaseCopySources() throws SQLException {
+            return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).copySources());
+        }
+
+        /** Reads the ordered quantities and prices into an unsaved draft. Run off EDT. */
+        public NormalizedPurchaseReceipt.OrderDraft copyPurchaseDraft(long id, LocalDate date) throws SQLException {
+            return readSelection(connection -> {
+                requireStockDocumentDate(connection, date);
+                return new NormalizedPurchaseReceipt(connection, company.id()).copyDraft(id, date);
+            });
+        }
+
         /** Lists tracked purchasing orders, including completed orders. Run off EDT. */
         public List<NormalizedPurchaseReceipt.HistoryOrder> purchaseHistoryOrders() throws SQLException {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).historyOrders());
