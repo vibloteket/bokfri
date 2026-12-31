@@ -45,6 +45,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
     private final JTextField paymentText = new JTextField();
     private final JButton reviewPayment = new JButton(text("reviewpayment"));
     private final JButton deletePayment = new JButton(text("deletepayment"));
+    private final JButton editPayment = new JButton(text("editpayment"));
     private final JButton savePayment = new JButton(text("savepayment"));
     private PaymentRegistrationPreview paymentToken;
     private Selection selection;
@@ -90,6 +91,9 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         actions.add(reviewPayment);
         actions.add(savePayment);
         actions.add(deletePayment);
+        actions.add(editPayment);
+        editPayment.setName("payment-registration-edit");
+        editPayment.addActionListener(event -> editPayment());
         deletePayment.setName("payment-registration-delete");
         deletePayment.addActionListener(event -> deletePayment());
         var footer = new JPanel(new BorderLayout());
@@ -254,6 +258,47 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         });
     }
 
+    private void editPayment() {
+        if (!available()) return;
+        var lease = selection;
+        var family = (Choice) direction.getSelectedItem();
+        var selectedDirection = NormalizedPaymentRegistrationService.Direction.valueOf(family.direction().name());
+        run(() -> lease.unbookedPayments(selectedDirection), reviewed -> {
+            if (reviewed.payments().isEmpty()) {
+                status.setText(text("deleteempty"));
+                return;
+            }
+            var choices = reviewed.payments().stream().map(PaymentChoice::new).toArray(PaymentChoice[]::new);
+            var chosen = (PaymentChoice) JOptionPane.showInputDialog(this, text("editchoose"), text("editpayment"),
+                    JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (chosen == null || selection != lease || !available() || direction.getSelectedItem() != family) return;
+            run(() -> lease.unbookedPaymentInput(reviewed, chosen.value()), initial -> {
+                var input = UnbookedPaymentEditor.edit(this, initial);
+                if (input.isEmpty() || selection != lease || !available() || direction.getSelectedItem() != family) return;
+                run(() -> lease.previewUnbookedPaymentEdit(reviewed, chosen.value(), input.orElseThrow()), proposal -> {
+                    var summary = new StringBuilder(text("editconfirm")).append(' ').append(chosen.value().number())
+                            .append("\n").append(proposal.payment().date());
+                    for (var line : proposal.payment().lines()) {
+                        summary.append("\n").append(line.invoice().number()).append(" / ID ").append(line.invoice().id())
+                                .append(" | ").append(GuiNumbers.display(line.amount())).append(' ')
+                                .append(oneLine(line.invoice().currency())).append(" | ").append(text("remaining"))
+                                .append(' ').append(GuiNumbers.display(line.invoice().outstanding().subtract(line.amount())))
+                                .append(" | ").append(text("editrates")).append(' ')
+                                .append(GuiNumbers.display(line.invoice().invoiceRate())).append(" / ")
+                                .append(GuiNumbers.display(line.paymentRate()));
+                    }
+                    var area = new JTextArea(summary.toString(), 10, 52);
+                    area.setEditable(false);
+                    if (JOptionPane.showConfirmDialog(this, new JScrollPane(area), text("editpayment"),
+                            JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
+                            || selection != lease || !available() || direction.getSelectedItem() != family) return;
+                    run(() -> { lease.confirmUnbookedPaymentEdit(proposal); return true; },
+                            saved -> status.setText(text("editsaved")));
+                });
+            });
+        });
+    }
+
     private void savePayment() {
         if (!available() || paymentToken == null) return;
         var accepted = paymentToken;
@@ -361,6 +406,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
                 && (enteredLine || !allocations.isEmpty() && invoice.getText().isBlank() && amount.getText().isBlank()));
         savePayment.setEnabled(active && paymentToken != null);
         deletePayment.setEnabled(active);
+        editPayment.setEnabled(active);
     }
 
     @Override public void close() {
