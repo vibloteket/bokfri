@@ -2570,6 +2570,55 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void accountDeletionRequiresConfirmationAndClearsReview() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
+            try (var setup = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+                var active = setup.select(71, 11);
+                active.saveAccount(active.accountDefinitions(), null, 3999, "Temporary");
+            }
+            var before = f.snapshot();
+            try (var ui = new Host(f)) {
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                edt(() -> { ((JButton) find(ui.workspace, "accounts-load")).doClick(); return null; });
+                waitFor(() -> edt(() -> {
+                    var box = (JComboBox<?>) find(ui.workspace, "accounts-choice");
+                    for (int i = 0; i < box.getItemCount(); i++) {
+                        if (box.getItemAt(i).toString().startsWith("3999 ")) { box.setSelectedIndex(i); return true; }
+                    }
+                    return false;
+                }));
+                var timer = edt(() -> {
+                    var t = new Timer(30, event -> {
+                        for (var window : java.awt.Window.getWindows()) {
+                            if (window instanceof JDialog dialog && dialog.isShowing()
+                                    && dialog.getTitle().equals(se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle()
+                                            .getString("normalized.accounts.delete"))) {
+                                for (var child : dialog.getContentPane().getComponents()) {
+                                    if (child instanceof JOptionPane pane) pane.setValue(JOptionPane.OK_OPTION);
+                                }
+                            }
+                        }
+                    });
+                    t.start();
+                    ((JButton) find(ui.workspace, "accounts-delete")).doClick();
+                    return t;
+                });
+                try {
+                    waitFor(() -> edt(() -> ((JLabel) find(ui.workspace, "accounts-status")).getText().equals(
+                            se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.accounts.deleted"))));
+                } finally { edt(() -> { timer.stop(); return null; }); }
+                assertFalse(edt(() -> ((JButton) find(ui.workspace, "accounts-delete")).isEnabled()));
+                var after = f.snapshot();
+                assertEquals(before.get("VOUCHER"), after.get("VOUCHER"));
+                assertEquals(before.get("VOUCHER_ROW"), after.get("VOUCHER_ROW"));
+                assertEquals(before.get("ACCOUNT").size() - 1, after.get("ACCOUNT").size());
+            }
+        }
+    }
+
     static final class Host implements AutoCloseable {
         final JFrame frame;
         final NormalizedDocumentWorkspace workspace;

@@ -475,6 +475,19 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        public void deleteAccount(AccountReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account expected) throws SQLException {
+            if (review == null || review.selection() != this || !review.accounts().contains(expected)) {
+                throw new IllegalArgumentException("Kontot tillhör inte det granskade företagsvalet.");
+            }
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                new org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance(connection, company.id(), year.id())
+                        .delete(expected);
+                return null;
+            });
+        }
+
         /** Binds a reviewed global plan catalogue to the active company/year selection. */
         public final class PlanCatalogueReview {
             private final List<org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan> plans;
