@@ -560,6 +560,14 @@
             <executions>
               <execution>
                 <id>prepare-agent</id>
+                <configuration>
+                  <!-- Instrument application packages only, not HSQLDB or PDF dependencies. -->
+                  <includes>
+                    <include>org.fribok.*</include>
+                    <include>org.freedesktop.xdg.*</include>
+                    <include>se.swedsoft.*</include>
+                  </includes>
+                </configuration>
                 <goals>
                   <goal>prepare-agent</goal>
                 </goals>
