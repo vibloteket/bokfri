@@ -191,7 +191,8 @@ class BokfriCliTest {
         List<List<String>> paths = new ArrayList<>();
         collectCommandPaths(CliCommandTree.root(), List.of(), paths);
 
-        assertThat(paths).hasSize(147).contains(List.of("database", "recover-account-plans"),
+        assertThat(paths).hasSize(148).contains(List.of("voucher", "correct"),
+                List.of("database", "recover-account-plans"),
                 List.of("database", "recover-periodic-invoices"), List.of("own-report"),
                 List.of("own-report", "list"), List.of("own-report", "show"));
         for (List<String> path : paths) {
