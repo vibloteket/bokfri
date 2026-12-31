@@ -167,7 +167,8 @@ java -jar target/bokfri-1.3.0-jar-with-dependencies.jar version
 
 Skrivbordsgränssnittet använder Swing. Bygg nya dialoger och paneler i Java,
 inte i IntelliJ GUI Designer (`.form`). Befintliga dialoger behåller sina
-layoutregler; `forms_rt` och den gamla byggkonfigurationen städas separat.
+layoutregler med rutnätsklasserna i `forms_rt`. Bygget behöver inte längre
+IntelliJ:s formulärkompilator eller JetBrains Maven-lager.
 
 Några andra användbara kommandon:
 
