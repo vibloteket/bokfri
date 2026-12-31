@@ -15,6 +15,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ### Added
 - **Offerter i skyddat format 3-läge**: Lista, visa, skapa, redigera, kopiera och ta bort offerter utan lager- eller bokföringsändringar (#454).
 - **Kundorder i skyddat format 3-läge**: Lista och visa kundorder, skapa order med flera rader och redigera order som inte är fakturakopplade (#453).
+- **Konvertering i skyddat format 3-läge**: Granska och konvertera en sparad offert till order och en sparad kundorder till obokfört fakturautkast (#455).
 - **Register-Excel i skyddat format 3-läge**: Granska och importera kunder och artiklar från XLSX i en transaktion, eller exportera valt företags register till en ny fil (#452).
 - **Artikelregister i skyddat format 3-läge**: Skapa artiklar, redigera priser och lagerinställningar samt ta bort artiklar utan referenser. Sparade dokumentrader ändras inte (#451).
 - **Fristående utleverans i skyddat format 3-läge**: Granska lagersaldot och bekräfta en utleverans utan orderkoppling eller bokföring.

@@ -139,12 +139,19 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             checkHealth();
             controls();
         });
-        customerOrders = new NormalizedCustomerOrdersPanel(this::refreshStockViews);
+        customerOrders = new NormalizedCustomerOrdersPanel(this::refreshStockViews, lease -> {
+            if (selected == lease && !closed && lease.isActive()) customers.refresh();
+        });
         customerOrders.addPropertyChangeListener("busy", event -> {
             checkHealth();
             controls();
         });
-        tenders = new NormalizedTendersPanel();
+        tenders = new NormalizedTendersPanel(lease -> {
+            if (selected == lease && !closed && lease.isActive()) {
+                refreshStockViews(lease);
+                customerOrders.replaceSelection(lease);
+            }
+        });
         tenders.addPropertyChangeListener("busy", event -> {
             checkHealth();
             controls();

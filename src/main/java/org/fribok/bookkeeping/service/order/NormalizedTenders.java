@@ -120,7 +120,7 @@ public final class NormalizedTenders {
         store.deleteTender(company, expected.header.id());
     }
 
-    private SSTender current(Review expected) throws SQLException {
+    SSTender current(Review expected) throws SQLException {
         var found = store.findTender(company, expected.header.id());
         if (found.isEmpty() || !expected.snapshot.equals(NormalizedSaleDocumentStore.saleSnapshot(found.get().document()))) {
             throw new IllegalArgumentException("Offerten har ändrats. Läs in den igen.");
