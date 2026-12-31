@@ -13,8 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
-- **Betalningsjournaler i skyddat format 3-läge**: Nya journaler lagrar uttryckliga länkar mellan betalningar och huvudboksverifikation. Äldre länkar gissas inte; generisk verifikationsrättelse spärras för länkade journaler (#459).
-- **Bankavgift i skyddat format 3-läge**: Granska och lägg till, ändra eller ta bort en balanserad bankavgift före betalningsjournal, utan att ändra fakturaallokeringarna (#459).
+- **Egna rapportdefinitioner i skyddat format 3-läge**: Skapa, kopiera, redigera och ta bort rapporter med egna rubriker, kontourval, budgetrader och dimensioner (#461).
 - **Migrerade periodiska serier i skyddat format 3-läge**: Granska och flytta entydigt väntande delfakturors datum framåt utan att skriva om mallar, utfärdade delar eller skapade fakturor (#460).
 - **Periodiska serier i skyddat format 3-läge**: Skapa och redigera manuella fakturamallar, schemalägg framtida delar och avsluta serier utan att ändra redan genererade fakturor (#460).
 - **Offerter i skyddat format 3-läge**: Lista, visa, skapa, redigera, kopiera och ta bort offerter utan lager- eller bokföringsändringar (#454).
@@ -31,6 +30,8 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Annullera restantal i skyddat format 3-läge**: Avsluta återstående antal på en inköpsorder utan att ändra lagersaldo eller tidigare inleveranser.
 - **Fakturaunderlag i skyddat format 3-läge**: Granska mottagna antal och belopp till lagrat orderpris för en vald inleverans, utan att skapa en faktura eller beräkna moms.
 - **Ändra obokförd betalning i skyddat format 3-läge**: Granska och uppdatera fakturaallokeringar atomärt utan att ändra betalningens nummer eller bokförd historik (#459).
+- **Bankavgift i skyddat format 3-läge**: Granska och lägg till, ändra eller ta bort en balanserad bankavgift före betalningsjournal, utan att ändra fakturaallokeringarna (#459).
+- **Betalningsjournaler i skyddat format 3-läge**: Nya journaler lagrar uttryckliga länkar mellan betalningar och huvudboksverifikation. Äldre länkar gissas inte; generisk verifikationsrättelse spärras för länkade journaler (#459).
 - **Projekt och uppslag i skyddat format 3-läge**: Underhåll företagets projekt och resultatenheter samt de gemensamma katalogerna för enheter och betalnings- och leveransvillkor (#464).
 - **Inleveranshistorik i skyddat format 3-läge**: Se sparade inleveranser per inköpsorder, även när ordern är färdig. Äldre inleveranser visas utan gissade orderrader.
 - **Kopiera inköpsorder i skyddat format 3-läge**: Kopiera sparade orderrader till ett osparat utkast utan att föra över gamla inleverans- eller fakturakopplingar (#456).
@@ -43,6 +44,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Changed
+- **PDF-tester**: Undvik väntan på låsfilen vid upprepade exportförsök i isolerade testdatabaser.
 - **Tester**: Tog bort fasta väntetider för synkrona databasutlösare och kontrollerar nekad omladdning direkt i Swing.
 - **Tester**: Återställnings- och CLI-tester använder isolerade databaskopior. JaCoCo mäter projektets egna paket.
 - **Java**: Bokfri byggs nu med Java 25 LTS och distributionspaketen inkluderar Java 25.
