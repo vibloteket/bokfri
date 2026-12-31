@@ -44,6 +44,7 @@ import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceC
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
+import org.fribok.bookkeeping.service.stock.NormalizedStockCorrection;
 import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoiceDraft;
 import org.fribok.bookkeeping.service.purchase.NormalizedPurchaseReceipt;
@@ -449,6 +450,40 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public Optional<HistoryDocument> stockHistoryDocument(HistoryKind kind, long id) throws SQLException {
             return readSelection(connection -> new NormalizedStockDocumentStore(connection)
                     .historyDocument(company.id(), kind, id));
+        }
+
+        /** A correction preview may only be confirmed under the selection that created it. */
+        public final class StockCorrectionReview {
+            private final NormalizedStockCorrection.Preview value;
+            private boolean used;
+
+            private StockCorrectionReview(NormalizedStockCorrection.Preview value) { this.value = value; }
+            public NormalizedStockCorrection.Preview value() { return value; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the link from either the original or the correction. Run off EDT. */
+        public Optional<NormalizedStockCorrection.Link> stockCorrectionLink(HistoryKind kind, long id) throws SQLException {
+            return readSelection(connection -> new NormalizedStockCorrection(connection, company.id()).link(kind, id));
+        }
+
+        /** Previews an inverse stock movement without editing the original. Run off EDT. */
+        public StockCorrectionReview previewStockCorrection(NormalizedStockCorrection.Draft draft) throws SQLException {
+            return readSelection(connection -> {
+                requireStockDocumentDate(connection, draft.date());
+                return new StockCorrectionReview(new NormalizedStockCorrection(connection, company.id()).preview(draft));
+            });
+        }
+
+        /** Saves one linked correction, rechecking source and balances. Run off EDT. */
+        public NormalizedStockCorrection.Link confirmStockCorrection(StockCorrectionReview expected) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                expected.used = true;
+                requireStockDocumentDate(connection, expected.value().draft().date());
+                return new NormalizedStockCorrection(connection, company.id()).confirm(expected.value());
+            });
         }
 
         /** Immutable preview bound to the exact company/year selection that read it. */

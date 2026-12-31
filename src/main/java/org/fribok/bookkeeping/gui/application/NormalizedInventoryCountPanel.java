@@ -3,6 +3,7 @@ package org.fribok.bookkeeping.gui.application;
 import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount.Draft;
+import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount.Line;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.BorderLayout;
@@ -10,6 +11,7 @@ import java.awt.GridLayout;
 import java.text.MessageFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -17,12 +19,16 @@ import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
-/** Reviews and confirms a physical count for one article. JDBC runs off the EDT. */
+/** Reviews and confirms a physical count for several distinct articles. JDBC runs off the EDT. */
 final class NormalizedInventoryCountPanel extends JPanel {
     private final JTextField date = new JTextField(10);
     private final JTextField article = new JTextField(16);
     private final JTextField counted = new JTextField(8);
     private final JTextField note = new JTextField(24);
+    private final JButton addLine = new JButton(text("add"));
+    private final JButton removeLine = new JButton(text("remove"));
+    private final DefaultListModel<Line> lines = new DefaultListModel<>();
+    private final JList<Line> rows = new JList<>(lines);
     private final JButton preview = new JButton(text("preview"));
     private final JButton confirm = new JButton(text("confirm"));
     private final JTextArea review = new JTextArea(5, 48);
@@ -46,7 +52,31 @@ final class NormalizedInventoryCountPanel extends JPanel {
         review.setEditable(false);
         review.setLineWrap(true);
         review.setWrapStyleWord(true);
-        add(new JScrollPane(review), BorderLayout.CENTER);
+        rows.setName("inventory-count-lines");
+        rows.setVisibleRowCount(3);
+        rows.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        rows.setCellRenderer(new DefaultListCellRenderer() {
+            @Override public java.awt.Component getListCellRendererComponent(JList<?> list, Object value,
+                    int index, boolean selected, boolean focus) {
+                var line = (Line) value;
+                var label = (JLabel) super.getListCellRendererComponent(list,
+                        line.product() + ": " + line.counted(), index, selected, focus);
+                label.putClientProperty("html.disable", true);
+                return label;
+            }
+        });
+        var center = new JPanel(new BorderLayout(8, 8));
+        var basket = new JPanel(new BorderLayout());
+        var lineActions = new JPanel();
+        addLine.setName("inventory-count-add");
+        removeLine.setName("inventory-count-remove");
+        lineActions.add(addLine);
+        lineActions.add(removeLine);
+        basket.add(new JScrollPane(rows), BorderLayout.CENTER);
+        basket.add(lineActions, BorderLayout.SOUTH);
+        center.add(basket, BorderLayout.NORTH);
+        center.add(new JScrollPane(review), BorderLayout.CENTER);
+        add(center, BorderLayout.CENTER);
         preview.setName("inventory-count-preview");
         confirm.setName("inventory-count-confirm");
         status.setName("inventory-count-status");
@@ -61,19 +91,43 @@ final class NormalizedInventoryCountPanel extends JPanel {
             @Override public void changedUpdate(DocumentEvent event) { invalidateReview(); }
         };
         for (var field : fields()) field.getDocument().addDocumentListener(edits);
+        rows.addListSelectionListener(event -> controls());
+        addLine.addActionListener(event -> {
+            if (!available()) return;
+            try {
+                lines.addElement(inputLine());
+                article.setText("");
+                counted.setText("");
+                invalidateReview();
+            } catch (NumberFormatException error) {
+                status.setText(text("invalid"));
+            }
+        });
+        removeLine.addActionListener(event -> {
+            if (!available() || rows.getSelectedIndex() < 0) return;
+            lines.remove(rows.getSelectedIndex());
+            invalidateReview();
+        });
         preview.addActionListener(event -> {
             if (!available()) return;
             invalidateReview();
             try {
+                var inputsToReview = new ArrayList<Line>();
+                for (int i = 0; i < lines.size(); i++) inputsToReview.add(lines.get(i));
+                if (!article.getText().isBlank() || !counted.getText().isBlank()) inputsToReview.add(inputLine());
                 var draft = new Draft(LocalDate.parse(date.getText().strip()),
-                        note.getText().isEmpty() ? null : note.getText(), article.getText(),
-                        GuiNumbers.parseInteger(counted.getText()));
+                        note.getText().isEmpty() ? null : note.getText(), inputsToReview);
                 var current = lease;
                 run(() -> current.previewInventoryCount(draft), result -> {
                     var data = result.value();
-                    review.setText(MessageFormat.format(text("review"), Integer.toString(data.number()),
-                            draft.date().toString(), current.company().name(), draft.product(),
-                            data.description() == null ? "" : data.description(), data.onHand(), draft.counted(), data.change()));
+                    var summary = new StringBuilder(MessageFormat.format(text("header"), Integer.toString(data.number()),
+                            draft.date(), current.company().name()));
+                    for (var balance : data.balances()) {
+                        summary.append("\n\n").append(MessageFormat.format(text("line"), balance.line().product(),
+                                balance.description() == null ? "" : balance.description(), balance.onHand(),
+                                balance.line().counted(), balance.change(), balance.reserved(), balance.ordered()));
+                    }
+                    review.setText(summary.toString());
                     review.setCaretPosition(0);
                     reviewed = result;
                     status.setText(text("ready"));
@@ -103,7 +157,13 @@ final class NormalizedInventoryCountPanel extends JPanel {
         setBusy(false);
     }
 
+    private Line inputLine() {
+        if (article.getText().isBlank()) throw new NumberFormatException("Missing product");
+        return new Line(article.getText().strip(), GuiNumbers.parseInteger(counted.getText()));
+    }
+
     private void clearForm() {
+        lines.clear();
         for (var field : fields()) field.setText("");
         invalidateReview();
     }
@@ -121,6 +181,9 @@ final class NormalizedInventoryCountPanel extends JPanel {
     private void controls() {
         boolean enabled = available();
         for (var field : fields()) field.setEnabled(enabled);
+        rows.setEnabled(enabled);
+        addLine.setEnabled(enabled);
+        removeLine.setEnabled(enabled && rows.getSelectedIndex() >= 0);
         preview.setEnabled(enabled);
         confirm.setEnabled(enabled && reviewed != null);
     }
