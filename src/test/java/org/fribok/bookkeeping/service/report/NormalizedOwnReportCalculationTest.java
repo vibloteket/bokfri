@@ -1,6 +1,8 @@
 package org.fribok.bookkeeping.service.report;
 
+import org.fribok.bookkeeping.application.NormalizedApplicationOwner;
 import org.fribok.bookkeeping.dataformat.AccountingCoreStagingConverter;
+import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.AccountingDimensionsStagingConverter;
 import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
@@ -121,6 +123,8 @@ class NormalizedOwnReportCalculationTest {
             new AccountingCoreStagingConverter().convert(legacy, target);
             new AccountingDimensionsStagingConverter().convert(legacy, target);
             new OwnReportStagingConverter().convert(legacy, target);
+            DataFormatManager.recordVersion(target, 3);
+            target.commit();
         }
         assertThat(Path.of(temp.resolve("catalog") + ".lck")).doesNotExist();
         NormalizedOwnReportPdf.Snapshot captured;
@@ -159,6 +163,58 @@ class NormalizedOwnReportCalculationTest {
             assertThat(pdfText(captured.render(), "normalized")).isEqualTo(legacyPdf)
                     .doesNotContain("Unrelated company");
         }
+
+        // The source is genuinely produced by OwnReportStagingConverter, not a hand-built SQL
+        // lookalike. Change it through the guarded owner, reopen the file, and compare the copy
+        // and a separate migrated report to the legacy calculation above.
+        long editedId;
+        long copiedId;
+        NormalizedOwnReportStore.Definition untouched;
+        try (var ignored = new LegacyState(null, other, year);
+             var owner = new NormalizedApplicationOwner(
+                     () -> DriverManager.getConnection(url + ";ifexists=true", "sa", ""),
+                     Clock.systemUTC())) {
+            var active = owner.select(1, 12).reports();
+            var definitions = active.ownReports();
+            assertThat(definitions).hasSize(3);
+            var source = active.ownReportDefinition(definitions.getFirst().id()).orElseThrow();
+            assertThat(source.summary().legacyId()).isEqualTo(40);
+            untouched = active.ownReportDefinition(definitions.get(1).id()).orElseThrow();
+            editedId = source.summary().id();
+            var copy = active.copyOwnReport(source, new NormalizedOwnReportStore.Draft(
+                    "Independent copy", source.summary().projectNumber(),
+                    source.summary().resultUnitNumber(), source.headings()));
+            copiedId = copy.summary().id();
+            var row = new NormalizedOwnReportStore.AccountRow(0, 3001, "Changed account label",
+                    null, null, null, null, null, null, List.of(
+                            new NormalizedOwnReportStore.Budget(LocalDate.of(2026, 1, 1),
+                                    LocalDate.of(2026, 1, 31), new BigDecimal("15.125"))));
+            active.replaceOwnReport(source, new NormalizedOwnReportStore.Draft(
+                    "Edited migrated report", "P1", "R1", List.of(
+                            new NormalizedOwnReportStore.Heading(0, "HEADING2", "Changed heading", List.of(row)))));
+            assertThatThrownBy(() -> active.copyOwnReport(source, new NormalizedOwnReportStore.Draft(
+                    "Stale", "P1", "R1", source.headings()))).isInstanceOf(SQLException.class);
+        }
+        assertThat(Path.of(temp.resolve("catalog") + ".lck")).doesNotExist();
+        try (var ignored = new LegacyState(null, other, year);
+             var owner = new NormalizedApplicationOwner(
+                     () -> DriverManager.getConnection(url + ";ifexists=true", "sa", ""),
+                     Clock.systemUTC())) {
+            var active = owner.select(1, 12).reports();
+            var edited = active.ownReport(editedId, FROM, TO).orElseThrow().figures();
+            var copied = active.ownReport(copiedId, FROM, TO).orElseThrow().figures();
+            var otherReport = active.ownReport(untouched.summary().id(), FROM, TO).orElseThrow().figures();
+            assertThat(edited.budget().get(3001)).isEqualByComparingTo("15.125");
+            assertThat(edited.actual().get(3001)).isEqualByComparingTo(expected.getFirst().get(1).get(3001));
+            assertThat(edited.deviation().get(3001)).isEqualByComparingTo(
+                    expected.getFirst().get(1).get(3001).subtract(new BigDecimal("15.125")));
+            assertThat(List.of(canon(copied.budget()), canon(copied.actual()), canon(copied.deviation())))
+                    .isEqualTo(expected.getFirst());
+            assertThat(List.of(canon(otherReport.budget()), canon(otherReport.actual()), canon(otherReport.deviation())))
+                    .isEqualTo(expected.get(1));
+            assertThat(active.ownReportDefinition(untouched.summary().id())).contains(untouched);
+        }
+        assertThat(Path.of(temp.resolve("catalog") + ".lck")).doesNotExist();
     }
 
     private String pdfText(se.swedsoft.bookkeeping.print.RenderedReport report, String filename) throws Exception {

@@ -426,6 +426,70 @@ class NormalizedApplicationFinancialReportsGuiTest {
         }
     }
 
+    @Test
+    void editorChangesSelectedHeadingAccountAndBudgetThroughTheGuardedGui() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            insertReportTitles(f);
+            try (var owner = f.owner(); var host = new Host(owner)) {
+                host.loadOwnReports();
+                pickFirstOwnReport(host);
+                var error = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+                var acted = new java.util.concurrent.atomic.AtomicBoolean();
+                var timer = edt(() -> {
+                    var t = new Timer(25, event -> {
+                        for (var window : Window.getWindows()) {
+                            if (!(window instanceof JDialog dialog) || !dialog.isShowing()) continue;
+                            var name = find(dialog, "own-definition-name");
+                            if (!(name instanceof JTextField field)) continue;
+                            var pane = (JOptionPane) dialog.getContentPane().getComponent(0);
+                            try {
+                                field.setText("Edited in GUI");
+                                var headings = (JTable) find(dialog, "own-definition-headings");
+                                var accounts = (JTable) find(dialog, "own-definition-accounts");
+                                var budgets = (JTable) find(dialog, "own-definition-budgets");
+                                headings.setRowSelectionInterval(0, 0);
+                                headings.setValueAt("Revised heading", 0, 1);
+                                accounts.setRowSelectionInterval(0, 0);
+                                accounts.setValueAt("Edited description", 0, 1);
+                                budgets.setValueAt("5.125", 0, 2);
+                                acted.set(true);
+                                pane.setValue(JOptionPane.OK_OPTION);
+                            } catch (Throwable failure) {
+                                error.set(failure);
+                                pane.setValue(JOptionPane.CANCEL_OPTION);
+                            }
+                        }
+                    });
+                    t.start();
+                    ((JButton) find(host.frame, "own-definition-edit")).doClick();
+                    return t;
+                });
+                try {
+                    await(() -> error.get() != null || (acted.get()
+                            && ownReport(host).getSelectedItem().toString().contains("Edited in GUI")));
+                    assertNull(error.get());
+                } finally { edt(() -> { timer.stop(); return null; }); }
+                try (var c = f.open(); var sql = c.createStatement(); var rows = sql.executeQuery("""
+                        SELECT r.name,h.heading,a.description,b.amount FROM own_report r
+                        JOIN own_report_heading h ON h.own_report_id=r.id
+                        JOIN own_report_account_row a ON a.own_report_id=h.own_report_id
+                        JOIN own_report_account_budget b ON b.own_report_id=a.own_report_id
+                        WHERE r.id=2147483648
+                        """)) {
+                    assertTrue(rows.next());
+                    assertEquals("Edited in GUI", rows.getString(1));
+                    assertEquals("Revised heading", rows.getString(2));
+                    assertEquals("Edited description", rows.getString(3));
+                    assertEquals(0, rows.getBigDecimal(4).compareTo(new BigDecimal("5.125")));
+                }
+                host.apply(2);
+                host.loadOwnReports();
+                assertTrue(edt(() -> ownReport(host).getItemAt(1).toString().contains("Before  ")));
+            }
+        }
+    }
+
     private static void insertReportTitles(Fixture f) throws Exception {
         try (var c = f.open(); var s = c.createStatement()) {
             s.executeUpdate("""
