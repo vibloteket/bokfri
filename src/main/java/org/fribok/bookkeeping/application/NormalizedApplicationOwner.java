@@ -32,6 +32,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
+import org.fribok.bookkeeping.service.order.NormalizedTenders;
 import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders;
 import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders.Draft;
 import org.fribok.bookkeeping.service.backup.BackupService;
@@ -620,6 +621,63 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
             return writeSelection(true, connection -> new NormalizedCustomerOrders(connection, company.id())
                     .update(expected.review, draft));
+        }
+
+        /** Default date for a new quotation. */
+        public LocalDate tenderDefaultDate() { return LocalDate.now(clock); }
+
+        /** Lists quotations in this company. Run off EDT. */
+        public List<NormalizedTenders.Header> tenders() throws SQLException {
+            return readSelection(connection -> new NormalizedTenders(connection, company.id()).list());
+        }
+
+        /** Exact quotation review bound to the current selection. */
+        public final class TenderReview {
+            private final NormalizedTenders.Review review;
+
+            private TenderReview(NormalizedTenders.Review review) { this.review = review; }
+            public NormalizedTenders.Header header() { return review.header(); }
+            public NormalizedTenders.Draft draft() { return review.draft(); }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Loads one scoped quotation by SQL ID. Run off EDT. */
+        public Optional<TenderReview> tender(long id) throws SQLException {
+            return readSelection(connection -> new NormalizedTenders(connection, company.id())
+                    .read(id).map(TenderReview::new));
+        }
+
+        /** Creates a numbered quotation atomically. Run off EDT. */
+        public NormalizedTenders.Header createTender(NormalizedTenders.Draft draft) throws SQLException {
+            return writeSelection(true, connection -> new NormalizedTenders(connection, company.id()).create(draft));
+        }
+
+        /** Updates only the reviewed quotation. Run off EDT. */
+        public NormalizedTenders.Header updateTender(TenderReview expected, NormalizedTenders.Draft draft)
+                throws SQLException {
+            requireTenderReview(expected);
+            return writeSelection(true, connection -> new NormalizedTenders(connection, company.id())
+                    .update(expected.review, draft));
+        }
+
+        /** Copies the reviewed quotation and assigns a new number. Run off EDT. */
+        public NormalizedTenders.Header copyTender(TenderReview expected) throws SQLException {
+            requireTenderReview(expected);
+            return writeSelection(true, connection -> new NormalizedTenders(connection, company.id()).copy(expected.review));
+        }
+
+        /** Removes only a reviewed, unconverted quotation. Run off EDT. */
+        public void deleteTender(TenderReview expected) throws SQLException {
+            requireTenderReview(expected);
+            writeSelection(true, connection -> {
+                new NormalizedTenders(connection, company.id()).delete(expected.review);
+                return null;
+            });
+        }
+
+        private void requireTenderReview(TenderReview expected) {
+            Objects.requireNonNull(expected);
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
         }
 
         /** Lists exact base descriptions for the active company. Run off EDT. */

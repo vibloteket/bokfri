@@ -464,6 +464,11 @@ fail-closed repository boundaries, not a new claim of complete business validati
   Confirmed multi-row drafts receive the next company order number; updates recheck
   the stored snapshot and leave invoice-linked orders read-only. Open orders reserve
   stock through the existing projection; copying and conversion remain separate.
+- [x] **Offerter** lists and opens quotations by stable ID in the selected company.
+  Create and copy assign a new number that is not reused after deletion. Editing
+  and deletion reject stale or order-linked quotations; a confirmed copy retains
+  saved values but drops the print flag and order link. No stock or accounting writes.
+  Order conversion is separate.
 - [x] Cancel the reviewed outstanding quantities of a tracked purchase order after
   explicit confirmation. No delivery, allocation or accounting rows change. The
   closed order stays in receipt history with its remainder marked cancelled. Uses
