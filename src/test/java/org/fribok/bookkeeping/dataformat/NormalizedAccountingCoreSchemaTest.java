@@ -48,10 +48,10 @@ class NormalizedAccountingCoreSchemaTest {
                     "customer_invoice_voucher", "customer_invoice_voucher_row", "customer_order",
                     "customer_order_address", "customer_order_default_account", "customer_order_row",
                     "delivery_term", "delivery_way", "indelivery", "indelivery_row", "inpayment",
-                    "inpayment_default_account", "inpayment_row", "inpayment_voucher",
+                    "inpayment_default_account", "inpayment_journal_link", "inpayment_row", "inpayment_voucher",
                     "inpayment_voucher_row", "inventory", "inventory_row", "opening_balance",
                     "outdelivery", "outdelivery_row", "outpayment",
-                    "outpayment_default_account", "outpayment_row", "outpayment_voucher",
+                    "outpayment_default_account", "outpayment_journal_link", "outpayment_row", "outpayment_voucher",
                     "outpayment_voucher_row", "own_report", "own_report_account_budget",
                     "own_report_account_row", "own_report_heading", "payment_term", "periodic_invoice",
                     "periodic_invoice_added_state", "periodic_invoice_address", "periodic_invoice_default_account",
@@ -86,7 +86,7 @@ class NormalizedAccountingCoreSchemaTest {
         try (Connection connection = connection()) {
             assertThat(migrate(connection))
                     .containsExactly(
-                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26);
+                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27);
             assertThat(migrate(connection)).isEmpty();
 
             long company = insertCompany(connection, 7, null);

@@ -1136,6 +1136,12 @@ class NormalizedApplicationOwnerTest {
                 assertEquals(stock, restored.purchaseStock("ITEM"));
                 assertAmount("-16.25", ledgerBalance(copyDb, 71, 2440));
                 assertAmount("-10", ledgerBalance(copyDb, 71, 1930));
+                try (var query = copyDb.createStatement(); var links = query.executeQuery(
+                        "SELECT COUNT(*) FROM outpayment_journal_link l JOIN outpayment p ON p.id=l.outpayment_id "
+                                + "JOIN voucher v ON v.id=l.voucher_id WHERE p.entered AND v.number=2")) {
+                    assertTrue(links.next());
+                    assertEquals(1, links.getInt(1));
+                }
                 var finalPayment = restored.previewPayment(outgoingDraft(invoice.id(), finalDate, "16.25"));
                 assertAmount("16.25", finalPayment.payment().lines().getFirst().invoice().outstanding());
                 restored.registerPayment(finalPayment);
@@ -1145,6 +1151,10 @@ class NormalizedApplicationOwnerTest {
                 assertAmount("0", ledgerBalance(copyDb, 71, 2440));
                 assertAmount("-26.25", ledgerBalance(copyDb, 71, 1930));
                 assertAmount("26.25", new NormalizedOutpaymentStore(copyDb).outpaymentSum(71, invoice.number()));
+                try (var query = copyDb.createStatement(); var links = query.executeQuery("SELECT COUNT(*) FROM outpayment_journal_link")) {
+                    assertTrue(links.next());
+                    assertEquals(2, links.getInt(1));
+                }
             }
             assertTrue(selected.isActive());
             assertEquals(before, f.snapshot());

@@ -9,6 +9,12 @@ final class NormalizedCompanyDeletion {
     private NormalizedCompanyDeletion() {}
 
     static void deleteDocumentsAndRegisters(Connection connection, long companyId) throws SQLException {
+        // A full explicit company deletion owns the link graph as well; older catalogs may lack V27.
+        for (String table : List.of("INPAYMENT_JOURNAL_LINK", "OUTPAYMENT_JOURNAL_LINK")) {
+            try (var tables = connection.getMetaData().getTables(null, "PUBLIC", table, null)) {
+                if (tables.next()) delete(connection, "DELETE FROM " + table + " WHERE company_id=?", companyId);
+            }
+        }
         document(connection, companyId, "own_report", "own_report_id",
                 "account_budget", "account_row", "heading");
         PeriodicInvoiceSnapshots.deleteCompanySnapshots(connection, companyId);
