@@ -199,3 +199,20 @@ This is currently an application adapter, **not a GUI action**. An unset printed
 that a document has not been exported, sent or otherwise issued; the operator must establish that
 before editing. Preview and confirmation do not provide legal issuance or period-lock guarantees.
 Row/reference GUI integration and other #458 document actions remain separate.
+
+## Delete a truly empty company (#463)
+
+The workspace company selector offers an explicit review and confirmation for a company with no
+accounting years. The service is deliberately narrower: **any** row in a table with a `COMPANY_ID`,
+including saved company addresses, defaults, counters, registers, dimensions and unknown future
+company-owned tables, blocks deletion. It deletes only the company row and relies on database
+foreign keys as an additional guard; it never runs the general cascading company-deletion writer.
+
+The review shows the company identity and notes that its profile/settings will be deleted. Its
+private fingerprint binds all stored company fields without displaying sensitive mail settings.
+Confirmation repeats the complete check in one serializable transaction, and stale changes or
+foreign reviews are refused. An unknown commit outcome blocks the owner; do not retry without
+checking durable state. An independently active company/year remains selected. External files,
+including any logo file referenced by path, and global lookup values are never removed. Normal
+startup and the release process are unchanged. Deletion of companies with any retained data and
+the remaining company/year lifecycle are outside this narrow action.
