@@ -1,6 +1,7 @@
 package org.fribok.bookkeeping.application;
 
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
+import org.fribok.bookkeeping.dataformat.NormalizedCatalogue;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore;
@@ -391,6 +392,34 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     throw failure;
                 }
             }
+        }
+
+        /** Catalogue review bound to the exact active selection. */
+        public final class CatalogueReview {
+            private final NormalizedCatalogue.Kind kind;
+            private final List<NormalizedCatalogue.Entry> entries;
+            private CatalogueReview(NormalizedCatalogue.Kind kind, List<NormalizedCatalogue.Entry> entries) {
+                this.kind = kind;
+                this.entries = entries;
+            }
+            public List<NormalizedCatalogue.Entry> entries() { return entries; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public CatalogueReview catalogue(NormalizedCatalogue.Kind kind) throws SQLException {
+            return readSelection(connection -> new CatalogueReview(kind,
+                    new NormalizedCatalogue(connection, company.id()).list(kind)));
+        }
+
+        public void saveCatalogue(CatalogueReview review, NormalizedCatalogue.Entry expected,
+                NormalizedCatalogue.Entry next) throws SQLException {
+            if (review.selection() != this || expected != null && !review.entries.contains(expected)) {
+                throw new IllegalArgumentException("Katalogunderlaget tillhör inte detta företagsval.");
+            }
+            writeSelection(true, connection -> {
+                new NormalizedCatalogue(connection, company.id()).save(review.kind, expected, next);
+                return null;
+            });
         }
 
         /** Lists open orders from the guarded purchasing workflow. Run off EDT. */
