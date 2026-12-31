@@ -97,13 +97,29 @@ public final class NormalizedPaymentJournalService {
                 }
             }
             new NormalizedRegisterStore(connection).bumpAutoIncrement(scope.company(), scope.direction().counter);
-            new NormalizedAccountingWriter(clock).addVoucher(connection, scope.year(), fresh.voucher());
+            long voucherId = new NormalizedAccountingWriter(clock).addVoucher(connection, scope.year(), fresh.voucher());
+            for (var entry : fresh.entries()) linkJournal(scope, entry.payment().id(), voucherId);
             connection.releaseSavepoint(savepoint);
             return fresh.plan().preview();
         } catch (SQLException | RuntimeException | Error failure) {
             try { connection.rollback(savepoint); }
             catch (SQLException rollback) { failure.addSuppressed(rollback); }
             throw failure;
+        }
+    }
+
+    private void linkJournal(Preview scope, long paymentId, long voucherId) throws SQLException {
+        String payment = scope.direction() == Direction.IN ? "inpayment" : "outpayment";
+        try (var insert = connection.prepareStatement("INSERT INTO " + payment + "_journal_link("
+                + payment + "_id,company_id,accounting_year_id,voucher_id,journal_number,period_from,period_to) "
+                + "SELECT p.id,p.company_id,y.id,v.id,?,?,? FROM " + payment + " p "
+                + "JOIN company c ON c.id=p.company_id JOIN accounting_year y ON y.company_id=c.id "
+                + "JOIN voucher v ON v.accounting_year_id=y.id "
+                + "WHERE p.id=? AND c.legacy_id=? AND y.legacy_id=? AND v.id=? AND p.entered")) {
+            insert.setInt(1, scope.journalNumber()); insert.setObject(2, scope.from()); insert.setObject(3, scope.to());
+            insert.setLong(4, paymentId); insert.setInt(5, scope.company()); insert.setInt(6, scope.year());
+            insert.setLong(7, voucherId);
+            if (insert.executeUpdate() != 1) throw new SQLException("Payment journal link scope changed");
         }
     }
 

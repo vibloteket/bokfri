@@ -29,7 +29,7 @@ class NormalizedCompanyDeletionTest {
             Map<String, List<String>> both = rows(connection, tables);
             Set<String> owned = ownedTables(connection);
             assertThat(owned).contains("CUSTOMER_INVOICE_VOUCHER_ROW", "OWN_REPORT_ACCOUNT_BUDGET",
-                    "PERIODIC_INVOICE_INSTANCE_ROW", "PRODUCT_COMPONENT", "PURCHASE_RECEIPT", "PURCHASE_RECEIPT_LINE", "PURCHASE_RECEIPT_INVOICE", "STOCK_CORRECTION", "VOUCHER_ROW");
+                    "PERIODIC_INVOICE_INSTANCE_ROW", "PRODUCT_COMPONENT", "PURCHASE_RECEIPT", "PURCHASE_RECEIPT_LINE", "PURCHASE_RECEIPT_INVOICE", "STOCK_CORRECTION", "INPAYMENT_JOURNAL_LINK", "OUTPAYMENT_JOURNAL_LINK", "VOUCHER_ROW");
             assertThat(owned.size()).isGreaterThan(75);
             new NormalizedAccountingWriter(Clock.systemUTC()).deleteCompany(connection, 101);
             connection.commit();
@@ -73,7 +73,7 @@ class NormalizedCompanyDeletionTest {
             var matcher = create.matcher(migration.sql());
             while (matcher.find()) tables.add(matcher.group(1).toUpperCase(java.util.Locale.ROOT));
         }
-        assertThat(tables).hasSize(104);
+        assertThat(tables).hasSize(106);
         return tables;
     }
 
