@@ -21,6 +21,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierProfile
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierReview;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierSettings;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierSettingsChoices;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterSpreadsheet;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterSpreadsheet.Register;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryDocument;
@@ -642,6 +644,55 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Opaque company/year-bound preview of one workbook. */
+        public final class RegisterImportPreview {
+            private final NormalizedRegisterSpreadsheet.Review review;
+            private boolean used;
+
+            private RegisterImportPreview(NormalizedRegisterSpreadsheet.Review review) { this.review = review; }
+
+            public List<NormalizedRegisterSpreadsheet.Row> rows() { return review.rows(); }
+
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads and reviews the first worksheet. No import is performed. Run off EDT. */
+        public RegisterImportPreview previewRegisterImport(Register register, Path input) throws IOException, SQLException {
+            return workbookRead(connection -> new RegisterImportPreview(
+                    new NormalizedRegisterSpreadsheet(connection, company.id()).preview(register, input)));
+        }
+
+        /** Applies one confirmed preview atomically. Run off EDT. */
+        public int applyRegisterImport(RegisterImportPreview preview) throws SQLException {
+            Objects.requireNonNull(preview);
+            if (preview.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                if (preview.used) throw new IllegalArgumentException("Granska importen igen.");
+                preview.used = true;
+                return new NormalizedRegisterSpreadsheet(connection, company.id()).apply(preview.review);
+            });
+        }
+
+        /** Exports this company's register to a new file. Run off EDT. */
+        public Path exportRegister(Register register, Path output) throws IOException, SQLException {
+            return workbookRead(connection -> new NormalizedRegisterSpreadsheet(connection, company.id())
+                    .export(register, output));
+        }
+
+        private <T> T workbookRead(WorkbookRead<T> work) throws IOException, SQLException {
+            try {
+                return readSelection(connection -> {
+                    try {
+                        return work.run(connection);
+                    } catch (IOException failure) {
+                        throw new java.io.UncheckedIOException(failure);
+                    }
+                });
+            } catch (java.io.UncheckedIOException failure) {
+                throw failure.getCause();
+            }
+        }
+
         /** Immutable, lease-bound result of the reviewed workbook. */
         public final class SupplierImportPreview {
             private final List<SupplierImportEntry> entries;
@@ -837,6 +888,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         public NormalizedPaymentJournalService.Preview journal() { return plan.preview(); }
+    }
+
+    @FunctionalInterface
+    private interface WorkbookRead<T> {
+        T run(Connection connection) throws IOException, SQLException;
     }
 
     @FunctionalInterface

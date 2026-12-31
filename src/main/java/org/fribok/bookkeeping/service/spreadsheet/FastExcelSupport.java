@@ -4,11 +4,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigDecimal;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import org.dhatim.fastexcel.Workbook;
 import org.dhatim.fastexcel.Worksheet;
 import org.dhatim.fastexcel.reader.Cell;
@@ -42,16 +46,50 @@ final class FastExcelSupport {
     }
   }
 
+  static <T> List<SpreadsheetRow<T>> strictRows(Path input, List<String> headings,
+      BiFunction<Row, Map<String, Integer>, T> parse) throws IOException {
+    var rows = readFirstSheet(input);
+    if (rows.isEmpty()) throw new SSImportException("Excelbladet är tomt.");
+    var columns = new HashMap<String, Integer>();
+    var header = rows.getFirst();
+    for (int i = 0; i < header.getCellCount(); i++) {
+      String key = text(header, i);
+      if (key.isBlank()) continue;
+      if (!headings.contains(key) || columns.putIfAbsent(key, i) != null) {
+        throw new SSImportException("Okänd eller upprepad kolumnrubrik: " + key);
+      }
+    }
+    if (!columns.containsKey(headings.get(0)) || !columns.containsKey(headings.get(1))) {
+      throw new SSImportException("Importen kräver kolumnerna " + headings.get(0) + " och " + headings.get(1) + ".");
+    }
+    var result = new ArrayList<SpreadsheetRow<T>>();
+    for (var row : rows.subList(1, rows.size())) {
+      if (empty(row)) continue;
+      String number = text(row, columns.get(headings.get(0))).strip();
+      String label = text(row, columns.get(headings.get(1)));
+      try {
+        for (int i = 0; i < row.getCellCount(); i++) {
+          if (!columns.containsValue(i) && !text(row, i).isBlank()) {
+            throw new SSImportException("Värde i kolumn utan rubrik.");
+          }
+        }
+        result.add(new SpreadsheetRow<>(row.getRowNum(), number, label, parse.apply(row, columns), null));
+      } catch (SSImportException invalid) {
+        result.add(new SpreadsheetRow<>(row.getRowNum(), number, label, null, invalid.getMessage()));
+      }
+    }
+    if (result.isEmpty()) throw new SSImportException("Excelbladet innehåller inga datarader.");
+    return List.copyOf(result);
+  }
+
   static Path write(Path output, boolean overwrite, String sheetName, SheetWriter writer)
       throws IOException {
     Path resolved = output.toAbsolutePath().normalize();
-    if (Files.exists(resolved) && !overwrite) {
-      throw new FileAlreadyExistsException(resolved.toString());
-    }
     if (resolved.getParent() != null) {
       Files.createDirectories(resolved.getParent());
     }
-    try (OutputStream stream = Files.newOutputStream(resolved);
+    try (OutputStream stream = overwrite ? Files.newOutputStream(resolved)
+        : Files.newOutputStream(resolved, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         Workbook workbook = new Workbook(stream, "Bokfri", "1.1")) {
       writer.write(workbook.newWorksheet(sheetName));
     }

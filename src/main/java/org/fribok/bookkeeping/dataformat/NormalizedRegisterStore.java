@@ -920,6 +920,42 @@ public final class NormalizedRegisterStore {
         return true;
     }
 
+    /** Validates an ordinary article from XLSX without writing or adopting historical references. */
+    public void validateImportedArticle(int company, SSProduct article) throws SQLException {
+        String number = article.getNumber();
+        if (number == null || number.isBlank() || !fits(number, 255)) {
+            throw new IllegalArgumentException("Ange ett artikelnummer med högst 255 tecken.");
+        }
+        if (article.getDescription() == null || article.getDescription().isBlank()) {
+            throw new IllegalArgumentException("Grundbeskrivning saknas.");
+        }
+        validateArticleSettings(new ProductSettings(article.getDescription(), article.getStoredSellingPrice(),
+                article.getPurchasePrice(), article.getStockPrice(), article.isStockProduct(),
+                article.getWarehouseLocation(), article.getOrderpoint(), article.getOrdercount()), null);
+        validateArticleAmount(article.getStoredWeight(), null);
+        validateArticleAmount(article.getStoredVolume(), null);
+        validateArticleAmount(article.getUnitFreight(), null);
+        if (!fits(article.getSupplierNr(), 255) || !fits(article.getSupplierProductNr(), 255)) {
+            throw new IllegalArgumentException("Ett leverantörsfält är för långt.");
+        }
+        if (article.getSupplierNr() != null) {
+            try (var query = connection.prepareStatement("""
+                    SELECT COUNT(*) FROM supplier WHERE company_id=(SELECT id FROM company WHERE legacy_id=?)
+                    AND number=?
+                    """)) {
+                query.setInt(1, company);
+                query.setString(2, article.getSupplierNr());
+                try (var rows = query.executeQuery()) {
+                    rows.next();
+                    if (rows.getInt(1) != 1) throw new IllegalArgumentException("Leverantören saknas eller är tvetydig.");
+                }
+            }
+        }
+        if (productNumberCount(company, number) != 0 || articleReferenced(company, null, number)) {
+            throw new IllegalArgumentException("Artikelnumret används redan i registret, dokument eller paket.");
+        }
+    }
+
     /** Updates only reviewed base values. Changing stock classification must not reinterpret existing rows. */
     public boolean updateArticle(int company, ProductReview expected, ProductSettings settings) throws SQLException {
         requireArticleTransaction();
