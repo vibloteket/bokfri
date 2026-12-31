@@ -37,6 +37,10 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
     private final JTextArea status = new JTextArea(14, 70);
     private final JTextField invoice = new JTextField();
     private final JTextField amount = new JTextField();
+    private final DefaultListModel<NormalizedPaymentRegistrationService.Allocation> allocations = new DefaultListModel<>();
+    private final JList<NormalizedPaymentRegistrationService.Allocation> allocationList = new JList<>(allocations);
+    private final JButton addAllocation = new JButton(text("registration.add"));
+    private final JButton removeAllocation = new JButton(text("registration.remove"));
     private final JTextField paymentDate = new JTextField();
     private final JTextField paymentText = new JTextField();
     private final JButton reviewPayment = new JButton(text("reviewpayment"));
@@ -85,7 +89,27 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         actions.add(reviewPayment);
         actions.add(savePayment);
         var footer = new JPanel(new BorderLayout());
-        footer.add(registration);
+        allocationList.setName("payment-registration-allocations");
+        allocationList.setVisibleRowCount(2);
+        allocationList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        allocationList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override public java.awt.Component getListCellRendererComponent(JList<?> list, Object value,
+                    int index, boolean selected, boolean focus) {
+                var line = (NormalizedPaymentRegistrationService.Allocation) value;
+                return super.getListCellRendererComponent(list, line.invoiceId() + " — " + GuiNumbers.display(line.amount()),
+                        index, selected, focus);
+            }
+        });
+        addAllocation.setName("payment-registration-add");
+        removeAllocation.setName("payment-registration-remove");
+        var basket = new JPanel(new BorderLayout());
+        var basketActions = new JPanel();
+        basketActions.add(addAllocation);
+        basketActions.add(removeAllocation);
+        basket.add(new JScrollPane(allocationList));
+        basket.add(basketActions, BorderLayout.EAST);
+        footer.add(registration, BorderLayout.NORTH);
+        footer.add(basket, BorderLayout.CENTER);
         footer.add(actions, BorderLayout.SOUTH);
         add(footer, BorderLayout.SOUTH);
         status.setText(text("instructions"));
@@ -99,7 +123,28 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         inputs.forEach(input -> input.getDocument().addDocumentListener(edits));
         reviewPayment.addActionListener(event -> reviewPayment());
         savePayment.addActionListener(event -> savePayment());
-        direction.addActionListener(event -> invalidatePreview());
+        allocationList.addListSelectionListener(event -> controls());
+        addAllocation.addActionListener(event -> {
+            if (!available()) return;
+            try {
+                allocations.addElement(allocation());
+                invoice.setText("");
+                amount.setText("");
+                invalidatePreview();
+            } catch (NumberFormatException failure) { status.setText(text("registration.invalid")); }
+        });
+        removeAllocation.addActionListener(event -> {
+            if (!available() || allocationList.getSelectedIndex() < 0) return;
+            allocations.remove(allocationList.getSelectedIndex());
+            invalidatePreview();
+        });
+        direction.addActionListener(event -> {
+            // An invoice ID belongs to one document family only.
+            allocations.clear();
+            invoice.setText("");
+            amount.setText("");
+            invalidatePreview();
+        });
         preview.addActionListener(event -> preview());
         post.addActionListener(event -> post());
         controls();
@@ -110,6 +155,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         selection = value;
         token = null;
         paymentToken = null;
+        allocations.clear();
         invoice.setText("");
         amount.setText("");
         paymentDate.setText("");
@@ -138,24 +184,29 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
     private void reviewPayment() {
         if (!available()) return;
         try {
+            var lines = new java.util.ArrayList<>(java.util.Collections.list(allocations.elements()));
+            if (!invoice.getText().isBlank() || !amount.getText().isBlank()) lines.add(allocation());
             var draft = new NormalizedPaymentRegistrationService.Draft(
                     ((Choice) direction.getSelectedItem()).direction() == Direction.IN
                             ? NormalizedPaymentRegistrationService.Direction.IN
                             : NormalizedPaymentRegistrationService.Direction.OUT,
                     LocalDate.parse(paymentDate.getText().strip()), paymentText.getText().strip(),
-                    List.of(new NormalizedPaymentRegistrationService.Allocation(
-                            Long.parseLong(invoice.getText().strip()), GuiNumbers.parse(amount.getText()), null)));
+                    lines);
             var lease = selection;
             run(() -> lease.previewPayment(draft), value -> {
                 paymentToken = value;
                 var payment = value.payment();
-                var line = payment.lines().getFirst();
-                status.setText(text("paymentpreview") + " " + payment.paymentNumber() + "\n"
-                        + payment.company() + " / " + payment.year() + " | " + payment.date() + "\n"
-                        + text("registration.invoice") + " " + line.invoice().id() + " / " + line.invoice().number() + "\n"
-                        + GuiNumbers.display(line.amount()) + " " + oneLine(line.invoice().currency())
-                        + " | " + text("remaining") + " "
-                        + GuiNumbers.display(line.invoice().outstanding().subtract(line.amount())));
+                var summary = new StringBuilder(text("paymentpreview")).append(' ').append(payment.paymentNumber())
+                        .append('\n').append(payment.company()).append(" / ").append(payment.year())
+                        .append(" | ").append(payment.date());
+                for (var line : payment.lines()) {
+                    summary.append('\n').append(text("registration.invoice")).append(' ')
+                            .append(line.invoice().id()).append(" / ").append(line.invoice().number()).append('\n')
+                            .append(GuiNumbers.display(line.amount())).append(' ').append(oneLine(line.invoice().currency()))
+                            .append(" | ").append(text("remaining")).append(' ')
+                            .append(GuiNumbers.display(line.invoice().outstanding().subtract(line.amount())));
+                }
+                status.setText(summary.toString());
             });
         } catch (NumberFormatException | DateTimeParseException failure) {
             invalidatePreview();
@@ -163,11 +214,17 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         }
     }
 
+    private NormalizedPaymentRegistrationService.Allocation allocation() {
+        return new NormalizedPaymentRegistrationService.Allocation(Long.parseLong(invoice.getText().strip()),
+                GuiNumbers.parse(amount.getText()), null);
+    }
+
     private void savePayment() {
         if (!available() || paymentToken == null) return;
         var accepted = paymentToken;
         var lease = selection;
         run(() -> lease.registerPayment(accepted), saved -> {
+            allocations.clear();
             invoice.setText("");
             amount.setText("");
             paymentDate.setText("");
@@ -261,8 +318,12 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         preview.setEnabled(active && !from.getText().isBlank() && !to.getText().isBlank());
         post.setEnabled(active && token != null);
         List.of(invoice, amount, paymentDate, paymentText).forEach(field -> field.setEnabled(active));
-        reviewPayment.setEnabled(active && List.of(invoice, amount, paymentDate, paymentText).stream()
-                .noneMatch(field -> field.getText().isBlank()));
+        boolean enteredLine = !invoice.getText().isBlank() && !amount.getText().isBlank();
+        addAllocation.setEnabled(active && enteredLine);
+        removeAllocation.setEnabled(active && allocationList.getSelectedIndex() >= 0);
+        allocationList.setEnabled(active);
+        reviewPayment.setEnabled(active && !paymentDate.getText().isBlank() && !paymentText.getText().isBlank()
+                && (enteredLine || !allocations.isEmpty() && invoice.getText().isBlank() && amount.getText().isBlank()));
         savePayment.setEnabled(active && paymentToken != null);
     }
 

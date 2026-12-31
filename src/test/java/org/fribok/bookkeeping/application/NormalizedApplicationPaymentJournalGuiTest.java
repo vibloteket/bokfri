@@ -151,6 +151,44 @@ class NormalizedApplicationPaymentJournalGuiTest {
         }
     }
 
+    @Test
+    void registersTwoCustomerAllocationsInOnePaymentAndReopensBalances(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("multi-payment") + ";shutdown=true";
+        long[] ids = seed(url);
+        long otherId;
+        try (var db = DriverManager.getConnection(url, "SA", "")) {
+            db.setAutoCommit(false);
+            var store = new NormalizedInvoiceStore(db);
+            var invoice = store.findInvoice(71, ids[0]).orElseThrow().document();
+            invoice.setNumber(9);
+            otherId = store.addInvoice(71, invoice);
+            db.commit();
+        }
+        var direction = org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Direction.IN;
+        var registration = new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Draft(
+                direction, DATE, "Multiple invoices", List.of(
+                        new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Allocation(
+                                ids[0], new BigDecimal("25"), null),
+                        new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Allocation(
+                                otherId, new BigDecimal("35"), null)));
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "SA", ""), CLOCK)) {
+            var active = owner.select(71, 11);
+            var preview = active.previewPayment(registration);
+            assertThat(preview.payment().lines()).hasSize(2);
+            active.registerPayment(preview);
+            active.postPaymentJournal(active.previewPaymentJournal(
+                    org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService.Direction.IN, DATE, DATE));
+        }
+        try (var db = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            var payment = new NormalizedInpaymentStore(db).getInpayments(71).getFirst();
+            assertThat(payment.isEntered()).isTrue();
+            assertThat(payment.getRows()).hasSize(2);
+            var store = new NormalizedInvoiceStore(db);
+            assertThat(store.inpaymentSum(71, 7)).isEqualByComparingTo("25");
+            assertThat(store.inpaymentSum(71, 9)).isEqualByComparingTo("35");
+        }
+    }
+
     private static void verify(SSVoucher voucher, int control, String movement, String cash) {
         assertThat(voucher.getRows()).hasSize(2).anySatisfy(row -> {
             assertThat(row.getAccountNr()).isEqualTo(control);
