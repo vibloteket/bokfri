@@ -195,10 +195,15 @@ document is rejected. Number, credit link, line amounts, accounting, stock, vouc
 metadata are never rewritten. Null and empty values remain distinct. An unknown commit outcome
 blocks the owner; do not retry without checking the database.
 
-This is currently an application adapter, **not a GUI action**. An unset printed flag cannot prove
-that a document has not been exported, sent or otherwise issued; the operator must establish that
-before editing. Preview and confirmation do not provide legal issuance or period-lock guarantees.
-Row/reference GUI integration and other #458 document actions remain separate.
+The guarded customer-document view exposes the reference editor for a selected unbooked invoice
+or credit. The form shows the document, customer and year identity, distinguishes NULL from empty
+text and displays old and proposed values before the operator explicitly confirms that the document
+is still an unissued draft. Editing an input invalidates the preview; changing the active company/year
+invalidates the dialog. Saving refreshes only the still-active document context.
+
+An unset printed flag cannot prove that a document has not been exported, sent or otherwise issued;
+the operator must establish that before editing. Preview and confirmation do not provide legal
+issuance or period-lock guarantees. Other #458 document actions remain separate.
 
 ## Delete a truly empty company (#463)
 
