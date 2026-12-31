@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Verifikationsrättelse via CLI i format 3**: Förhandsgranska eller bokför en länkad återföring med `voucher correct` utan att skriva om originalraderna (#465, #329).
 - **Verifikationsmallar i skyddat format 3-läge**: Granska en mall och lägg till dess konton i ett obokfört utkast utan att skriva över befintliga rader (#462).
 - **Automatkontering i skyddat format 3-läge**: Granska en sparad fördelning och lägg till uttryckliga rader i ett obokfört verifikationsutkast. Resultat med delar av ören avvisas utan avrundning (#462).
 - **Budget i skyddat format 3-läge**: Granska och redigera månadsbudget för valt företag och räkenskapsår utan att skriva i huvudboken (#462).

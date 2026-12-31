@@ -113,6 +113,22 @@ public final class NormalizedVoucherRegister implements AutoCloseable {
                 });
     }
 
+    /** Resolves a business number only within the active accounting year. */
+    public Header byNumber(int number) throws SQLException {
+        return read((connection, year) -> {
+            try (var query = connection.prepareStatement(HEADERS + " AND v.number=?")) {
+                query.setLong(1, year);
+                query.setInt(2, number);
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Voucher missing from selected year");
+                    var found = header(rows);
+                    if (rows.next()) throw new SQLException("Voucher number is ambiguous in selected year");
+                    return found;
+                }
+            }
+        });
+    }
+
     /** Reopens by SQL identity, never by display number. Foreign/missing identities are refused. */
     public Detail detail(long id) throws SQLException {
         return read(
