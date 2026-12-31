@@ -64,4 +64,52 @@ class NormalizedApplicationAccountingDefinitionsTest {
             assertTrue(active.accountingDefinitions().distributions().isEmpty());
         }
     }
+    @Test
+    void distributionReviewPostsExplicitRowsAndLaterEditsNeverRewriteHistory(@TempDir Path temp) throws Exception {
+        var clock = NormalizedApplicationOwnerTest.CLOCK;
+        String url = "jdbc:hsqldb:file:" + temp.resolve("distribution");
+        var trigger = new NormalizedManualVoucherCommands.Row(1930, new BigDecimal("100"), null);
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url);
+                var owner = new NormalizedApplicationOwner(fixture::open, clock);
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var active = owner.select(71, 11);
+            var empty = active.accountingDefinitions();
+            active.saveAutoDistribution(empty, null, new Distribution(1930, "Sale", null, List.of(
+                    new DistributionRow(0, 3010, null, new BigDecimal("-100"), null, null, null, null))));
+            var review = active.accountingDefinitions();
+            var distribution = review.distributions().getFirst();
+            var before = fixture.snapshot();
+            var expanded = active.previewAutoDistribution(review, distribution, trigger);
+            assertEquals(before, fixture.snapshot());
+            var draft = new NormalizedManualVoucherCommands.Draft(java.time.LocalDate.of(2026, 6, 15),
+                    "Distributed", List.of(expanded.trigger(), expanded.rows().getFirst()));
+            active.vouchers().post(active.vouchers().preview(draft));
+            var posted = fixture.snapshot();
+            assertFalse(posted.get("VOUCHER").isEmpty());
+            assertEquals(2, posted.get("VOUCHER_ROW").size());
+            var updated = new Distribution(1930, "Sale amended", null, List.of(
+                    new DistributionRow(0, 3010, null, new BigDecimal("-50"), null, null, null, null)));
+            active.saveAutoDistribution(review, distribution, updated);
+            assertThrows(IllegalArgumentException.class, () -> active.previewAutoDistribution(review, distribution, trigger));
+            assertEquals(posted.get("VOUCHER"), fixture.snapshot().get("VOUCHER"));
+            assertEquals(posted.get("VOUCHER_ROW"), fixture.snapshot().get("VOUCHER_ROW"));
+            var foreign = owner.select(72, 12);
+            assertThrows(IllegalArgumentException.class, () -> foreign.previewAutoDistribution(review, distribution, trigger));
+        }
+        try (var owner = new NormalizedApplicationOwner(
+                () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""), clock);
+                var connection = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            var active = owner.select(71, 11);
+            var distribution = active.accountingDefinitions().distributions().getFirst();
+            assertEquals(0, distribution.rows().getFirst().percentage().compareTo(new BigDecimal("-50")));
+            var store = new org.fribok.bookkeeping.dataformat.NormalizedAccountingStore(connection, clock);
+            store.setCurrentCompany(store.getCompanies().getFirst());
+            store.setCurrentYear(store.getYears().getFirst());
+            var rows = store.getVouchers().getFirst().getRows();
+            assertEquals(List.of(1930, 3010), rows.stream().map(r -> r.getAccountNr()).toList());
+            assertEquals(0, rows.get(0).getDebet().compareTo(new BigDecimal("100")));
+            assertEquals(0, rows.get(1).getCredit().compareTo(new BigDecimal("100")));
+        }
+    }
+
 }
