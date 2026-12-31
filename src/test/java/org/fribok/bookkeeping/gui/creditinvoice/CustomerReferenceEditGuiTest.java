@@ -21,6 +21,10 @@ class CustomerReferenceEditGuiTest {
     @Test
     void bothDocumentRoutesReviewAndConfirmWithoutChangingOtherValues() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
+        assertEquals("Ändra referenstexter i utkast",
+                se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("customer.references.title"));
+        assertTrue(se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("customer.references.warning")
+                .contains("utfärdats"));
         for (var kind : Kind.values()) {
             try (var f = new CustomerCreditGuiFixture()) {
                 long id = CustomerFinancialEditAdapterTest.target(f, kind);
