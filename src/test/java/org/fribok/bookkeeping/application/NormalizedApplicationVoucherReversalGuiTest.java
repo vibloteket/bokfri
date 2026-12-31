@@ -207,10 +207,13 @@ class NormalizedApplicationVoucherReversalGuiTest {
                             assertFalse(
                                     ((JButton) find(host.frame, "voucher-register-refresh"))
                                             .isEnabled());
+                            // An accepted reload sets the loading status synchronously on the EDT.
+                            var status = (JTextArea) find(host.frame, "workspace-status");
+                            String beforeReload = status.getText();
                             host.workspace.reload();
+                            assertEquals(beforeReload, status.getText());
                             return null;
                         });
-                Thread.sleep(150);
                 assertEquals(opens, f.opens.get());
             } finally {
                 f.release.countDown();
