@@ -1,6 +1,8 @@
 package se.swedsoft.bookkeeping.gui.util.datechooser.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
 import javax.swing.*;
 import javax.swing.event.CaretEvent;
 import javax.swing.event.CaretListener;
@@ -40,6 +42,7 @@ public class SSYearChooser extends JPanel implements ChangeListener, CaretListen
     private List<ActionListener> iChangeListeners;
 
     public SSYearChooser() {
+        initializeUi();
         setLayout(new BorderLayout());
 
         add(iPanel, BorderLayout.CENTER);
@@ -221,5 +224,13 @@ public class SSYearChooser extends JPanel implements ChangeListener, CaretListen
         sb.append(", iTextField=").append(iTextField);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(1, 1, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        this.iSpinner = new JSpinner();
+        this.iPanel.add(this.iSpinner, new GridConstraints(0, 0, 1, 1, 8, 1, 6, 0,
+                null, null, null));
     }
 }

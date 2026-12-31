@@ -1,6 +1,9 @@
 package se.swedsoft.bookkeeping.gui.util.datechooser.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import java.awt.Insets;
 import javax.swing.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -34,6 +37,7 @@ public class SSMonthChooser implements ItemListener {
      *
      */
     public SSMonthChooser() {
+        initializeUi();
         iChangeListeners = new LinkedList<>();
 
         iComboBox = new JComboBox<>();
@@ -216,5 +220,13 @@ public class SSMonthChooser implements ItemListener {
         sb.append(", iSpinner=").append(iSpinner);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(1, 1, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        this.iSpinner = new JSpinner();
+        this.iPanel.add(this.iSpinner, new GridConstraints(0, 0, 1, 1, 8, 1, 6, 0,
+                null, null, null));
     }
 }

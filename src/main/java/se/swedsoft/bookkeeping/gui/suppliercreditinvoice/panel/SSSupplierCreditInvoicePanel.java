@@ -1,6 +1,10 @@
 package se.swedsoft.bookkeeping.gui.suppliercreditinvoice.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath;
 import se.swedsoft.bookkeeping.data.*;
 import se.swedsoft.bookkeeping.data.common.SSCurrency;
@@ -101,6 +105,7 @@ public class SSSupplierCreditInvoicePanel {
      * @param iOwner
      */
     public SSSupplierCreditInvoicePanel(final JDialog iOwner) {
+        initializeUi();
         iNumber.setFormatterFactory(
                 new DefaultFormatterFactory(new NumberFormatter(new DecimalFormat("0"))));
         iNumber.setHorizontalAlignment(JTextField.RIGHT);
@@ -594,5 +599,216 @@ public class SSSupplierCreditInvoicePanel {
         sb.append(", iVoucherTableModel=").append(iVoucherTableModel);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 0, 1, 7, 1,
+                null, null, null));
+        JTabbedPane jTabbedPane = new JTabbedPane();
+        this.iPanel.add(jTabbedPane, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, new Dimension(200, 200), null));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(4, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jTabbedPane.addTab(SSBundle.getBundle().getString("supplierinvoiceframe.panel.1"), null, jPanel2, null);
+        JScrollPane jScrollPane = new JScrollPane();
+        jPanel2.add(jScrollPane, new GridConstraints(2, 0, 1, 1, 0, 3, 7, 7,
+                new Dimension(-1, 120), null, null));
+        this.iTable = new SSTable();
+        jScrollPane.setViewportView(this.iTable);
+        JPanel jPanel3 = new JPanel();
+        jPanel3.setLayout(new GridLayoutManager(5, 6, new Insets(4, 4, 4, 4), 4, 1, false, false));
+        jPanel2.add(jPanel3, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel3.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel = new JLabel();
+        SwingText.setLabel(jLabel, SSBundle.getBundle().getString("suppliercreditinvoiceframe.number"));
+        jPanel3.add(jLabel, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iNumber = new JFormattedTextField();
+        this.iNumber.setEditable(false);
+        jPanel3.add(this.iNumber, new GridConstraints(0, 1, 1, 1, 8, 1, 2, 0,
+                new Dimension(150, -1), new Dimension(150, -1), new Dimension(150, -1)));
+        JLabel jLabel2 = new JLabel();
+        SwingText.setLabel(jLabel2, SSBundle.getBundle().getString("suppliercreditinvoiceframe.date"));
+        jPanel3.add(jLabel2, new GridConstraints(0, 3, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        Spacer spacer = new Spacer();
+        jPanel3.add(spacer, new GridConstraints(0, 2, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("suppliercreditinvoiceframe.crediting"));
+        jPanel3.add(jLabel3, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iDate = new SSDateChooser();
+        this.iDate.setDateFormatString(SSBundle.getBundle().getString("date.formatstring"));
+        ((Component)this.iDate).setEnabled(true);
+        jPanel3.add(this.iDate, new GridConstraints(0, 4, 1, 1, 4, 0, 1, 3,
+                new Dimension(200, -1), new Dimension(200, -1), new Dimension(200, -1)));
+        JLabel jLabel4 = new JLabel();
+        SwingText.setLabel(jLabel4, SSBundle.getBundle().getString("suppliercreditinvoiceframe.supplier"));
+        jPanel3.add(jLabel4, new GridConstraints(2, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iReferenceNumber = new JTextField();
+        jPanel3.add(this.iReferenceNumber, new GridConstraints(3, 1, 1, 1, 8, 1, 2, 0,
+                new Dimension(250, -1), new Dimension(250, -1), new Dimension(250, -1)));
+        JLabel jLabel5 = new JLabel();
+        SwingText.setLabel(jLabel5, SSBundle.getBundle().getString("suppliercreditinvoiceframe.referencenumber"));
+        jPanel3.add(jLabel5, new GridConstraints(3, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iCrediting = new SSTableComboBox<>();
+        ((Component)this.iCrediting).setEnabled(false);
+        jPanel3.add(this.iCrediting, new GridConstraints(1, 1, 1, 1, 8, 0, 3, 3,
+                new Dimension(150, -1), new Dimension(150, -1), new Dimension(150, -1)));
+        this.iSupplier = new SSTableComboBox<>();
+        ((Component)this.iSupplier).setEnabled(false);
+        jPanel3.add(this.iSupplier, new GridConstraints(2, 1, 1, 1, 8, 0, 3, 3,
+                new Dimension(150, -1), new Dimension(150, -1), new Dimension(150, -1)));
+        JLabel jLabel6 = new JLabel();
+        SwingText.setLabel(jLabel6, SSBundle.getBundle().getString("suppliercreditinvoiceframe.currency"));
+        jPanel3.add(jLabel6, new GridConstraints(1, 3, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel7 = new JLabel();
+        SwingText.setLabel(jLabel7, SSBundle.getBundle().getString("suppliercreditinvoiceframe.currencyrate"));
+        jPanel3.add(jLabel7, new GridConstraints(2, 3, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel8 = new JLabel();
+        SwingText.setLabel(jLabel8, SSBundle.getBundle().getString("suppliercreditinvoiceframe.taxsum"));
+        jPanel3.add(jLabel8, new GridConstraints(3, 3, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iCurrency = new SSEditableTableComboBox<>();
+        ((Component)this.iCurrency).setEnabled(false);
+        jPanel3.add(this.iCurrency, new GridConstraints(1, 4, 1, 1, 4, 0, 1, 3,
+                new Dimension(120, -1), new Dimension(120, -1), new Dimension(120, -1)));
+        this.iCurrencyRate = new SSBigDecimalTextField();
+        this.iCurrencyRate.setEditable(false);
+        this.iCurrencyRate.setFractionDigits(5);
+        jPanel3.add(this.iCurrencyRate, new GridConstraints(2, 4, 1, 1, 4, 0, 1, 3,
+                new Dimension(120, -1), new Dimension(120, -1), new Dimension(120, -1)));
+        this.iTaxSum = new SSBigDecimalTextField();
+        this.iTaxSum.setEditable(true);
+        this.iTaxSum.setFractionDigits(2);
+        jPanel3.add(this.iTaxSum, new GridConstraints(3, 4, 1, 1, 4, 0, 1, 3,
+                new Dimension(120, -1), new Dimension(120, -1), new Dimension(120, -1)));
+        JLabel jLabel9 = new JLabel();
+        jLabel9.setText("\u00d6resavrundning:");
+        jPanel3.add(jLabel9, new GridConstraints(4, 3, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iRoundingSum = new SSBigDecimalTextField();
+        this.iRoundingSum.setEditable(true);
+        this.iRoundingSum.setFractionDigits(2);
+        jPanel3.add(this.iRoundingSum, new GridConstraints(4, 4, 1, 1, 4, 0, 1, 3,
+                new Dimension(120, -1), new Dimension(120, -1), new Dimension(120, -1)));
+        JPanel jPanel4 = new JPanel();
+        jPanel4.setLayout(new GridLayoutManager(1, 2, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        jPanel2.add(jPanel4, new GridConstraints(3, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        Spacer spacer2 = new Spacer();
+        jPanel4.add(spacer2, new GridConstraints(0, 0, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JPanel jPanel5 = new JPanel();
+        jPanel5.setLayout(new GridLayoutManager(2, 2, new Insets(0, 2, 4, 2), 2, 0, false, false));
+        jPanel4.add(jPanel5, new GridConstraints(0, 1, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel5.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel10 = new JLabel();
+        SwingText.setLabel(jLabel10, SSBundle.getBundle().getString("suppliercreditinvoiceframe.totalsum"));
+        jPanel5.add(jLabel10, new GridConstraints(0, 1, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iTotalSum = new SSBigDecimalTextField();
+        this.iTotalSum.setEditable(false);
+        jPanel5.add(this.iTotalSum, new GridConstraints(1, 1, 1, 1, 0, 1, 7, 3,
+                new Dimension(150, -1), new Dimension(150, -1), null));
+        this.iNetSum = new SSBigDecimalTextField();
+        this.iNetSum.setEditable(false);
+        jPanel5.add(this.iNetSum, new GridConstraints(1, 0, 1, 1, 0, 1, 7, 3,
+                new Dimension(150, -1), new Dimension(150, -1), null));
+        JLabel jLabel11 = new JLabel();
+        SwingText.setLabel(jLabel11, SSBundle.getBundle().getString("suppliercreditinvoiceframe.netsum"));
+        jPanel5.add(jLabel11, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JPanel jPanel6 = new JPanel();
+        jPanel6.setLayout(new GridLayoutManager(2, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jTabbedPane.addTab(SSBundle.getBundle().getString("supplierinvoiceframe.panel.2"), null, jPanel6, null);
+        Spacer spacer3 = new Spacer();
+        jPanel6.add(spacer3, new GridConstraints(1, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        Spacer spacer4 = new Spacer();
+        jPanel6.add(spacer4, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        this.iDefaultAccounts = new SSDefaultAccountPanel();
+        jPanel6.add(this.iDefaultAccounts, new GridConstraints(0, 0, 1, 1, 9, 0, 3, 3,
+                null, null, null));
+        JPanel jPanel7 = new JPanel();
+        jPanel7.setLayout(new GridLayoutManager(2, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jTabbedPane.addTab(SSBundle.getBundle().getString("supplierinvoiceframe.panel.3"), null, jPanel7, null);
+        JPanel jPanel8 = new JPanel();
+        jPanel8.setLayout(new GridLayoutManager(2, 3, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jPanel7.add(jPanel8, new GridConstraints(0, 0, 1, 1, 0, 3, 7, 3,
+                null, null, null));
+        jPanel8.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JScrollPane jScrollPane2 = new JScrollPane();
+        jPanel8.add(jScrollPane2, new GridConstraints(1, 0, 1, 3, 0, 3, 3, 3,
+                null, new Dimension(600, 250), null));
+        this.iCorrectionTable = new SSTable();
+        jScrollPane2.setViewportView(this.iCorrectionTable);
+        JLabel jLabel12 = new JLabel();
+        jLabel12.setHorizontalAlignment(2);
+        jLabel12.setHorizontalTextPosition(2);
+        SwingText.setLabel(jLabel12, SSBundle.getBundle().getString("suppliercreditinvoiceframe.correction"));
+        jLabel12.setVerticalAlignment(1);
+        jLabel12.setVerticalTextPosition(1);
+        jPanel8.add(jLabel12, new GridConstraints(0, 0, 1, 3, 8, 3, 0, 0,
+                null, null, null));
+        Spacer spacer5 = new Spacer();
+        jPanel7.add(spacer5, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        Spacer spacer6 = new Spacer();
+        jPanel7.add(spacer6, new GridConstraints(1, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        JPanel jPanel9 = new JPanel();
+        jPanel9.setLayout(new GridLayoutManager(4, 2, new Insets(4, 4, 4, 4), 0, 0, false, false));
+        jTabbedPane.addTab(SSBundle.getBundle().getString("supplierinvoiceframe.panel.4"), null, jPanel9, null);
+        Spacer spacer7 = new Spacer();
+        jPanel9.add(spacer7, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JPanel jPanel10 = new JPanel();
+        jPanel10.setLayout(new GridLayoutManager(2, 3, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        jPanel9.add(jPanel10, new GridConstraints(0, 0, 1, 1, 0, 3, 7, 3,
+                null, null, null));
+        jPanel10.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JScrollPane jScrollPane3 = new JScrollPane();
+        jPanel10.add(jScrollPane3, new GridConstraints(1, 0, 1, 3, 0, 3, 3, 3,
+                null, new Dimension(600, 250), null));
+        this.iVoucherTable = new SSTable();
+        jScrollPane3.setViewportView(this.iVoucherTable);
+        this.iRefreshVoucher = new JButton();
+        SwingText.setButton(this.iRefreshVoucher, SSBundle.getBundle().getString("suppliercreditinvoiceframe.voucherrefresh"));
+        jPanel10.add(this.iRefreshVoucher, new GridConstraints(0, 2, 1, 1, 0, 1, 3, 0,
+                null, null, null));
+        Spacer spacer8 = new Spacer();
+        jPanel10.add(spacer8, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JLabel jLabel13 = new JLabel();
+        jLabel13.setHorizontalAlignment(2);
+        jLabel13.setHorizontalTextPosition(2);
+        SwingText.setLabel(jLabel13, SSBundle.getBundle().getString("suppliercreditinvoiceframe.voucher"));
+        jLabel13.setVerticalAlignment(1);
+        jLabel13.setVerticalTextPosition(1);
+        jPanel10.add(jLabel13, new GridConstraints(0, 0, 1, 1, 8, 3, 0, 0,
+                null, null, null));
+        this.iEntered = new JCheckBox();
+        SwingText.setButton(this.iEntered, SSBundle.getBundle().getString("suppliercreditinvoiceframe.entered"));
+        jPanel9.add(this.iEntered, new GridConstraints(1, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
+        Spacer spacer9 = new Spacer();
+        jPanel9.add(spacer9, new GridConstraints(3, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        this.isStockInfluencing = new JCheckBox();
+        SwingText.setButton(this.isStockInfluencing, SSBundle.getBundle().getString("invoiceframe.updatestock"));
+        jPanel9.add(this.isStockInfluencing, new GridConstraints(2, 0, 1, 1, 8, 0, 3, 0,
+                null, null, null));
     }
 }

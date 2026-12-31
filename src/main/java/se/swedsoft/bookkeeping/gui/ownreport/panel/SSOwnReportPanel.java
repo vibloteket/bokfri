@@ -5,6 +5,9 @@
 package se.swedsoft.bookkeeping.gui.ownreport.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.data.*;
 import se.swedsoft.bookkeeping.data.common.SSHeadingType;
 import se.swedsoft.bookkeeping.data.system.SSDB;
@@ -82,6 +85,7 @@ public class SSOwnReportPanel {
      */
     public SSOwnReportPanel(SSOwnReport pOwnReport) {
         iOwnReport = pOwnReport;
+        initializeUi();
         iOwnReportRows = iOwnReport.getHeadings();
 
         iName.setText(iOwnReport.getName());
@@ -382,5 +386,94 @@ public class SSOwnReportPanel {
         sb.append(", iTabbedPane=").append(iTabbedPane);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        this.iPanel.setFocusTraversalPolicyProvider(false);
+        this.iTabbedPane = new JTabbedPane();
+        this.iTabbedPane.setFocusTraversalPolicyProvider(true);
+        this.iTabbedPane.setInheritsPopupMenu(true);
+        this.iTabbedPane.setTabPlacement(1);
+        this.iPanel.add(this.iTabbedPane, new GridConstraints(1, 0, 1, 1, 0, 3, 3, 7,
+                null, new Dimension(200, 200), null));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(2, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        ((Component)jPanel2).setEnabled(true);
+        this.iTabbedPane.addTab(SSBundle.getBundle().getString("ownreportpanel.tab1"), null, jPanel2, null);
+        JScrollPane jScrollPane = new JScrollPane();
+        jPanel2.add(jScrollPane, new GridConstraints(1, 0, 1, 1, 0, 3, 7, 7,
+                null, null, null));
+        this.iHeadingTable = new SSTable();
+        ((Component)this.iHeadingTable).setEnabled(true);
+        jScrollPane.setViewportView(this.iHeadingTable);
+        this.iAddRowButton = new SSButton();
+        this.iAddRowButton.setIconName("ICON_BOTTOM16");
+        this.iAddRowButton.setToolTipText("L\u00e4gg till rad ovanf\u00f6r markerad");
+        jPanel2.add(this.iAddRowButton, new GridConstraints(0, 0, 1, 1, 4, 0, 3, 3,
+                null, null, null));
+        JPanel jPanel3 = new JPanel();
+        jPanel3.setLayout(new GridLayoutManager(2, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        ((Component)jPanel3).setEnabled(true);
+        jPanel3.setRequestFocusEnabled(false);
+        this.iTabbedPane.addTab(SSBundle.getBundle().getString("ownreportpanel.tab2"), null, jPanel3, null);
+        JScrollPane jScrollPane2 = new JScrollPane();
+        jPanel3.add(jScrollPane2, new GridConstraints(1, 0, 1, 2, 0, 3, 7, 7,
+                null, null, null));
+        this.iAccountTable = new SSTable();
+        jScrollPane2.setViewportView(this.iAccountTable);
+        this.iHeadingComboBox = new SSTableComboBox<>();
+        jPanel3.add(this.iHeadingComboBox, new GridConstraints(0, 1, 1, 1, 8, 0, 3, 3,
+                new Dimension(250, -1), null, null));
+        JLabel jLabel = new JLabel();
+        jLabel.setText("Rubrik:");
+        jPanel3.add(jLabel, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JPanel jPanel4 = new JPanel();
+        jPanel4.setLayout(new GridLayoutManager(2, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        this.iTabbedPane.addTab(SSBundle.getBundle().getString("ownreportpanel.tab4"), null, jPanel4, null);
+        JScrollPane jScrollPane3 = new JScrollPane();
+        jPanel4.add(jScrollPane3, new GridConstraints(1, 0, 1, 2, 0, 3, 7, 7,
+                null, null, null));
+        this.iMonthlyTable = new SSTable();
+        jScrollPane3.setViewportView(this.iMonthlyTable);
+        this.iAccountComboBox = new SSTableComboBox<>();
+        ((Component)this.iAccountComboBox).setEnabled(true);
+        jPanel4.add(this.iAccountComboBox, new GridConstraints(0, 1, 1, 1, 8, 0, 3, 3,
+                new Dimension(75, -1), null, new Dimension(75, -1)));
+        JLabel jLabel2 = new JLabel();
+        jLabel2.setText("Konto:");
+        jPanel4.add(jLabel2, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 4, 0, 7, 1,
+                null, null, null));
+        JPanel jPanel5 = new JPanel();
+        jPanel5.setLayout(new GridLayoutManager(3, 4, new Insets(5, 5, 5, 0), -1, -1, false, false));
+        this.iPanel.add(jPanel5, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel5.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("ownreportpanel.name"));
+        jPanel5.add(jLabel3, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iName = new JTextField();
+        jPanel5.add(this.iName, new GridConstraints(0, 1, 1, 1, 8, 1, 6, 0,
+                new Dimension(200, -1), new Dimension(150, -1), new Dimension(200, -1)));
+        JLabel jLabel4 = new JLabel();
+        jLabel4.setText("Projekt:");
+        jPanel5.add(jLabel4, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel5 = new JLabel();
+        jLabel5.setText("Resultatenhet:");
+        jPanel5.add(jLabel5, new GridConstraints(2, 0, 1, 1, 4, 0, 0, 0,
+                null, null, null));
+        this.iProjectComboBox = new SSTableComboBox<>();
+        jPanel5.add(this.iProjectComboBox, new GridConstraints(1, 1, 1, 1, 8, 0, 3, 3,
+                new Dimension(75, -1), null, new Dimension(75, -1)));
+        this.iResultUnitComboBox = new SSTableComboBox<>();
+        jPanel5.add(this.iResultUnitComboBox, new GridConstraints(2, 1, 1, 1, 8, 0, 3, 3,
+                new Dimension(75, -1), null, new Dimension(75, -1)));
     }
 }

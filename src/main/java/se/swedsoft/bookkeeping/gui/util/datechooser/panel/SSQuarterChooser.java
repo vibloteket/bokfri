@@ -1,6 +1,8 @@
 package se.swedsoft.bookkeeping.gui.util.datechooser.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
@@ -32,6 +34,7 @@ public class SSQuarterChooser extends JPanel implements ItemListener {
      *
      */
     public SSQuarterChooser() {
+        initializeUi();
         iChangeListeners = new LinkedList<>();
 
         setLayout(new BorderLayout());
@@ -132,5 +135,13 @@ public class SSQuarterChooser extends JPanel implements ItemListener {
         sb.append(", iPanel=").append(iPanel);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(1, 1, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        this.iComboBox = new JComboBox<>();
+        this.iPanel.add(this.iComboBox, new GridConstraints(0, 0, 1, 1, 8, 1, 2, 0,
+                null, null, null));
     }
 }
