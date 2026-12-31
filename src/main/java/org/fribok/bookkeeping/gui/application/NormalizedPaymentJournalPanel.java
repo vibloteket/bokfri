@@ -45,6 +45,8 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
     private final JTextField paymentText = new JTextField();
     private final JButton reviewPayment = new JButton(text("reviewpayment"));
     private final JButton deletePayment = new JButton(text("deletepayment"));
+    private final JButton editPayment = new JButton(text("editpayment"));
+    private final JButton bankFee = new JButton(text("bankfee"));
     private final JButton savePayment = new JButton(text("savepayment"));
     private PaymentRegistrationPreview paymentToken;
     private Selection selection;
@@ -90,6 +92,12 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         actions.add(reviewPayment);
         actions.add(savePayment);
         actions.add(deletePayment);
+        actions.add(editPayment);
+        actions.add(bankFee);
+        bankFee.setName("payment-registration-bank-fee");
+        bankFee.addActionListener(event -> bankFee());
+        editPayment.setName("payment-registration-edit");
+        editPayment.addActionListener(event -> editPayment());
         deletePayment.setName("payment-registration-delete");
         deletePayment.addActionListener(event -> deletePayment());
         var footer = new JPanel(new BorderLayout());
@@ -227,6 +235,65 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         @Override public String toString() { return value.number() + " | " + value.date() + " | " + oneLine(value.text()); }
     }
 
+    private record BankFeeChoice(org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry value) {
+        @Override public String toString() {
+            var payment = value.payment();
+            return payment.number() + " | " + payment.date() + " | " + oneLine(payment.text())
+                    + (value.fee() == null ? "" : " | " + text("bankfeeexisting") + " " + GuiNumbers.display(value.fee().amount()));
+        }
+    }
+
+    private void bankFee() {
+        if (!available()) return;
+        var lease = selection;
+        var family = (Choice) direction.getSelectedItem();
+        var chosenDirection = NormalizedPaymentRegistrationService.Direction.valueOf(family.direction().name());
+        run(() -> lease.unbookedBankFees(chosenDirection), list -> {
+            if (list.entries().isEmpty()) { status.setText(text("bankfeeempty")); return; }
+            var choices = list.entries().stream().map(BankFeeChoice::new).toArray(BankFeeChoice[]::new);
+            var selected = (BankFeeChoice) JOptionPane.showInputDialog(this, text("bankfeechoose"), text("bankfee"),
+                    JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (selected == null || !available() || selection != lease || direction.getSelectedItem() != family) return;
+            var previous = selected.value().fee();
+            var account = new JTextField(previous == null ? "" : Integer.toString(previous.expenseAccount()));
+            var amount = new JTextField(previous == null ? "" : GuiNumbers.display(previous.amount()));
+            var remove = new JCheckBox(text("bankfeeremove"));
+            account.setName("bankfee-account");
+            amount.setName("bankfee-amount");
+            remove.setName("bankfee-remove");
+            remove.setEnabled(previous != null);
+            var form = new JPanel(new java.awt.GridLayout(3, 2));
+            form.add(new JLabel(text("bankfeeaccount"))); form.add(account);
+            form.add(new JLabel(text("bankfeeamount"))); form.add(amount);
+            form.add(new JLabel(text("bankfeeremove"))); form.add(remove);
+            if (JOptionPane.showConfirmDialog(this, new Object[] {text("bankfeenotice"), form}, text("bankfee"),
+                    JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION || !available()
+                    || selection != lease || direction.getSelectedItem() != family) return;
+            final Integer expense;
+            final java.math.BigDecimal fee;
+            try {
+                expense = remove.isSelected() ? null : Integer.valueOf(account.getText().strip());
+                fee = remove.isSelected() ? null : GuiNumbers.parse(amount.getText().strip());
+            } catch (IllegalArgumentException invalid) {
+                status.setText(text("bankfeeinvalid"));
+                return;
+            }
+            run(() -> lease.previewBankFee(list, selected.value(), expense, fee), reviewed -> {
+                var proposal = reviewed.proposal();
+                var change = proposal.replacement();
+                var payment = proposal.source().payment();
+                String details = payment.number() + " | " + payment.date() + " | " + oneLine(payment.text());
+                if (change == null) details += "\n" + text("bankfeeremove");
+                else details += "\n" + text("bankfeeaccount") + " " + change.expenseAccount()
+                        + " / " + change.bankAccount() + " | " + GuiNumbers.display(change.amount());
+                if (JOptionPane.showConfirmDialog(this, text("bankfeeconfirm") + "\n" + details, text("bankfee"),
+                        JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
+                        || !available() || selection != lease || direction.getSelectedItem() != family) return;
+                run(() -> { lease.confirmBankFee(reviewed); return true; }, saved -> status.setText(text("bankfeesaved")));
+            });
+        });
+    }
+
     private void deletePayment() {
         if (!available()) return;
         var lease = selection;
@@ -251,6 +318,47 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
                     || selection != lease || !available() || direction.getSelectedItem() != family) return;
             run(() -> { lease.deleteUnbookedPayment(review, chosen.value()); return true; },
                     deleted -> status.setText(text("deletesaved")));
+        });
+    }
+
+    private void editPayment() {
+        if (!available()) return;
+        var lease = selection;
+        var family = (Choice) direction.getSelectedItem();
+        var selectedDirection = NormalizedPaymentRegistrationService.Direction.valueOf(family.direction().name());
+        run(() -> lease.unbookedPayments(selectedDirection), reviewed -> {
+            if (reviewed.payments().isEmpty()) {
+                status.setText(text("deleteempty"));
+                return;
+            }
+            var choices = reviewed.payments().stream().map(PaymentChoice::new).toArray(PaymentChoice[]::new);
+            var chosen = (PaymentChoice) JOptionPane.showInputDialog(this, text("editchoose"), text("editpayment"),
+                    JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (chosen == null || selection != lease || !available() || direction.getSelectedItem() != family) return;
+            run(() -> lease.unbookedPaymentInput(reviewed, chosen.value()), initial -> {
+                var input = UnbookedPaymentEditor.edit(this, initial);
+                if (input.isEmpty() || selection != lease || !available() || direction.getSelectedItem() != family) return;
+                run(() -> lease.previewUnbookedPaymentEdit(reviewed, chosen.value(), input.orElseThrow()), proposal -> {
+                    var summary = new StringBuilder(text("editconfirm")).append(' ').append(chosen.value().number())
+                            .append("\n").append(proposal.payment().date());
+                    for (var line : proposal.payment().lines()) {
+                        summary.append("\n").append(line.invoice().number()).append(" / ID ").append(line.invoice().id())
+                                .append(" | ").append(GuiNumbers.display(line.amount())).append(' ')
+                                .append(oneLine(line.invoice().currency())).append(" | ").append(text("remaining"))
+                                .append(' ').append(GuiNumbers.display(line.invoice().outstanding().subtract(line.amount())))
+                                .append(" | ").append(text("editrates")).append(' ')
+                                .append(GuiNumbers.display(line.invoice().invoiceRate())).append(" / ")
+                                .append(GuiNumbers.display(line.paymentRate()));
+                    }
+                    var area = new JTextArea(summary.toString(), 10, 52);
+                    area.setEditable(false);
+                    if (JOptionPane.showConfirmDialog(this, new JScrollPane(area), text("editpayment"),
+                            JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
+                            || selection != lease || !available() || direction.getSelectedItem() != family) return;
+                    run(() -> { lease.confirmUnbookedPaymentEdit(proposal); return true; },
+                            saved -> status.setText(text("editsaved")));
+                });
+            });
         });
     }
 
@@ -361,6 +469,8 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
                 && (enteredLine || !allocations.isEmpty() && invoice.getText().isBlank() && amount.getText().isBlank()));
         savePayment.setEnabled(active && paymentToken != null);
         deletePayment.setEnabled(active);
+        editPayment.setEnabled(active);
+        bankFee.setEnabled(active);
     }
 
     @Override public void close() {
