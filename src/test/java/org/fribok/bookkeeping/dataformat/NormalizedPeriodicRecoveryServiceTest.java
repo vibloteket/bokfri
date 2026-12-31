@@ -1,7 +1,9 @@
 package org.fribok.bookkeeping.dataformat;
 
+import org.fribok.bookkeeping.DatabaseFixtures;
 import org.fribok.bookkeeping.cli.BokfriCli;
 import org.fribok.bookkeeping.cli.BokfriRuntime;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAccount;
@@ -273,8 +275,12 @@ class NormalizedPeriodicRecoveryServiceTest {
         assertThat(Files.isRegularFile(Path.of(json.path("backup").asText()))).isTrue();
     }
 
-    private Fixture fixture(boolean keepV20) throws Exception {
-        Path root = Files.createTempDirectory(temporary, "fixture-");
+    private static int templateCompany;
+    @TempDir static Path template;
+
+    @BeforeAll
+    static void prepareTemplate() throws Exception {
+        Path root = template;
         Path data = root.resolve("data");
         int companyId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -318,6 +324,14 @@ class NormalizedPeriodicRecoveryServiceTest {
             voucher.getRows().add(debit); voucher.getRows().add(credit); runtime.addVoucher(voucher);
         }
         Path backup = root.resolve("trusted-legacy.zip"); Files.copy(migration.activation().rollbackArchive(), backup);
+        templateCompany = companyId;
+    }
+
+    private Fixture fixture(boolean keepV20) throws Exception {
+        Path root = Files.createTempDirectory(temporary, "fixture-");
+        Path data = DatabaseFixtures.copy(template.resolve("data"), root.resolve("data"));
+        Path backup = Files.copy(template.resolve("trusted-legacy.zip"), root.resolve("trusted-legacy.zip"));
+        int companyId = templateCompany;
         long selected;
         try (Connection connection = NormalizedCatalogRecoveryService.open(data.resolve("db"), false);
                 var statement = connection.createStatement()) {

@@ -1,6 +1,7 @@
 package org.fribok.bookkeeping.application;
 
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
+import org.fribok.bookkeeping.dataformat.NormalizedCatalogue;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore;
@@ -173,6 +174,36 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 yearAccounting(connection, this, company.id());
                 return new NormalizedPeriodicLifecycle(connection, company.id(), year.id())
                         .save(expected == null ? null : expected.value(), draft);
+            });
+        }
+
+        /** Single-use review of explicit pending-date changes to a migrated series. */
+        public final class PeriodicShiftReview {
+            private final org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan;
+            private boolean used;
+            private PeriodicShiftReview(org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan) { this.plan = plan; }
+            public org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan() { return plan; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PeriodicShiftReview previewMigratedPeriodicShift(PeriodicSeriesReview expected, int days) throws SQLException {
+            requirePeriodicReview(expected);
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PeriodicShiftReview(new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift(
+                        connection, company.id(), year.id()).preview(expected.value(), days));
+            });
+        }
+
+        public void confirmMigratedPeriodicShift(PeriodicShiftReview expected) throws SQLException {
+            if (expected == null || expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            writeSelection(true, connection -> {
+                if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                expected.used = true;
+                yearAccounting(connection, this, company.id());
+                new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift(connection, company.id(), year.id())
+                        .confirm(expected.plan);
+                return null;
             });
         }
 
@@ -568,6 +599,34 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     throw failure;
                 }
             }
+        }
+
+        /** Catalogue review bound to the exact active selection. */
+        public final class CatalogueReview {
+            private final NormalizedCatalogue.Kind kind;
+            private final List<NormalizedCatalogue.Entry> entries;
+            private CatalogueReview(NormalizedCatalogue.Kind kind, List<NormalizedCatalogue.Entry> entries) {
+                this.kind = kind;
+                this.entries = entries;
+            }
+            public List<NormalizedCatalogue.Entry> entries() { return entries; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public CatalogueReview catalogue(NormalizedCatalogue.Kind kind) throws SQLException {
+            return readSelection(connection -> new CatalogueReview(kind,
+                    new NormalizedCatalogue(connection, company.id()).list(kind)));
+        }
+
+        public void saveCatalogue(CatalogueReview review, NormalizedCatalogue.Entry expected,
+                NormalizedCatalogue.Entry next) throws SQLException {
+            if (review.selection() != this || expected != null && !review.entries.contains(expected)) {
+                throw new IllegalArgumentException("Katalogunderlaget tillhör inte detta företagsval.");
+            }
+            writeSelection(true, connection -> {
+                new NormalizedCatalogue(connection, company.id()).save(review.kind, expected, next);
+                return null;
+            });
         }
 
         /** Lists open orders from the guarded purchasing workflow. Run off EDT. */

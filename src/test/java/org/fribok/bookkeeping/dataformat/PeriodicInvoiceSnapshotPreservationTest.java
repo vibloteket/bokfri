@@ -406,6 +406,64 @@ class PeriodicInvoiceSnapshotPreservationTest {
         }
     }
 
+    @Test
+    void migratedPendingDatesMoveWithoutRegeneratingTemplateOrIssuedSnapshots() throws Exception {
+        String url = "jdbc:hsqldb:file:" + directory.resolve("migrated-shift") + ";shutdown=true";
+        long id;
+        try (var legacy = legacy(); var normalized = DriverManager.getConnection(url, "sa", "");
+                var ignored = new LegacyState()) {
+            initialize(normalized, 27);
+            var series = periodic();
+            var template = SSInvoice.forPersistence();
+            var templateAddress = new SSAddress(); templateAddress.setName("Original template address");
+            template.setInvoiceAddress(templateAddress);
+            var templateRow = new SSSaleRow(); templateRow.setDescription("Template snapshot");
+            templateRow.setUnitprice(new BigDecimal("45.67")); template.getRows().add(templateRow);
+            series.setTemplate(template);
+            addInstallment(series, 30, LocalDate.of(2026, 2, 1), true);
+            addInstallment(series, 10, LocalDate.of(2026, 3, 1), false);
+            addInstallment(series, 20, LocalDate.of(2026, 4, 1), false);
+            series.getInvoices().get(1).setLocalDueDate(LocalDate.of(2026, 3, 15));
+            var line = new SSSaleRow(); line.setDescription("Exact pending detail");
+            line.setUnitprice(new BigDecimal("12.345")); line.setDiscount(new BigDecimal("3"));
+            series.getInvoices().get(1).getRows().add(line);
+            seed(legacy, 11, 71, series);
+            new PeriodicInvoiceStagingConverter().convert(legacy, normalized);
+            normalized.commit();
+            normalized.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+            var lifecycle = new NormalizedPeriodicLifecycle(normalized, 71, 11);
+            var source = lifecycle.list().getFirst();
+            assertThat(source.managed()).isFalse();
+            id = source.id();
+            var shift = new NormalizedMigratedPeriodicShift(normalized, 71, 11);
+            var review = shift.preview(source, 30);
+            assertThat(review.slots()).hasSize(2);
+            assertThat(review.slots().getFirst().after()).isEqualTo(LocalDate.of(2026, 3, 31));
+            assertThat(review.slots().getFirst().afterDue()).isEqualTo(LocalDate.of(2026, 4, 14));
+            assertThat(lifecycle.list().getFirst()).isEqualTo(source);
+            shift.confirm(review);
+            var updated = lifecycle.list().getFirst();
+            var preservedBefore = source.snapshot().stream().filter(row -> !row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice_instance WHERE")).toList();
+            var preservedAfter = updated.snapshot().stream().filter(row -> !row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice_instance WHERE")).toList();
+            assertThat(preservedAfter).isEqualTo(preservedBefore);
+            var issuedBefore = source.snapshot().stream().filter(row -> row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice_instance WHERE") && Integer.valueOf(0).equals(row.get(2))).findFirst().orElseThrow();
+            var issuedAfter = updated.snapshot().stream().filter(row -> row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice_instance WHERE") && Integer.valueOf(0).equals(row.get(2))).findFirst().orElseThrow();
+            assertThat(issuedAfter).isEqualTo(issuedBefore);
+            normalized.commit();
+        }
+        try (var normalized = DriverManager.getConnection(url + ";ifexists=true", "sa", "")) {
+            var pending = new NormalizedPeriodicInvoiceStore(normalized).pending(71, LocalDate.of(2026, 3, 31));
+            assertThat(pending).hasSize(1);
+            assertThat(pending.getFirst().periodicId()).isEqualTo(id);
+            assertThat(pending.getFirst().installmentNumber()).isEqualTo(10);
+            assertThat(pending.getFirst().scheduledDate()).isEqualTo(LocalDate.of(2026, 3, 31));
+        }
+    }
+
     private static void addInstallment(SSPeriodicInvoice series, Integer number, LocalDate date, Boolean added) {
         var invoice = SSInvoice.forPersistence();
         invoice.setNumber(number);
