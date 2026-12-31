@@ -443,6 +443,38 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Company/year-bound review of account definitions. */
+        public final class AccountReview {
+            private final List<org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account> accounts;
+            private AccountReview(List<org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account> accounts) {
+                this.accounts = accounts;
+            }
+            public List<org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account> accounts() { return accounts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public AccountReview accountDefinitions() throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new AccountReview(new org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance(
+                        connection, company.id(), year.id()).list());
+            });
+        }
+
+        public void saveAccount(AccountReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account expected,
+                int number, String description) throws SQLException {
+            if (review.selection() != this || expected != null && !review.accounts().contains(expected)) {
+                throw new IllegalArgumentException("Kontot tillhör inte det granskade företagsvalet.");
+            }
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                new org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance(connection, company.id(), year.id())
+                        .save(expected, number, description);
+                return null;
+            });
+        }
+
         /** Lists open orders from the guarded purchasing workflow. Run off EDT. */
         public List<NormalizedPurchaseReceipt.Pending> pendingPurchases() throws SQLException {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).pending());
