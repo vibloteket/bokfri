@@ -685,6 +685,36 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Expands only a template reviewed for this selection and still present unchanged. */
+        public NormalizedVoucherTemplate.Applied previewVoucherTemplate(
+                AccountingDefinitionReview review, Template template, java.util.Set<Integer> existingAccounts)
+                throws SQLException {
+            if (review == null || review.selection() != this || !review.templates().contains(template)) {
+                throw new IllegalArgumentException("Den granskade mallen tillhör inte detta val.");
+            }
+            return readSelection(connection -> {
+                if (!new NormalizedAccountingDefinitions(connection, company.id()).templates().contains(template)) {
+                    throw new IllegalArgumentException("Mallen har ändrats. Läs in den igen.");
+                }
+                return NormalizedVoucherTemplate.apply(template, existingAccounts);
+            });
+        }
+
+        /** Expands only a distribution reviewed for this selection and still present unchanged. */
+        public NormalizedAutoDistribution.Applied previewAutoDistribution(
+                AccountingDefinitionReview review, Distribution distribution, NormalizedManualVoucherCommands.Row trigger)
+                throws SQLException {
+            if (review == null || review.selection() != this || !review.distributions().contains(distribution)) {
+                throw new IllegalArgumentException("Den granskade fördelningen tillhör inte detta val.");
+            }
+            return readSelection(connection -> {
+                if (!new NormalizedAccountingDefinitions(connection, company.id()).distributions().contains(distribution)) {
+                    throw new IllegalArgumentException("Fördelningen har ändrats. Läs in den igen.");
+                }
+                return NormalizedAutoDistribution.apply(distribution, trigger);
+            });
+        }
+
         public void saveAutoDistribution(AccountingDefinitionReview review, Distribution expected, Distribution draft)
                 throws SQLException {
             if (review.selection() != this || expected != null && !review.distributions().contains(expected)) {

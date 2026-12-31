@@ -43,6 +43,7 @@ final class NormalizedBudgetPanel extends JPanel {
     NormalizedBudgetPanel() {
         super(new BorderLayout(8, 8));
         setName("workspace-budget");
+        status.setName("budget-status");
         table.setName("budget-rows");
         table.putClientProperty("terminateEditOnFocusLost", true);
         var actions = new JPanel();
