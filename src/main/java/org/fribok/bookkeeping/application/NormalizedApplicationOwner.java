@@ -8,6 +8,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Profile;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
+import org.fribok.bookkeeping.dataformat.NormalizedPeriodicLifecycle;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.CustomerContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.ProductDescription;
@@ -150,6 +151,44 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Initial-only opening balances bound to this immutable company/year lease. */
         public NormalizedOpeningBalanceCommands openingBalances() {
             return openingBalances;
+        }
+
+        /** Selection-bound series snapshot for lifecycle edits. */
+        public final class PeriodicSeriesReview {
+            private final NormalizedPeriodicLifecycle.Review value;
+            private PeriodicSeriesReview(NormalizedPeriodicLifecycle.Review value) { this.value = value; }
+            public NormalizedPeriodicLifecycle.Review value() { return value; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public List<PeriodicSeriesReview> periodicLifecycle() throws SQLException {
+            return readSelection(connection -> new NormalizedPeriodicLifecycle(connection, company.id(), year.id())
+                    .list().stream().map(PeriodicSeriesReview::new).toList());
+        }
+
+        public long savePeriodicSeries(PeriodicSeriesReview expected, NormalizedPeriodicLifecycle.Draft draft)
+                throws SQLException {
+            if (expected != null) requirePeriodicReview(expected);
+            return writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                return new NormalizedPeriodicLifecycle(connection, company.id(), year.id())
+                        .save(expected == null ? null : expected.value(), draft);
+            });
+        }
+
+        public void finishPeriodicSeries(PeriodicSeriesReview expected, boolean delete) throws SQLException {
+            requirePeriodicReview(expected);
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                var service = new NormalizedPeriodicLifecycle(connection, company.id(), year.id());
+                if (delete) service.delete(expected.value());
+                else service.close(expected.value());
+                return null;
+            });
+        }
+
+        private void requirePeriodicReview(PeriodicSeriesReview expected) {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
         }
 
         /** Lists stored periodic series in this lease's company. Run off EDT. */
