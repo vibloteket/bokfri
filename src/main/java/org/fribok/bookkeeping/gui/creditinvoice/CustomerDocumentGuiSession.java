@@ -227,6 +227,14 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
         return new CustomerCreditDialogAdapter(this::open, gate, company, year, sourceId, clock);
     }
 
+    /** Captures PDF inputs under a consistent read, then renders without writing document metadata. */
+    public java.nio.file.Path exportDocumentPdf(boolean credit, long id, java.nio.file.Path destination)
+            throws SQLException, java.io.IOException, net.sf.jasperreports.engine.JRException {
+        var snapshot = copyTransactions.run(false, true, sql ->
+                org.fribok.bookkeeping.service.report.NormalizedCustomerDocumentPdf.capture(sql, company, credit, id));
+        return snapshot.export(destination);
+    }
+
     /** Selection-bound approval of a detached, stock-neutral invoice copy. */
     public final class InvoiceCopyReview {
         private final long id;
