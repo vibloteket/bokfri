@@ -13,7 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
-- **Granskade utkastreferenser i tjänstelagret**: Fyra textfält på obokförda, omarkerat utskrivna kundfakturor och krediter kan jämföras och ändras atomärt utan att belopp, lager eller kopplingar skrivs om. Ingen GUI-åtgärd ingår ännu (#458).
+- **Granskade utkastreferenser**: Fyra textfält på obokförda, omarkerat utskrivna kundfakturor och krediter kan granskas och ändras i skyddat GUI utan att belopp, lager eller kopplingar skrivs om. Användaren bekräftar att dokumentet inte har utfärdats (#458).
 - **Kopiera kundkredit i skyddat format 3-läge**: Granska en lagerneutral obokförd kopia som behåller kopplingen till en entydig bokförd faktura och endast skapas inom återstående fordran (#458).
 - **Offerter i skyddat format 3-läge**: Lista, visa, skapa, redigera, kopiera och ta bort offerter utan lager- eller bokföringsändringar (#454).
 - **Kundorder i skyddat format 3-läge**: Lista och visa kundorder, skapa order med flera rader och redigera order som inte är fakturakopplade (#453).

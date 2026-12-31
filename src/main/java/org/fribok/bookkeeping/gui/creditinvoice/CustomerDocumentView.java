@@ -37,6 +37,9 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
     private final JButton invoicePdf = new JButton(text("invoicepdf"));
     private final JButton creditPdf = new JButton(text("creditpdf"));
     private boolean copying;
+    private final JButton invoiceReferences = new JButton(text("invoicereferences")),
+            creditReferences = new JButton(text("creditreferences"));
+    private final java.util.List<CustomerReferenceEditDialog> referenceDialogs = new java.util.ArrayList<>();
     private final JButton invoiceEdit = new JButton(text("invoiceedit")),
             creditEdit = new JButton(text("creditedit"));
     private final java.util.List<CustomerFinancialEditDialog> financialDialogs =
@@ -65,6 +68,10 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         creditEdit.setName("credit-edit");
         actions.add(invoiceEdit);
         actions.add(creditEdit);
+        invoiceReferences.setName("invoice-references"); creditReferences.setName("credit-references");
+        actions.add(invoiceReferences); actions.add(creditReferences);
+        invoiceReferences.addActionListener(event -> references(false));
+        creditReferences.addActionListener(event -> references(true));
         actions.add(invoiceCopy);
         actions.add(creditCopy);
         actions.add(invoicePdf);
@@ -101,6 +108,7 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         for (var dialog : List.copyOf(deletionDialogs)) dialog.invalidateSelection();
         for (var dialog : List.copyOf(journalDialogs)) dialog.invalidateSelection();
         for (var dialog : List.copyOf(financialDialogs)) dialog.invalidateSelection();
+        for (var dialog : List.copyOf(referenceDialogs)) dialog.invalidateSelection();
         session = selected; revision++; yearFrom = null; yearTo = null;
         setTables(List.of(), List.of()); selectionEnablement();
         context.setText(text("loading")); refresh();
@@ -127,6 +135,8 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         creditJournal.setEnabled(active && yearFrom != null && yearTo != null);
         invoiceEdit.setEnabled(active && unbookedSelection(invoiceTable, invoices));
         creditEdit.setEnabled(active && unbookedSelection(creditTable, credits));
+        invoiceReferences.setEnabled(active && unbookedSelection(invoiceTable, invoices));
+        creditReferences.setEnabled(active && unbookedSelection(creditTable, credits));
     }
 
     private void exportDocument(boolean creditDocument) {
@@ -352,6 +362,30 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         return model >= 0 && model < rows.values.size() && !rows.values.get(model).entered();
     }
 
+    private void references(boolean isCredit) {
+        requireEdt();
+        if (closed || !session.isActive()) return;
+        Long id = selection(isCredit ? creditTable : invoiceTable, isCredit ? credits : invoices);
+        if (id == null) return;
+        var selected = session;
+        try {
+            var kind = isCredit
+                    ? org.fribok.bookkeeping.service.invoice.NormalizedCustomerReferenceEdit.Kind.CREDIT
+                    : org.fribok.bookkeeping.service.invoice.NormalizedCustomerReferenceEdit.Kind.INVOICE;
+            var dialog = new CustomerReferenceEditDialog(owner, selected.referenceEdit(kind, id), saved -> {
+                if (!closed && session == selected && selected.isActive()
+                        && saved.company() == selected.companyId() && saved.year() == selected.yearId()) refresh();
+            });
+            referenceDialogs.add(dialog);
+            dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override public void windowClosed(java.awt.event.WindowEvent event) { referenceDialogs.remove(dialog); }
+            });
+            dialog.setVisible(true);
+        } catch (java.sql.SQLException failure) {
+            status.setText(MessageFormat.format(text("failed"), failure.getMessage()));
+        }
+    }
+
     private void financial(boolean isCredit) {
         requireEdt();
         if (closed || !session.isActive()) return;
@@ -446,6 +480,7 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         for (var dialog : List.copyOf(deletionDialogs)) dialog.invalidateSelection();
         for (var dialog : List.copyOf(journalDialogs)) dialog.invalidateSelection();
         for (var dialog : List.copyOf(financialDialogs)) dialog.invalidateSelection();
+        for (var dialog : List.copyOf(referenceDialogs)) dialog.invalidateSelection();
         CustomerCreditMenuBinding.closeIfInstalled(owner, session);
         setTables(List.of(), List.of()); refresh.setEnabled(false); credit.setEnabled(false); selectionEnablement();
         status.setText(text("closed"));
