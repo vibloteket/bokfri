@@ -224,7 +224,7 @@ class NormalizedApplicationYearCreationTest {
     }
 
     static final class Fixture implements AutoCloseable {
-        final String url = "jdbc:hsqldb:mem:yearcreate-" + UUID.randomUUID();
+        final String url;
         final AtomicInteger opens = new AtomicInteger();
         int planId;
         volatile String failure = "";
@@ -237,6 +237,11 @@ class NormalizedApplicationYearCreationTest {
         }
 
         Fixture(boolean createYears) throws Exception {
+            this(createYears, "jdbc:hsqldb:mem:yearcreate-" + UUID.randomUUID());
+        }
+
+        Fixture(boolean createYears, String url) throws Exception {
+            this.url = url;
             try (var c = open()) {
                 new SchemaMigrationRunner(Clock.systemUTC())
                         .migrate(c, NormalizedSchemaMigrations.load());

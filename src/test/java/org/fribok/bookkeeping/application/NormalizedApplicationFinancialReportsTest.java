@@ -198,6 +198,55 @@ class NormalizedApplicationFinancialReportsTest {
     }
 
     @Test
+    void editsAndCopiesMigratedShapeWithoutAffectingOtherDefinitionsAfterReopen(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("report-definitions");
+        long originalId;
+        long copyId;
+        try (var f = new Fixture(true, url); var owner = f.owner()) {
+            accounts(f);
+            var selected = owner.select(71, 11);
+            var vouchers = selected.vouchers();
+            vouchers.post(vouchers.preview(draft(FROM.plusDays(2), "125.50")));
+            try (var c = f.open(); var sql = c.createStatement()) {
+                sql.executeUpdate("INSERT INTO own_report(id,legacy_id,company_id,number,name) "
+                        + "SELECT 2147483648,1,id,1,'Migrated report' FROM company WHERE legacy_id=71");
+                sql.executeUpdate("INSERT INTO own_report_heading VALUES (2147483648,0,'HEADING2','Sales')");
+                sql.executeUpdate("INSERT INTO own_report_account_row "
+                        + "(own_report_id,heading_row_number,row_number,account_number) VALUES(2147483648,0,0,3010)");
+                sql.executeUpdate("INSERT INTO own_report_account_budget VALUES "
+                        + "(2147483648,0,0,DATE '2026-06-01',DATE '2026-06-30',4)");
+            }
+            var reports = selected.reports();
+            var original = reports.ownReports().getFirst();
+            originalId = original.id();
+            var source = reports.ownReportDefinition(originalId).orElseThrow();
+            var copy = reports.copyOwnReport(source, new NormalizedOwnReportStore.Draft("Copy", null, null,
+                    source.headings()));
+            copyId = copy.summary().id();
+            var adjusted = new NormalizedOwnReportStore.AccountRow(0, 3010, "Sales corrected", null, null, null,
+                    null, null, null, List.of(new NormalizedOwnReportStore.Budget(FROM, TO, new BigDecimal("15.125"))));
+            reports.replaceOwnReport(source, new NormalizedOwnReportStore.Draft("Updated", null, null,
+                    List.of(new NormalizedOwnReportStore.Heading(0, "HEADING2", "Different heading", List.of(adjusted)))));
+            assertThrows(SQLException.class, () -> reports.copyOwnReport(source,
+                    new NormalizedOwnReportStore.Draft("Stale", null, null, source.headings())));
+        }
+        try (var owner = new NormalizedApplicationOwner(
+                () -> java.sql.DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
+                NormalizedApplicationOwnerTest.CLOCK)) {
+            var reports = owner.select(71, 11).reports();
+            var updated = reports.ownReport(originalId, FROM, TO).orElseThrow().figures();
+            var original = reports.ownReport(copyId, FROM, TO).orElseThrow().figures();
+            money("125.50", updated.actual().get(3010));
+            money("15.125", updated.budget().get(3010));
+            money("110.375", updated.deviation().get(3010));
+            money("4", original.budget().get(3010));
+            reports.deleteOwnReport(reports.ownReportDefinition(copyId).orElseThrow());
+            assertTrue(reports.ownReportDefinition(originalId).isPresent());
+        }
+    }
+
+    @Test
     void uncertainOwnReportCommitBlocksAllActionsBeforeAndAfterDurability() throws Exception {
         var draft = new NormalizedOwnReportStore.Draft("Sales", null, null, List.of());
         for (String failure : List.of("before", "after")) {
