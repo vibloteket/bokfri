@@ -37,6 +37,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Changed
+- **Tester**: Återställnings- och CLI-tester använder isolerade databaskopior. JaCoCo mäter projektets egna paket.
 - **Java**: Bokfri byggs nu med Java 25 LTS och distributionspaketen inkluderar Java 25.
 - **Bygge**: Tog bort IntelliJ:s formulärkompilator och dess oanvända beroenden. Swing-layouten är oförändrad.
 - **Skrivbordsgränssnittet**: Swing-formulären byggs nu direkt i Java i stället för från IntelliJ GUI Designer-filer (#48).
