@@ -99,7 +99,13 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private final JButton loadOwnTitle = new JButton(text("ownloadtitle"));
     private final JTextField ownTitle = new JTextField(22);
     private final JButton saveOwnTitle = new JButton(text("ownsavetitle"));
+    private enum DefinitionAction { CREATE, EDIT, COPY, DELETE }
+    private final JButton newDefinition = definitionButton("create", DefinitionAction.CREATE);
+    private final JButton editDefinition = definitionButton("edit", DefinitionAction.EDIT);
+    private final JButton copyDefinition = definitionButton("copy", DefinitionAction.COPY);
+    private final JButton deleteDefinition = definitionButton("delete", DefinitionAction.DELETE);
     private final JPanel ownTitleActions = new JPanel();
+    private final JPanel definitionActions = new JPanel();
     private NormalizedOwnReportStore.Definition ownTitleSource;
     private String loadedOwnTitle;
     private final JButton exportOwnLayout = new JButton(text("ownlayoutpdf"));
@@ -220,7 +226,14 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         ownTitleActions.add(ownTitle);
         ownTitleActions.add(saveOwnTitle);
         JPanel footer = new JPanel(new BorderLayout());
-        footer.add(ownTitleActions, BorderLayout.NORTH);
+        for (var button : java.util.List.of(newDefinition, editDefinition, copyDefinition, deleteDefinition)) {
+            definitionActions.add(button);
+        }
+        var ownActions = new JPanel(new GridLayout(2, 1));
+        ownActions.setName("own-definition-actions");
+        ownActions.add(ownTitleActions);
+        ownActions.add(definitionActions);
+        footer.add(ownActions, BorderLayout.NORTH);
         footer.add(new JScrollPane(status));
         footer.add(actions, BorderLayout.SOUTH);
         add(top, BorderLayout.NORTH);
@@ -398,6 +411,74 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
             ownReport.setSelectedIndex(index);
             status.setText(text("owntitlesaved"));
         });
+    }
+
+    private JButton definitionButton(String key, DefinitionAction action) {
+        var button = new JButton(OwnReportDefinitionEditor.text(key));
+        button.setName("own-definition-" + key);
+        button.addActionListener(event -> openDefinition(action, button.getText()));
+        return button;
+    }
+
+    private void openDefinition(DefinitionAction action, String title) {
+        if (!available() || selectedKind() != Kind.OWN) return;
+        var lease = selection;
+        var choice = (OwnReportChoice) ownReport.getSelectedItem();
+        if (action == DefinitionAction.CREATE) editDefinition(action, title, lease, choice, null);
+        else if (choice != null && choice.value() != null) {
+            run(() -> lease.reports().ownReportDefinition(choice.value().id()).orElseThrow(),
+                    definition -> editDefinition(action, title, lease, choice, definition));
+        }
+    }
+
+    private void editDefinition(DefinitionAction action, String title, Selection lease, OwnReportChoice choice,
+            NormalizedOwnReportStore.Definition definition) {
+        if (action == DefinitionAction.DELETE) {
+            if (javax.swing.JOptionPane.showConfirmDialog(this, definition.summary().name(), title,
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE)
+                    != javax.swing.JOptionPane.OK_OPTION || !definitionSelectionCurrent(lease, choice)) return;
+            run(() -> {
+                lease.reports().deleteOwnReport(definition);
+                return definition.summary().id();
+            }, id -> applyOwnDefinitionChange(id, null));
+            return;
+        }
+        var draft = definition == null ? new NormalizedOwnReportStore.Draft("", null, null, java.util.List.of())
+                : new NormalizedOwnReportStore.Draft(definition.summary().name(), definition.summary().projectNumber(),
+                        definition.summary().resultUnitNumber(), definition.headings());
+        var proposed = OwnReportDefinitionEditor.edit(this, title, draft);
+        if (proposed.isEmpty() || !definitionSelectionCurrent(lease, choice)) return;
+        var reports = lease.reports();
+        run(() -> switch (action) {
+            case CREATE -> reports.createOwnReport(proposed.orElseThrow());
+            case EDIT -> reports.replaceOwnReport(definition, proposed.orElseThrow());
+            case COPY -> reports.copyOwnReport(definition, proposed.orElseThrow());
+            case DELETE -> throw new IllegalStateException();
+        }, saved -> applyOwnDefinitionChange(action == DefinitionAction.EDIT ? definition.summary().id() : null,
+                saved.summary()));
+    }
+
+    private boolean definitionSelectionCurrent(Selection lease, OwnReportChoice choice) {
+        return selection == lease && ownReport.getSelectedItem() == choice && available() && selectedKind() == Kind.OWN;
+    }
+
+    private void applyOwnDefinitionChange(Long previous, NormalizedOwnReportStore.Summary saved) {
+        int index = ownReport.getItemCount();
+        if (previous != null) {
+            for (int i = 1; i < ownReport.getItemCount(); i++) {
+                if (ownReport.getItemAt(i).value().id() == previous) {
+                    ownReport.removeItemAt(i);
+                    index = i;
+                    break;
+                }
+            }
+        }
+        if (saved != null) {
+            var choice = new OwnReportChoice(saved);
+            ownReport.insertItemAt(choice, index);
+            ownReport.setSelectedItem(choice);
+        } else ownReport.setSelectedIndex(0);
+        status.setText(OwnReportDefinitionEditor.text("saved"));
     }
 
     private void generate() {
@@ -937,7 +1018,11 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         load.setText(text(selected == Kind.OWN ? "ownload" : "load"));
         var choice = (AccountChoice) account.getSelectedItem();
         var reportChoice = (OwnReportChoice) ownReport.getSelectedItem();
-        ownTitleActions.setVisible(selected == Kind.OWN);
+        ownTitleActions.getParent().setVisible(selected == Kind.OWN);
+        newDefinition.setEnabled(enabled && selected == Kind.OWN);
+        for (var button : java.util.List.of(editDefinition, copyDefinition, deleteDefinition)) {
+            button.setEnabled(enabled && selected == Kind.OWN && reportChoice != null && reportChoice.value() != null);
+        }
         loadOwnTitle.setEnabled(enabled && selected == Kind.OWN
                 && reportChoice != null && reportChoice.value() != null);
         ownTitle.setEnabled(enabled && selected == Kind.OWN && ownTitleSource != null);
