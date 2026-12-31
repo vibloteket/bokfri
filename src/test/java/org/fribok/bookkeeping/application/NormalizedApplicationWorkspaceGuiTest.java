@@ -2720,6 +2720,68 @@ class NormalizedApplicationWorkspaceGuiTest {
         }
     }
 
+    @Test
+    void migratedTemplateTextReviewCancelsOrUpdatesOnlyPendingParts() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
+            long id;
+            try (var setup = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+                id = NormalizedMigratedPeriodicShiftTest.seed(f, setup.select(71, 11));
+            }
+            var before = f.snapshot();
+            try (var ui = new Host(f)) {
+                ready(ui); apply(ui, 71, 11);
+                waitFor(() -> edt(() -> ui.workspace.selection().isPresent()
+                        && ((JButton) find(ui.workspace, "periodic-edit-migrated-text")).isEnabled()));
+                var captured = new java.util.concurrent.atomic.AtomicReference<String>();
+                var cancel = migratedTextResponse(ui, JOptionPane.CANCEL_OPTION, captured);
+                try { waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "periodic-status")).getText().equals(
+                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.periodic.textcancelled")))); }
+                finally { edt(() -> { cancel.stop(); return null; }); }
+                assertTrue(captured.get().contains("<NULL>"));
+                assertTrue(captured.get().contains("Ny\\u0020text"));
+                assertEquals(before, f.snapshot());
+                var accept = migratedTextResponse(ui, JOptionPane.OK_OPTION, captured);
+                try { waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "periodic-status")).getText().equals(
+                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.periodic.textsaved")))); }
+                finally { edt(() -> { accept.stop(); return null; }); }
+                assertEquals("Ny text", f.value("SELECT template_invoice_text FROM periodic_invoice WHERE id=" + id));
+                assertNull(f.value("SELECT invoice_text FROM periodic_invoice_instance WHERE periodic_invoice_id=" + id + " AND row_number=0"));
+                assertEquals("Ny text", f.value("SELECT invoice_text FROM periodic_invoice_instance WHERE periodic_invoice_id=" + id + " AND row_number=1"));
+                var after = f.snapshot();
+                after.put("PERIODIC_INVOICE", before.get("PERIODIC_INVOICE"));
+                after.put("PERIODIC_INVOICE_INSTANCE", before.get("PERIODIC_INVOICE_INSTANCE"));
+                assertEquals(before, after);
+            }
+        }
+    }
+
+    private static Timer migratedTextResponse(Host ui, int response, java.util.concurrent.atomic.AtomicReference<String> captured) {
+        return edt(() -> {
+            var timer = new Timer(30, event -> {
+                for (var window : java.awt.Window.getWindows()) {
+                    if (window instanceof JDialog dialog && dialog.isShowing() && dialog.getTitle().equals(
+                            se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.periodic.editmigratedtext"))) {
+                        for (var child : dialog.getContentPane().getComponents()) {
+                            if (!(child instanceof JOptionPane pane)) continue;
+                            if (pane.getWantsInput() && pane.getSelectionValues() != null) {
+                                pane.setInputValue(pane.getSelectionValues()[0]); pane.setValue(JOptionPane.OK_OPTION);
+                            } else if (find(pane, "periodic-migrated-text-entry") instanceof JTextArea entry) {
+                                var missing = (JCheckBox) find(pane, "periodic-migrated-text-null");
+                                if (missing.isSelected()) missing.doClick();
+                                entry.setText("Ny text"); pane.setValue(JOptionPane.OK_OPTION);
+                            } else if (find(pane, "periodic-migrated-text-review") instanceof JTextArea review) {
+                                captured.set(review.getText()); pane.setValue(response);
+                            }
+                        }
+                    }
+                }
+            });
+            timer.start();
+            ((JButton) find(ui.workspace, "periodic-edit-migrated-text")).doClick();
+            return timer;
+        });
+    }
+
     private static Timer migratedShiftResponse(Host ui, int response) {
         return edt(() -> {
             var timer = new Timer(30, event -> {

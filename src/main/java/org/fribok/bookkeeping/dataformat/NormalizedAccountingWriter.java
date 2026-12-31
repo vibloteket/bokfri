@@ -239,6 +239,7 @@ public final class NormalizedAccountingWriter {
     /** Replaces only the selected year's accounting graph, retaining its identity and company. */
     public void replaceAccountingYear(Connection connection, SSNewAccountingYear year) throws SQLException {
         long yearId = yearId(connection, year.getId());
+        requireNoPaymentJournalLinks(connection, "accounting_year_id", yearId);
         for (String table : List.of("voucher_row", "voucher", "budget_entry", "opening_balance", "account")) {
             try (var delete = connection.prepareStatement("DELETE FROM " + table + " WHERE accounting_year_id=?")) {
                 delete.setLong(1, yearId);
@@ -338,6 +339,7 @@ public final class NormalizedAccountingWriter {
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, voucher.getNumber());
+        requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE voucher SET voucher_date=?,description=? WHERE id=?")) {
             statement.setObject(1, voucher.getLocalDate());
@@ -361,6 +363,7 @@ public final class NormalizedAccountingWriter {
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, number);
+        requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
                 "DELETE FROM voucher_row WHERE voucher_id=?")) {
             statement.setLong(1, voucherId);
@@ -370,6 +373,22 @@ public final class NormalizedAccountingWriter {
                 "DELETE FROM voucher WHERE id=?")) {
             statement.setLong(1, voucherId);
             statement.executeUpdate();
+        }
+    }
+
+    /** Refuses destructive generic voucher operations on linked payment journals. */
+    public static void requireNoPaymentJournalLinks(Connection connection, String scope, long id) throws SQLException {
+        if (!scope.equals("voucher_id") && !scope.equals("accounting_year_id")) throw new IllegalArgumentException("Invalid journal scope");
+        for (String table : List.of("INPAYMENT_JOURNAL_LINK", "OUTPAYMENT_JOURNAL_LINK")) {
+            try (var tables = connection.getMetaData().getTables(null, "PUBLIC", table, null)) {
+                if (!tables.next()) continue;
+            }
+            try (var query = connection.prepareStatement("SELECT 1 FROM " + table + " WHERE " + scope + "=? FETCH FIRST 1 ROWS ONLY")) {
+                query.setLong(1, id);
+                try (var rows = query.executeQuery()) {
+                    if (rows.next()) throw new SQLException("Payment-journal voucher requires payment-specific correction");
+                }
+            }
         }
     }
 
