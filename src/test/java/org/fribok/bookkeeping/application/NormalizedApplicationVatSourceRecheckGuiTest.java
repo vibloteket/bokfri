@@ -491,6 +491,83 @@ class NormalizedApplicationVatSourceRecheckGuiTest {
         }
     }
 
+    @Test
+    void explicitHistoryScenarioIsFrozenReadOnlyAndNeverApproval() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var setup = f.owner()) {
+            prepared(f, setup);
+            NormalizedVatHistoryScenarioTest.evidence(f);
+            long evidenceId;
+            try (var db = f.open(); var sql = db.createStatement();
+                    var rows = sql.executeQuery("SELECT id FROM vat_history_evidence WHERE recorded_by='A'")) {
+                assertTrue(rows.next()); evidenceId = rows.getLong(1);
+            }
+            var before = f.snapshot();
+            try (var observed = new Observed(f);
+                    var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                    var h = new Host(observed.owner.select(71, 11), dir.resolve("unused.pdf"))) {
+                assertFalse(edt(() -> h.button("history-scenario").isEnabled()));
+                h.generate();
+                var header = edt(() -> h.area("header").getText());
+                var rows = h.cells();
+                var previousStatus = edt(() -> h.area("status").getText());
+                int opens = observed.opens.get();
+                var cancelTimer = edt(() -> {
+                    var t = new javax.swing.Timer(30, event -> {
+                        for (var window : java.awt.Window.getWindows()) {
+                            if (window instanceof javax.swing.JDialog dialog && dialog.isShowing()
+                                    && dialog.getTitle().equals(text("vathistoryscenario"))) {
+                                for (var child : dialog.getContentPane().getComponents()) {
+                                    if (child instanceof javax.swing.JOptionPane pane)
+                                        pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION);
+                                }
+                            }
+                        }
+                    });
+                    t.start();
+                    h.button("history-scenario").doClick();
+                    return t;
+                });
+                edt(() -> { cancelTimer.stop(); return null; });
+                assertEquals(previousStatus, edt(() -> h.area("status").getText()));
+                assertEquals(opens, observed.opens.get());
+                var timer = edt(() -> {
+                    var t = new javax.swing.Timer(30, event -> {
+                        for (var window : java.awt.Window.getWindows()) {
+                            if (window instanceof javax.swing.JDialog dialog && dialog.isShowing()
+                                    && dialog.getTitle().equals(text("vathistoryscenario"))) {
+                                for (var child : dialog.getContentPane().getComponents()) {
+                                    if (child instanceof javax.swing.JOptionPane pane) {
+                                        var choice = find(pane, "vat-history-evidence-" + evidenceId);
+                                        if (choice instanceof javax.swing.JCheckBox box) box.setSelected(true);
+                                        pane.setValue(javax.swing.JOptionPane.OK_OPTION);
+                                    }
+                                }
+                            }
+                        }
+                    });
+                    t.start();
+                    h.button("history-scenario").doClick();
+                    return t;
+                });
+                try {
+                    await(() -> h.area("status").getText().contains("2026-06-16")
+                            && h.area("status").getText().contains("2026-06-20"));
+                } finally { edt(() -> { timer.stop(); return null; }); }
+                assertTrue(edt(() -> h.area("status").getText().contains("NOT accepted coverage")));
+                assertEquals(opens, observed.opens.get());
+                assertEquals(0, observed.commits.get());
+                assertEquals(before, f.snapshot());
+                assertEquals(header, edt(() -> h.area("header").getText()));
+                assertEquals(rows, h.cells());
+                assertTrue(edt(() -> h.button("export-pdf").isEnabled()));
+                assertTrue(edt(() -> find(h.frame, "financial-report-post") == null));
+                edt(() -> { h.field("from").setText(FROM.plusDays(1).toString()); return null; });
+                assertFalse(edt(() -> h.button("history-scenario").isEnabled()));
+            }
+        }
+    }
+
     private static final class Host implements AutoCloseable {
         final JFrame frame;
         final NormalizedFinancialReportsPanel panel;
