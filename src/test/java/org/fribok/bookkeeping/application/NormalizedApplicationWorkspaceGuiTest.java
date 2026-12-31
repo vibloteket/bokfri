@@ -2620,6 +2620,68 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void bankFeeGuiConfirmsAndCanRemoveUnpostedDifference() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
+            NormalizedPaymentBankFeeTest.prepare(f);
+            try (var setup = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+                var active = setup.select(71, 11);
+                var draft = new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Draft(
+                        org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Direction.IN,
+                        java.time.LocalDate.of(2026, 3, 1), "Payment", java.util.List.of(
+                        new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Allocation(
+                                f.customer, new java.math.BigDecimal("100"), null)));
+                active.registerPayment(active.previewPayment(draft));
+            }
+            var before = f.snapshot();
+            try (var ui = new Host(f)) {
+                ready(ui);
+                apply(ui, 71, 11);
+                loaded(ui, 71, 1);
+                var add = bankFeeResponse(ui, false);
+                try { waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "payment-journal-status")).getText().equals(
+                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.paymentjournal.bankfeesaved")))); }
+                finally { edt(() -> { add.stop(); return null; }); }
+                assertEquals("2", f.value("SELECT COUNT(*) FROM inpayment_voucher_row WHERE voucher_kind='difference'"));
+                assertEquals(before.get("VOUCHER"), f.snapshot().get("VOUCHER"));
+                var remove = bankFeeResponse(ui, true);
+                try { waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "payment-journal-status")).getText().equals(
+                        se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle().getString("normalized.paymentjournal.bankfeesaved")))); }
+                finally { edt(() -> { remove.stop(); return null; }); }
+                assertEquals(before, f.snapshot());
+            }
+        }
+    }
+
+    private static Timer bankFeeResponse(Host ui, boolean remove) {
+        return edt(() -> {
+            var timer = new Timer(30, event -> {
+                for (var window : java.awt.Window.getWindows()) {
+                    if (window instanceof JDialog dialog && dialog.isShowing()
+                            && dialog.getTitle().equals(se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle()
+                                    .getString("normalized.paymentjournal.bankfee"))) {
+                        for (var child : dialog.getContentPane().getComponents()) {
+                            if (child instanceof JOptionPane pane) {
+                                if (pane.getWantsInput()) pane.setInputValue(pane.getSelectionValues()[0]);
+                                var account = find(pane, "bankfee-account");
+                                var amount = find(pane, "bankfee-amount");
+                                var check = find(pane, "bankfee-remove");
+                                if (account instanceof JTextField field && amount instanceof JTextField value
+                                        && check instanceof JCheckBox deletion) {
+                                    field.setText("6570"); value.setText("2,50"); deletion.setSelected(remove);
+                                }
+                                pane.setValue(JOptionPane.OK_OPTION);
+                            }
+                        }
+                    }
+                }
+            });
+            timer.start();
+            ((JButton) find(ui.workspace, "payment-registration-bank-fee")).doClick();
+            return timer;
+        });
+    }
+
+    @Test
     void migratedPeriodicShiftCanBeCancelledAndConfirmedWithoutChangingInvoices() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
             long id;
