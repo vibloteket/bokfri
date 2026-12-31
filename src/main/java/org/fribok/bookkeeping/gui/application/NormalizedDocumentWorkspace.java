@@ -84,6 +84,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedRegisterSpreadsheetPanel registerSpreadsheet;
     private final NormalizedPurchaseReceiptPanel purchasing;
     private final NormalizedStockOverviewPanel stockOverview;
+    private final NormalizedCataloguePanel catalogue = new NormalizedCataloguePanel();
     private final NormalizedStockHistoryPanel stockHistory;
     private final NormalizedOutboundDeliveryPanel dispatch;
     private final NormalizedInventoryCountPanel inventoryCount;
@@ -115,6 +116,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         stockHistory.addPropertyChangeListener("busy", event -> controls());
         stockOverview = new NormalizedStockOverviewPanel();
         stockOverview.addPropertyChangeListener("busy", event -> controls());
+        catalogue.addPropertyChangeListener("busy", event -> controls());
         dispatch = new NormalizedOutboundDeliveryPanel(this::refreshStockViews);
         dispatch.addPropertyChangeListener("busy", event -> {
             checkHealth();
@@ -507,6 +509,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         registerSpreadsheet.replaceSelection(lease);
         purchasing.replaceSelection(lease);
         stockOverview.replaceSelection(lease);
+        catalogue.replaceSelection(lease);
         stockHistory.replaceSelection(lease);
         dispatch.replaceSelection(lease);
         inventoryCount.replaceSelection(lease);
@@ -536,6 +539,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             tabs.addTab(NormalizedRegisterSpreadsheetPanel.text("tab"), registerSpreadsheet);
             tabs.addTab(NormalizedPurchaseReceiptPanel.text("tab"), purchasing);
             tabs.addTab(NormalizedStockOverviewPanel.text("tab"), stockOverview);
+            tabs.addTab(NormalizedCataloguePanel.text("tab"), catalogue);
             tabs.addTab(NormalizedStockHistoryPanel.text("tab"), stockHistory);
             tabs.addTab(NormalizedOutboundDeliveryPanel.text("tab"), dispatch);
             tabs.addTab(NormalizedInventoryCountPanel.text("tab"), inventoryCount);
@@ -579,6 +583,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !tenders.isBusy()
                 && !registerSpreadsheet.isBusy()
                 && !stockOverview.isBusy()
+                && !catalogue.isBusy()
                 && !stockHistory.isBusy()
                 && !dispatch.isBusy()
                 && !inventoryCount.isBusy()
@@ -618,6 +623,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         registerSpreadsheet.replaceSelection(null);
         purchasing.replaceSelection(null);
         stockOverview.replaceSelection(null);
+        catalogue.replaceSelection(null);
         stockHistory.replaceSelection(null);
         dispatch.replaceSelection(null);
         inventoryCount.replaceSelection(null);
@@ -653,6 +659,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !tenders.isBusy()
                         && !registerSpreadsheet.isBusy()
                         && !stockOverview.isBusy()
+                        && !catalogue.isBusy()
                         && !stockHistory.isBusy()
                         && !dispatch.isBusy()
                         && !inventoryCount.isBusy()
@@ -676,6 +683,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         registerSpreadsheet.setHostAvailable(active);
         purchasing.setHostAvailable(active);
         stockOverview.setHostAvailable(active);
+        catalogue.setHostAvailable(active);
         stockHistory.setHostAvailable(active);
         dispatch.setHostAvailable(active);
         inventoryCount.setHostAvailable(active);

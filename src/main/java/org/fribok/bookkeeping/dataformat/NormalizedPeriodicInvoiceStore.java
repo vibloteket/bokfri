@@ -63,6 +63,12 @@ public final class NormalizedPeriodicInvoiceStore {
                     AND other.row_number<>i.row_number)
             """;
 
+    private String pendingScope() throws SQLException {
+        try (var columns = connection.getMetaData().getColumns(null, "PUBLIC", "PERIODIC_INVOICE", "CLOSED")) {
+            return PENDING_SCOPE + (columns.next() ? " AND p.closed=FALSE " : " ");
+        }
+    }
+
     private final Connection connection;
 
     public NormalizedPeriodicInvoiceStore(Connection connection) {
@@ -135,7 +141,7 @@ public final class NormalizedPeriodicInvoiceStore {
         try (var query = connection.prepareStatement("""
                 SELECT p.id, i.row_number, p.number, i.invoice_number, i.invoice_date,
                        i.customer_number, i.customer_name
-                """ + PENDING_SCOPE + "ORDER BY p.id, i.row_number")) {
+                """ + pendingScope() + "ORDER BY p.id, i.row_number")) {
             query.setInt(1, companyId);
             query.setObject(2, through);
             try (var rows = query.executeQuery()) {
@@ -171,7 +177,7 @@ public final class NormalizedPeriodicInvoiceStore {
                        i.eu_sale_third_party_commodity, i.printed, i.invoice_type, i.currency_rate,
                        i.customer_order_number, i.ocr_number, i.entered, i.reminder_count,
                        i.interest_invoiced, i.stock_influencing, i.order_numbers
-                """ + PENDING_SCOPE + "AND p.id=? AND i.row_number=?")) {
+                """ + pendingScope() + "AND p.id=? AND i.row_number=?")) {
             query.setInt(1, companyId);
             query.setObject(2, through);
             query.setLong(3, periodicId);
