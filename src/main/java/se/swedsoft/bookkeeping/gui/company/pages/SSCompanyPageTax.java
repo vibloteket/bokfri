@@ -1,6 +1,12 @@
 package se.swedsoft.bookkeeping.gui.company.pages;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.uiDesigner.core.Spacer;
+import java.awt.Dimension;
+import java.awt.Insets;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.util.components.SSBigDecimalTextField;
@@ -38,6 +44,7 @@ public class SSCompanyPageTax extends SSCompanyPage {
      */
     public SSCompanyPageTax(JDialog iDialog) {
         super(iDialog);
+        initializeUi();
         addKeyListeners();
     }
 
@@ -133,5 +140,73 @@ public class SSCompanyPageTax extends SSCompanyPage {
         sb.append(", iTaxRate3=").append(iTaxRate3);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 2, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        Spacer spacer = new Spacer();
+        this.iPanel.add(spacer, new GridConstraints(0, 1, 1, 1, 0, 1, 6, 1,
+                null, null, null));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(2, 2, new Insets(4, 4, 4, 4), 8, 4, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(1, 0, 1, 1, 8, 1, 3, 0,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), SSBundle.getBundle().getString("companypanel.basic.VAT_period"), 0, 0, null, null));
+        JLabel jLabel = new JLabel();
+        SwingText.setLabel(jLabel, SSBundle.getBundle().getString("vatperiod.choice.label"));
+        jPanel2.add(jLabel, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iVatPeriod = new JComboBox<>();
+        this.iVatPeriod.setEditable(false);
+        this.iVatPeriod.setToolTipText(SSBundle.getBundle().getString("vatperiod.choice.help"));
+        jPanel2.add(this.iVatPeriod, new GridConstraints(0, 1, 1, 1, 8, 1, 3, 0,
+                new Dimension(190, -1), null, null));
+        JLabel jLabel2 = new JLabel();
+        SwingText.setLabel(jLabel2, SSBundle.getBundle().getString("vatperiod.choice.explanation"));
+        jPanel2.add(jLabel2, new GridConstraints(1, 0, 1, 2, 8, 1, 3, 0,
+                null, null, null));
+        Spacer spacer2 = new Spacer();
+        this.iPanel.add(spacer2, new GridConstraints(2, 0, 1, 1, 0, 2, 1, 6,
+                null, null, null));
+        JPanel jPanel3 = new JPanel();
+        jPanel3.setLayout(new GridLayoutManager(3, 3, new Insets(4, 4, 4, 4), 2, 2, false, false));
+        this.iPanel.add(jPanel3, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel3.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("companyframe.taxrate1"));
+        jPanel3.add(jLabel3, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, new Dimension(70, -1), null));
+        JLabel jLabel4 = new JLabel();
+        SwingText.setLabel(jLabel4, SSBundle.getBundle().getString("companyframe.taxrate2"));
+        jPanel3.add(jLabel4, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel5 = new JLabel();
+        SwingText.setLabel(jLabel5, SSBundle.getBundle().getString("companyframe.taxrate3"));
+        jPanel3.add(jLabel5, new GridConstraints(2, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iTaxRate1 = new SSBigDecimalTextField();
+        jPanel3.add(this.iTaxRate1, new GridConstraints(0, 1, 1, 1, 8, 0, 0, 3,
+                null, new Dimension(200, -1), null));
+        JLabel jLabel6 = new JLabel();
+        jLabel6.setText("%");
+        jPanel3.add(jLabel6, new GridConstraints(0, 2, 1, 1, 8, 0, 7, 0,
+                null, null, null));
+        JLabel jLabel7 = new JLabel();
+        jLabel7.setText("%");
+        jPanel3.add(jLabel7, new GridConstraints(1, 2, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel8 = new JLabel();
+        jLabel8.setText("%");
+        jPanel3.add(jLabel8, new GridConstraints(2, 2, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iTaxRate2 = new SSBigDecimalTextField();
+        jPanel3.add(this.iTaxRate2, new GridConstraints(1, 1, 1, 1, 8, 0, 0, 3,
+                null, new Dimension(200, -1), null));
+        this.iTaxRate3 = new SSBigDecimalTextField();
+        jPanel3.add(this.iTaxRate3, new GridConstraints(2, 1, 1, 1, 8, 0, 0, 3,
+                null, new Dimension(200, -1), null));
+        jLabel.setLabelFor(this.iVatPeriod);
     }
 }

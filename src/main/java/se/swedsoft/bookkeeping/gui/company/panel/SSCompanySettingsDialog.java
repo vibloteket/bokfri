@@ -1,6 +1,8 @@
 package se.swedsoft.bookkeeping.gui.company.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
 import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
 import se.swedsoft.bookkeeping.gui.company.pages.*;
@@ -37,7 +39,7 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
 
     private JList<SSCompanyPage> iNavigator;
     private JScrollPane iNavigationScroll;
-    private final JScrollPane iPageScroll = new JScrollPane();
+    private final JScrollPane iPageScroll;
 
     /**
      *
@@ -46,6 +48,8 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
      */
     public SSCompanySettingsDialog(SSMainFrame iMainFrame, String iDialogTitle) {
         super(iMainFrame, iDialogTitle);
+        initializeUi();
+        iPageScroll = new JScrollPane();
 
         iPages = new LinkedList<>();
         iPages.add(new SSCompanyPageGeneral(this));
@@ -248,5 +252,32 @@ public class SSCompanySettingsDialog extends SSDialog implements ListSelectionLi
         sb.append(", iPanel=").append(iPanel);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(2, 1, new Insets(4, 4, 4, 4), 2, 4, false, false));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(1, 0, 1, 1, 0, 1, 7, 1,
+                null, null, null));
+        JPanel jPanel3 = new JPanel();
+        jPanel3.setLayout(new GridLayoutManager(1, 2, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iPanel.add(jPanel3, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel3.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        this.iNavigationScroll = new JScrollPane();
+        jPanel3.add(this.iNavigationScroll, new GridConstraints(0, 0, 1, 1, 0, 3, 0, 7,
+                null, null, null));
+        this.iNavigator = new JList<>();
+        this.iNavigator.setSelectionMode(0);
+        this.iNavigationScroll.setViewportView(this.iNavigator);
+        JPanel jPanel4 = new JPanel();
+        jPanel4.setLayout(new GridLayoutManager(2, 2, new Insets(0, 0, 0, 0), 0, 0, false, false));
+        jPanel3.add(jPanel4, new GridConstraints(0, 1, 1, 1, 0, 3, 7, 7,
+                null, null, null));
+        this.iContainer = new JPanel();
+        this.iContainer.setLayout(new GridLayoutManager(1, 1, new Insets(0, 0, 0, 0), -1, -1, false, false));
+        jPanel4.add(this.iContainer, new GridConstraints(0, 0, 1, 1, 0, 3, 7, 7,
+                null, null, null));
     }
 }

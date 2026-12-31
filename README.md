@@ -165,6 +165,10 @@ Samma JAR kan starta kommandoradsgränssnittet genom att ett CLI-argument anges:
 java -jar target/bokfri-1.3.0-jar-with-dependencies.jar version
 ```
 
+Skrivbordsgränssnittet använder Swing. Bygg nya dialoger och paneler i Java,
+inte i IntelliJ GUI Designer (`.form`). Befintliga dialoger behåller sina
+layoutregler; `forms_rt` och den gamla byggkonfigurationen städas separat.
+
 Några andra användbara kommandon:
 
 ```sh

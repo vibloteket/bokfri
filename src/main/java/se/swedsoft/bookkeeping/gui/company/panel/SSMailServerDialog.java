@@ -1,6 +1,12 @@
 package se.swedsoft.bookkeeping.gui.company.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Insets;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import org.fribok.bookkeeping.data.util.ConnectionSecurity;
 import se.swedsoft.bookkeeping.data.system.SSMail;
 import se.swedsoft.bookkeeping.data.util.SSMailServer;
@@ -63,6 +69,7 @@ public class SSMailServerDialog extends SSDialog {    private static final Logge
 
         this.iParent = iParent;
 
+        initializeUi();
         setLocationRelativeTo(iParent);
 
         setContentPane(contentPane);
@@ -230,5 +237,69 @@ public class SSMailServerDialog extends SSDialog {    private static final Logge
         sb.append(", usernameText=").append(usernameText);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.contentPane = new JPanel();
+        this.contentPane.setLayout(new GridLayoutManager(2, 1, new Insets(10, 10, 10, 10), -1, -1, false, false));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(7, 2, new Insets(5, 5, 5, 5), -1, -1, false, true));
+        this.contentPane.add(jPanel2, new GridConstraints(0, 0, 1, 1, 8, 0, 7, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, new Color(-16777216)));
+        this.addressLabel = new JLabel();
+        SwingText.setLabel(this.addressLabel, SSBundle.getBundle().getString("companypanel.basic.server_address"));
+        jPanel2.add(this.addressLabel, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                new Dimension(-1, 20), null, null));
+        this.addressText = new JTextField();
+        jPanel2.add(this.addressText, new GridConstraints(0, 1, 1, 1, 1, 1, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.bccAddressesLabel = new JLabel();
+        SwingText.setLabel(this.bccAddressesLabel, SSBundle.getBundle().getString("companypanel.basic.bccaddresses"));
+        jPanel2.add(this.bccAddressesLabel, new GridConstraints(2, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.bccAddressesText = new JTextField();
+        jPanel2.add(this.bccAddressesText, new GridConstraints(2, 1, 1, 1, 8, 1, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.connectionSecurityLabel = new JLabel();
+        SwingText.setLabel(this.connectionSecurityLabel, SSBundle.getBundle().getString("companypanel.basic.server_connectionsecurity"));
+        jPanel2.add(this.connectionSecurityLabel, new GridConstraints(3, 0, 1, 1, 8, 0, 0, 0,
+                new Dimension(-1, 20), null, null));
+        this.connectionSecurityCombobox = new JComboBox<>();
+        jPanel2.add(this.connectionSecurityCombobox, new GridConstraints(3, 1, 1, 1, 8, 1, 2, 0,
+                null, null, null));
+        this.authCheckbox = new JCheckBox();
+        this.authCheckbox.setSelected(true);
+        SwingText.setButton(this.authCheckbox, SSBundle.getBundle().getString("companypanel.basic.use_auth"));
+        jPanel2.add(this.authCheckbox, new GridConstraints(4, 0, 1, 1, 9, 0, 0, 0,
+                null, null, null));
+        this.userNameLabel = new JLabel();
+        SwingText.setLabel(this.userNameLabel, SSBundle.getBundle().getString("companypanel.basic.username"));
+        jPanel2.add(this.userNameLabel, new GridConstraints(5, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.usernameText = new JTextField();
+        jPanel2.add(this.usernameText, new GridConstraints(5, 1, 1, 1, 8, 1, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.passwordLabel = new JLabel();
+        SwingText.setLabel(this.passwordLabel, SSBundle.getBundle().getString("companypanel.basic.password"));
+        jPanel2.add(this.passwordLabel, new GridConstraints(6, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.passwordField = new JPasswordField();
+        this.passwordField.setEchoChar('\u25cf');
+        jPanel2.add(this.passwordField, new GridConstraints(6, 1, 1, 1, 8, 1, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.portLabel = new JLabel();
+        SwingText.setLabel(this.portLabel, SSBundle.getBundle().getString("companypanel.basic.server_port"));
+        jPanel2.add(this.portLabel, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.portField = new JTextField();
+        jPanel2.add(this.portField, new GridConstraints(1, 1, 1, 1, 8, 1, 6, 0,
+                null, new Dimension(150, -1), null));
+        this.iButtonPanel = new SSButtonPanel();
+        JComponent jComponent = this.iButtonPanel.getContentPanel();
+        this.contentPane.add(jComponent, new GridConstraints(1, 0, 1, 1, 4, 0, 7, 1,
+                null, null, null));
+        this.bccAddressesLabel.setLabelFor(this.bccAddressesText);
+        this.userNameLabel.setLabelFor(this.usernameText);
     }
 }

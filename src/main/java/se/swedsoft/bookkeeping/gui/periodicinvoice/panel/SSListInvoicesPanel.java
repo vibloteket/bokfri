@@ -1,6 +1,12 @@
 package se.swedsoft.bookkeeping.gui.periodicinvoice.panel;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Insets;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.data.SSInvoice;
 import se.swedsoft.bookkeeping.data.SSPeriodicInvoice;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
@@ -49,6 +55,7 @@ public class SSListInvoicesPanel {
     public SSListInvoicesPanel(SSPeriodicInvoice iPeriodicInvoice) {
         this.iPeriodicInvoice = iPeriodicInvoice;
 
+        initializeUi();
         iModel = new SSInvoiceTableModel();
         iModel.addColumn(new AddedColumn());
         iModel.addColumn(SSInvoiceTableModel.COLUMN_NUMBER);
@@ -129,5 +136,78 @@ public class SSListInvoicesPanel {
         sb.append(", iTable=").append(iTable);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        JScrollPane jScrollPane = new JScrollPane();
+        this.iPanel.add(jScrollPane, new GridConstraints(1, 0, 1, 1, 0, 3, 7, 7,
+                null, null, null));
+        this.iTable = new SSTable();
+        this.iTable.setPreferredScrollableViewportSize(new Dimension(450, 200));
+        jScrollPane.setViewportView(this.iTable);
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(6, 2, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel = new JLabel();
+        SwingText.setLabel(jLabel, SSBundle.getBundle().getString("periodicinvoiceframe.startdate"));
+        jPanel2.add(jLabel, new GridConstraints(1, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iDate = new SSDateChooser();
+        this.iDate.setDateFormatString(SSBundle.getBundle().getString("date.formatstring"));
+        ((Component)this.iDate).setEnabled(false);
+        this.iDate.setFocusTraversalPolicyProvider(false);
+        jPanel2.add(this.iDate, new GridConstraints(1, 1, 1, 1, 8, 0, 1, 3,
+                null, new Dimension(200, -1), null));
+        JLabel jLabel2 = new JLabel();
+        SwingText.setLabel(jLabel2, SSBundle.getBundle().getString("periodicinvoiceframe.description"));
+        jPanel2.add(jLabel2, new GridConstraints(3, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iDescription = new JTextField();
+        this.iDescription.setEditable(false);
+        this.iDescription.setFocusTraversalPolicyProvider(false);
+        this.iDescription.setText("");
+        jPanel2.add(this.iDescription, new GridConstraints(3, 1, 1, 1, 8, 0, 6, 0,
+                null, new Dimension(200, -1), null));
+        JLabel jLabel3 = new JLabel();
+        SwingText.setLabel(jLabel3, SSBundle.getBundle().getString("periodicinvoiceframe.period"));
+        jPanel2.add(jLabel3, new GridConstraints(4, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iPeriod = new SSIntegerTextField();
+        this.iPeriod.setEditable(false);
+        this.iPeriod.setText("");
+        jPanel2.add(this.iPeriod, new GridConstraints(4, 1, 1, 1, 8, 0, 7, 3,
+                null, new Dimension(120, -1), null));
+        JLabel jLabel4 = new JLabel();
+        SwingText.setLabel(jLabel4, SSBundle.getBundle().getString("periodicinvoiceframe.count"));
+        jPanel2.add(jLabel4, new GridConstraints(5, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iCount = new SSIntegerTextField();
+        this.iCount.setEditable(false);
+        this.iCount.setText("");
+        jPanel2.add(this.iCount, new GridConstraints(5, 1, 1, 1, 8, 0, 7, 3,
+                null, new Dimension(120, -1), null));
+        this.iNumber = new SSIntegerTextField();
+        this.iNumber.setEditable(false);
+        this.iNumber.setText("");
+        jPanel2.add(this.iNumber, new GridConstraints(0, 1, 1, 1, 8, 0, 7, 3,
+                null, new Dimension(120, -1), null));
+        JLabel jLabel5 = new JLabel();
+        SwingText.setLabel(jLabel5, SSBundle.getBundle().getString("periodicinvoiceframe.number"));
+        jPanel2.add(jLabel5, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        JLabel jLabel6 = new JLabel();
+        SwingText.setLabel(jLabel6, SSBundle.getBundle().getString("periodicinvoiceframe.nextdate"));
+        jPanel2.add(jLabel6, new GridConstraints(2, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iNext = new SSDateChooser();
+        this.iNext.setDateFormatString(SSBundle.getBundle().getString("date.formatstring"));
+        ((Component)this.iNext).setEnabled(false);
+        this.iNext.setFocusTraversalPolicyProvider(false);
+        jPanel2.add(this.iNext, new GridConstraints(2, 1, 1, 1, 8, 0, 1, 3,
+                null, new Dimension(200, -1), null));
     }
 }

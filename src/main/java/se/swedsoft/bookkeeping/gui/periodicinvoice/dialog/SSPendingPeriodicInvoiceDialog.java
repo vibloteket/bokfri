@@ -1,6 +1,9 @@
 package se.swedsoft.bookkeeping.gui.periodicinvoice.dialog;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import java.awt.Insets;
 import se.swedsoft.bookkeeping.data.SSInvoice;
 import se.swedsoft.bookkeeping.data.SSPeriodicInvoice;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
@@ -45,6 +48,7 @@ public class SSPendingPeriodicInvoiceDialog extends SSDialog {
                 SSBundle.getBundle().getString("periodicinvoiceframe.invoice.title"));
         this.iInvoices = iInvoices;
 
+        initializeUi();
         iModel = new SSPendingInvoiceTableModel(iInvoices);
         iModel.addColumn(iModel.getSelectionColumn(), true);
         iModel.addColumn(SSPendingInvoiceTableModel.COLUMN_NUMBER);
@@ -132,5 +136,23 @@ public class SSPendingPeriodicInvoiceDialog extends SSDialog {
         sb.append(", iTable=").append(iTable);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 0, 1, 7, 1,
+                null, null, null));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(2, 1, new Insets(0, 0, 0, 0), 0, 0, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JScrollPane jScrollPane = new JScrollPane();
+        jPanel2.add(jScrollPane, new GridConstraints(1, 0, 1, 1, 0, 3, 7, 7,
+                null, null, null));
+        this.iTable = new SSTable();
+        jScrollPane.setViewportView(this.iTable);
     }
 }

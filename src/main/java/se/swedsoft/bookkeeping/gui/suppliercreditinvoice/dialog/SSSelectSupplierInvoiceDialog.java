@@ -1,6 +1,9 @@
 package se.swedsoft.bookkeeping.gui.suppliercreditinvoice.dialog;
 
 
+import com.intellij.uiDesigner.core.GridConstraints;
+import com.intellij.uiDesigner.core.GridLayoutManager;
+import se.swedsoft.bookkeeping.gui.util.SwingText;
 import se.swedsoft.bookkeeping.data.SSSupplierInvoice;
 import se.swedsoft.bookkeeping.data.system.SSDB;
 import se.swedsoft.bookkeeping.gui.SSMainFrame;
@@ -37,6 +40,7 @@ public class SSSelectSupplierInvoiceDialog extends SSDialog {
                 SSBundle.getBundle().getString(
                 "suppliercreditinvoiceframe.selectinvoice.title"));
 
+        initializeUi();
         setLayout(new BorderLayout());
         add(iPanel, BorderLayout.CENTER);
 
@@ -120,5 +124,25 @@ public class SSSelectSupplierInvoiceDialog extends SSDialog {
         sb.append(", iPanel=").append(iPanel);
         sb.append('}');
         return sb.toString();
+    }
+
+    private void initializeUi() {
+        this.iPanel = new JPanel();
+        this.iPanel.setLayout(new GridLayoutManager(3, 1, new Insets(4, 4, 4, 4), -1, -1, false, false));
+        JPanel jPanel2 = new JPanel();
+        jPanel2.setLayout(new GridLayoutManager(2, 1, new Insets(4, 4, 4, 4), 4, 2, false, false));
+        this.iPanel.add(jPanel2, new GridConstraints(0, 0, 1, 1, 0, 3, 3, 3,
+                null, null, null));
+        jPanel2.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), null, 0, 0, null, null));
+        JLabel jLabel = new JLabel();
+        SwingText.setLabel(jLabel, SSBundle.getBundle().getString("suppliercreditinvoiceframe.newdialog.descrioption"));
+        jPanel2.add(jLabel, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0,
+                null, null, null));
+        this.iInvoices = new SSTableComboBox<>();
+        jPanel2.add(this.iInvoices, new GridConstraints(1, 0, 1, 1, 8, 0, 3, 3,
+                null, new Dimension(250, -1), null));
+        this.iButtonPanel = new SSButtonPanel();
+        this.iPanel.add(this.iButtonPanel, new GridConstraints(2, 0, 1, 1, 0, 3, 7, 1,
+                null, null, null));
     }
 }
