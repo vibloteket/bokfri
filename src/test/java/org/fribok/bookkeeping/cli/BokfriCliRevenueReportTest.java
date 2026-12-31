@@ -1,9 +1,11 @@
 package org.fribok.bookkeeping.cli;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.fribok.bookkeeping.DatabaseFixtures;
 import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
 import org.fribok.bookkeeping.service.SaleValuesData;
 import se.swedsoft.bookkeeping.data.SSMonth;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAccount;
@@ -34,6 +36,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -46,9 +49,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BokfriCliRevenueReportTest {
     @TempDir Path temporaryDirectory;
 
+    @TempDir static Path demoTemplate;
+
+    @BeforeAll
+    static void prepareDemo() throws Exception {
+        DatabaseFixtures.prepareDemo(demoTemplate);
+    }
+
     @Test
     void normalizedRevenuePdfsMatchLegacyAcrossPeriodsAndKeepCompanyIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("data");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("data"));
         int companyId;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -105,11 +115,11 @@ class BokfriCliRevenueReportTest {
                 assertThat(json.path("selection").path("companyName").asText())
                         .isEqualTo("Revenue selected company");
                 byte[] original = Files.readAllBytes(pdf);
-                assertThat(execute(args).code()).isEqualTo(1);
+                assertThat(repeatExport(data, args).code()).isEqualTo(1);
                 assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                 List<String> overwrite = new ArrayList<>(List.of(args));
                 overwrite.add("--overwrite");
-                Result overwritten = execute(overwrite.toArray(String[]::new));
+                Result overwritten = repeatExport(data, overwrite.toArray(String[]::new));
                 assertThat(overwritten.code()).as(overwritten.error()).isZero();
                 assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                 assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -119,7 +129,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void revenuePdfsShowInclusiveMonthRowsAndActualTotalsInBothStorageFormats() throws Exception {
-        Path data = temporaryDirectory.resolve("revenue-boundaries");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("revenue-boundaries"));
         int companyId;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -182,7 +192,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void normalizedBalancesMatchLegacyAcrossCutoffsAndKeepCompanyIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("customer-balances");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("customer-balances"));
         int companyId;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -217,10 +227,10 @@ class BokfriCliRevenueReportTest {
                         assertThat(json.path("selection").path("companyName").asText())
                                 .isEqualTo("Selected balance company");
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                         args.add("--overwrite");
-                        Result overwritten = execute(args.toArray(String[]::new));
+                        Result overwritten = repeatExport(data, args.toArray(String[]::new));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -234,7 +244,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void partyRegisterPdfsMatchLegacyWithoutYearAndKeepCompanyIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("party-registers");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("party-registers"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -264,10 +274,10 @@ class BokfriCliRevenueReportTest {
                         var json = new ObjectMapper().readTree(result.output());
                         assertThat(json.path("count").asInt()).isEqualTo(company == selected ? 1 : 0);
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                         args.add("--overwrite");
-                        Result overwritten = execute(args.toArray(String[]::new));
+                        Result overwritten = repeatExport(data, args.toArray(String[]::new));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -296,7 +306,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void paymentListPdfsMatchLegacyForPopulatedAndEmptyCompanies() throws Exception {
-        Path data = temporaryDirectory.resolve("payment-lists");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("payment-lists"));
         List<int[]> contexts = new ArrayList<>();
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
             int selected = addCompany(runtime, "Selected payment company").getId();
@@ -333,10 +343,10 @@ class BokfriCliRevenueReportTest {
                     if (normalized) {
                         assertThat(text).isEqualTo(expected.get(kind + context[0]));
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                         args.add("--overwrite");
-                        Result overwritten = execute(args.toArray(String[]::new));
+                        Result overwritten = repeatExport(data, args.toArray(String[]::new));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -350,7 +360,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void paymentJournalPdfsMatchLegacyAndCommitOnlyAfterSuccessfulExport() throws Exception {
-        Path data = temporaryDirectory.resolve("payment-journals");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("payment-journals"));
         int selected;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -414,7 +424,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void invoiceJournalPdfsMatchLegacyAndCommitOnlyAfterSuccessfulExport() throws Exception {
-        Path data = temporaryDirectory.resolve("invoice-journals");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("invoice-journals"));
         int selected;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -476,7 +486,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void supplierJournalPdfsMatchLegacyAndCommitOnlyAfterSuccessfulExport() throws Exception {
-        Path data = temporaryDirectory.resolve("supplier-journals");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("supplier-journals"));
         int selected;
         int yearId;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -612,7 +622,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void customerInvoiceListPdfsMatchLegacyForFiltersEmptyAndNoYearCompanies() throws Exception {
-        Path data = temporaryDirectory.resolve("customer-invoice-lists");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("customer-invoice-lists"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -648,10 +658,10 @@ class BokfriCliRevenueReportTest {
                         if (normalized) {
                             assertThat(text).isEqualTo(expected.get(key));
                             byte[] original = Files.readAllBytes(pdf);
-                            assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                            assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                             assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                             args.add("--overwrite");
-                            Result overwritten = execute(args.toArray(String[]::new));
+                            Result overwritten = repeatExport(data, args.toArray(String[]::new));
                             assertThat(overwritten.code()).as(overwritten.error()).isZero();
                             assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                             assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -691,7 +701,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void supplierInvoiceListPdfsMatchLegacyForEmptyAndNoYearCompanies() throws Exception {
-        Path data = temporaryDirectory.resolve("supplier-invoice-lists");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("supplier-invoice-lists"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -722,10 +732,10 @@ class BokfriCliRevenueReportTest {
                     if (normalized) {
                         assertThat(text).isEqualTo(expected.get(key));
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                         args.add("--overwrite");
-                        Result overwritten = execute(args.toArray(String[]::new));
+                        Result overwritten = repeatExport(data, args.toArray(String[]::new));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -737,7 +747,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void creditInvoiceDocumentsMatchLegacyWithoutYearAndStayCompanyScoped() throws Exception {
-        Path data = temporaryDirectory.resolve("credit-documents");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("credit-documents"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -781,9 +791,9 @@ class BokfriCliRevenueReportTest {
                     if (normalized) {
                         assertThat(content).isEqualTo(expected.get(key));
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                        Result overwritten = execute(concat(args, "--overwrite"));
+                        Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -805,7 +815,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void invoiceDocumentPdfsMatchLegacyForStandardAndOcrWithoutYear() throws Exception {
-        Path data = temporaryDirectory.resolve("invoice-documents");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("invoice-documents"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -865,11 +875,11 @@ class BokfriCliRevenueReportTest {
                         if (normalized) {
                             assertThat(content).isEqualTo(expected.get(key));
                             byte[] original = Files.readAllBytes(pdf);
-                            Result refused = execute(args);
+                            Result refused = repeatExport(data, args);
                             assertThat(refused.code()).isEqualTo(1);
                             assertThat(refused.error()).contains("OUTPUT_EXISTS");
                             assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                            Result overwritten = execute(concat(args, "--overwrite"));
+                            Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                             assertThat(overwritten.code()).as(overwritten.error()).isZero();
                             assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                             assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -900,7 +910,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void invoiceDeliveryPdfsMatchLegacyWithoutYearOrLegacySelections() throws Exception {
-        Path data = temporaryDirectory.resolve("invoice-delivery-documents");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("invoice-delivery-documents"));
         int selected;
         int empty;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -936,11 +946,11 @@ class BokfriCliRevenueReportTest {
                         if (normalized) {
                             assertThat(content).isEqualTo(expected.get(key));
                             byte[] original = Files.readAllBytes(pdf);
-                            Result refused = execute(args);
+                            Result refused = repeatExport(data, args);
                             assertThat(refused.code()).isEqualTo(1);
                             assertThat(refused.error()).contains("OUTPUT_EXISTS");
                             assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                            Result overwritten = execute(concat(args, "--overwrite"));
+                            Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                             assertThat(overwritten.code()).as(overwritten.error()).isZero();
                             assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                             assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -991,7 +1001,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void reminderPdfsAndValidationMatchLegacyWithCreditsPaymentsAndCompanyIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("reminder-documents");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("reminder-documents"));
         int selected;
         int year;
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
@@ -1029,9 +1039,9 @@ class BokfriCliRevenueReportTest {
                 if (normalized) {
                     assertThat(content).isEqualTo(expected.get(language));
                     byte[] original = Files.readAllBytes(pdf);
-                    assertThat(execute(args).code()).isEqualTo(1);
+                    assertThat(repeatExport(data, args).code()).isEqualTo(1);
                     assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                    Result overwritten = execute(concat(args, "--overwrite"));
+                    Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                     assertThat(overwritten.code()).as(overwritten.error()).isZero();
                     assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                     assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -1231,7 +1241,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void accountPlanPdfMatchesLegacyWithYearIsolationAndEmptyPlans() throws Exception {
-        Path data = temporaryDirectory.resolve("account-plan-pdfs");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("account-plan-pdfs"));
         int companyId;
         int populated;
         int empty;
@@ -1265,11 +1275,11 @@ class BokfriCliRevenueReportTest {
                 if (normalized) {
                     assertThat(content).isEqualTo(expected.get(yearId));
                     byte[] original = Files.readAllBytes(pdf);
-                    Result refused = execute(args);
+                    Result refused = repeatExport(data, args);
                     assertThat(refused.code()).isEqualTo(1);
                     assertThat(refused.error()).contains("OUTPUT_EXISTS");
                     assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                    Result overwritten = execute(concat(args, "--overwrite"));
+                    Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                     assertThat(overwritten.code()).as(overwritten.error()).isZero();
                     assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                     assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -1337,7 +1347,7 @@ class BokfriCliRevenueReportTest {
 
     @Test
     void voucherShowAndPdfMatchLegacyWithCorrectionsDimensionsAndYearIsolation() throws Exception {
-        Path data = temporaryDirectory.resolve("voucher-show");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("voucher-show"));
         int companyId;
         int selectedYear;
         int secondYear;
@@ -1386,11 +1396,11 @@ class BokfriCliRevenueReportTest {
                         assertThat(textual.output()).isEqualTo(expectedText.get(key));
                         assertThat(content).isEqualTo(expectedPdfs.get(key));
                         byte[] original = Files.readAllBytes(pdf);
-                        Result refused = execute(export);
+                        Result refused = repeatExport(data, export);
                         assertThat(refused.code()).isEqualTo(1);
                         assertThat(refused.error()).contains("OUTPUT_EXISTS");
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                        assertThat(execute(concat(export, "--overwrite")).code()).isZero();
+                        assertThat(repeatExport(data, concat(export, "--overwrite")).code()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
                     } else {
@@ -1570,6 +1580,31 @@ class BokfriCliRevenueReportTest {
         row.setUnitprice(new BigDecimal(price));
         row.setQuantity(1);
         invoice.getRows().add(row);
+    }
+
+    /**
+     * Only the refusal/overwrite retries use this path. The original export, migrations and
+     * journal tests keep normal locking. The private copy has a single user, so avoid HSQLDB's
+     * 100 ms lock-file release wait, not the CLI's actual open, rollback or shutdown.
+     */
+    private Result repeatExport(Path data, String... arguments) throws Exception {
+        assertThat(data.getParent()).isEqualTo(temporaryDirectory);
+        assertThat(arguments).startsWith("--data-dir", data.toString()).doesNotContain("--commit");
+        Path properties = data.resolve("db/JFSDB.properties");
+        assertThat(data.resolve("db/JFSDB.lck")).doesNotExist();
+        String option = "\nhsqldb.lock_file=false\n";
+        Files.writeString(properties, option, StandardOpenOption.APPEND);
+        try {
+            return execute(arguments);
+        } finally {
+            // HSQLDB rewrites properties on shutdown. A refusal before open must not leave
+            // our option behind for the next command or replace a new transaction timestamp.
+            String current = Files.readString(properties, StandardCharsets.ISO_8859_1);
+            if (current.endsWith(option)) {
+                Files.writeString(properties, current.substring(0, current.length() - option.length()),
+                        StandardCharsets.ISO_8859_1);
+            }
+        }
     }
 
     private Result execute(String... arguments) {
