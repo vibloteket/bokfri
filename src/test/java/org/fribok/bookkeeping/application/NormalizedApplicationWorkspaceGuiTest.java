@@ -2668,6 +2668,56 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void emptyYearDeletionCanBeCancelledAndRequiresFreshSelectionAfterConfirmation() throws Exception {
+        try (var f = new NormalizedApplicationYearCreationTest.Fixture(); var ui = new Host(f.owner())) {
+            ready(ui);
+            apply(ui, 71, 11);
+            waitFor(() -> edt(() -> ui.workspace.selection().isPresent() && button(ui, "year-delete").isEnabled()));
+            var old = edt(() -> ui.workspace.selection().orElseThrow());
+            var before = f.snapshot();
+            var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+            var cancel = yearDeletionResponse(ui, JOptionPane.CANCEL_OPTION, cancelled);
+            try { waitFor(cancelled::get); }
+            finally { edt(() -> { cancel.stop(); return null; }); }
+            waitFor(() -> edt(() -> button(ui, "year-delete").isEnabled()));
+            assertEquals(before, f.snapshot());
+            assertTrue(old.isActive());
+            var accepted = new java.util.concurrent.atomic.AtomicBoolean();
+            var confirm = yearDeletionResponse(ui, JOptionPane.OK_OPTION, accepted);
+            try {
+                waitFor(() -> accepted.get() && edt(() -> !ui.workspace.isBusy() && ui.workspace.selection().isEmpty()
+                        && combo(ui, "year").getItemCount() == 1));
+            } finally { edt(() -> { confirm.stop(); return null; }); }
+            assertFalse(old.isActive());
+            var after = f.snapshot();
+            assertTrue(before.stream().anyMatch(row -> row.startsWith("ACCOUNTING_YEAR|")));
+            assertEquals(before.stream().filter(row -> !row.startsWith("ACCOUNTING_YEAR|")
+                    && !row.startsWith("ACCOUNT_PLAN|") && !row.startsWith("ACCOUNT|")).toList(),
+                    after.stream().filter(row -> !row.startsWith("ACCOUNTING_YEAR|")
+                    && !row.startsWith("ACCOUNT_PLAN|") && !row.startsWith("ACCOUNT|")).toList());
+        }
+    }
+
+    private static Timer yearDeletionResponse(Host ui, int response, java.util.concurrent.atomic.AtomicBoolean answered) {
+        return edt(() -> {
+            var timer = new Timer(30, event -> {
+                for (var window : java.awt.Window.getWindows()) {
+                    if (window instanceof JDialog dialog && dialog.isShowing()
+                            && dialog.getTitle().equals(se.swedsoft.bookkeeping.gui.util.SSBundle.getBundle()
+                                    .getString("normalized.workspace.yeardelete"))) {
+                        for (var child : dialog.getContentPane().getComponents()) {
+                            if (child instanceof JOptionPane pane) { pane.setValue(response); answered.set(true); }
+                        }
+                    }
+                }
+            });
+            timer.start();
+            button(ui, "year-delete").doClick();
+            return timer;
+        });
+    }
+
+    @Test
     void bankFeeGuiConfirmsAndCanRemoveUnpostedDifference() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture()) {
             NormalizedPaymentBankFeeTest.prepare(f);

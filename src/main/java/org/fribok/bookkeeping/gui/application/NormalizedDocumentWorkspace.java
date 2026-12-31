@@ -66,6 +66,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTabbedPane tabs = new JTabbedPane();
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton yearDates = new JButton(text("yeardates"));
+    private final JButton deleteYear = new JButton(text("yeardelete"));
     private final NormalizedYearCreationPanel yearCreation;
     private final NormalizedCompanyCreationPanel companyCreation;
     private final NormalizedManualVoucherPanel vouchers;
@@ -221,6 +222,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(createInvoice);
         actions.add(companyContact);
         actions.add(yearDates);
+        actions.add(deleteYear);
+        deleteYear.setName("workspace-year-delete");
+        deleteYear.addActionListener(event -> deleteYear());
         yearDates.setName("workspace-year-dates");
         yearDates.addActionListener(event -> editYearDates());
         companyContact.setName("workspace-company-contact");
@@ -414,6 +418,63 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             }
         });
         dialog.setVisible(true);
+    }
+
+    private void deleteYear() {
+        var lease = selected;
+        if (!available() || lease == null || !lease.isActive()) return;
+        busy = true;
+        long request = ++revision;
+        controls();
+        new SwingWorker<Selection.EmptyYearDeletionReview, Void>() {
+            @Override protected Selection.EmptyYearDeletionReview doInBackground() throws Exception {
+                return lease.previewEmptyYearDeletion();
+            }
+            @Override protected void done() {
+                if (closed || request != revision) return;
+                busy = false;
+                controls();
+                try {
+                    var review = get();
+                    if (!available() || selected != lease || !lease.isActive()) return;
+                    String summary = text("yeardeleteconfirm") + "\n" + lease.company().id() + " / " + lease.year().id()
+                            + "\n" + lease.year().from() + " – " + lease.year().to() + "\n"
+                            + literal(review.planName()) + " / " + review.accountCount();
+                    if (javax.swing.JOptionPane.showConfirmDialog(NormalizedDocumentWorkspace.this, summary,
+                            text("yeardelete"), javax.swing.JOptionPane.OK_CANCEL_OPTION,
+                            javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.OK_OPTION
+                            || !available() || selected != lease || !lease.isActive()) return;
+                    commitYearDeletion(lease, review);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    status.setText(text("yeardeletefailed"));
+                } catch (ExecutionException failed) {
+                    status.setText(text("yeardeletefailed") + " " + failed.getCause().getMessage());
+                }
+                controls();
+            }
+        }.execute();
+    }
+
+    private void commitYearDeletion(Selection lease, Selection.EmptyYearDeletionReview review) {
+        busy = true;
+        long request = ++revision;
+        controls();
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws Exception { lease.deleteEmptyYear(review); return null; }
+            @Override protected void done() {
+                if (closed || request != revision) return;
+                busy = false;
+                boolean saved = false;
+                try { get(); saved = true; }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); status.setText(text("yeardeletefailed")); }
+                catch (ExecutionException failed) { status.setText(text("yeardeletefailed") + " " + failed.getCause().getMessage()); }
+                if (selected == lease && !lease.isActive()) { selected = null; context.setText(text("unselected")); }
+                checkHealth();
+                controls();
+                if (saved && !closed && !blocked) reload(lease.company().id());
+            }
+        }.execute();
     }
 
     private void editYearDates() {
@@ -787,6 +848,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
         yearDates.setEnabled(active && selected != null && selected.isActive());
+        deleteYear.setEnabled(active && selected != null && selected.isActive());
         restoreCopy.setEnabled(active);
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
