@@ -30,11 +30,21 @@ public final class NormalizedUnbookedPaymentDeletion {
     }
 
     public List<Payment> list(LocalDate from, LocalDate to) throws SQLException {
+        return list(from, to, false);
+    }
+
+    /** For guarded difference maintenance only; arbitrary legacy differences still need separate validation. */
+    List<Payment> listIncludingDifferences(LocalDate from, LocalDate to) throws SQLException {
+        return list(from, to, true);
+    }
+
+    private List<Payment> list(LocalDate from, LocalDate to, boolean includeDifferences) throws SQLException {
         var result = new ArrayList<Payment>();
         try (var query = sql.prepareStatement("SELECT p.id,p.number,p.payment_date,p.text FROM " + table
                 + " p JOIN company c ON p.company_id=c.id WHERE c.legacy_id=? AND p.payment_date BETWEEN ? AND ?"
                 + " AND p.number IS NOT NULL AND NOT p.entered AND NOT EXISTS (SELECT 1 FROM " + table
-                + "_voucher v WHERE v." + fk + "=p.id) ORDER BY p.number,p.id")) {
+                + "_voucher v WHERE v." + fk + "=p.id" + (includeDifferences ? " AND v.voucher_kind='main'" : "")
+                + ") ORDER BY p.number,p.id")) {
             query.setInt(1, company);
             query.setObject(2, from);
             query.setObject(3, to);
