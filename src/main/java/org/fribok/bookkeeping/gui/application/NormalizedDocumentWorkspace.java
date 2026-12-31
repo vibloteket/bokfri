@@ -71,6 +71,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedVoucherReversalPanel voucherReversal;
     private final NormalizedFinancialReportsPanel reports;
     private final NormalizedOpeningBalancesPanel openingBalances;
+    private final NormalizedAccountingDefinitionsPanel accountingDefinitions = new NormalizedAccountingDefinitionsPanel();
     private final NormalizedPaymentJournalPanel paymentJournals;
     private final NormalizedSupplierContactsPanel supplierContacts;
     private final NormalizedCustomerContactsPanel customerContacts;
@@ -177,6 +178,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
         openingBalances.addPropertyChangeListener("busy", event -> controls());
         paymentJournals.addPropertyChangeListener("busy", event -> controls());
+        accountingDefinitions.addPropertyChangeListener("busy", event -> controls());
         supplierContacts.addPropertyChangeListener("busy", event -> {
             if (application.isBlocked()) checkHealth();
             else controls();
@@ -418,6 +420,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.replaceSelection(lease);
         openingBalances.replaceSelection(lease);
         paymentJournals.replaceSelection(lease);
+        accountingDefinitions.replaceSelection(lease);
         supplierContacts.replaceSelection(lease);
         customerContacts.replaceSelection(lease);
         periodicInvoices.replaceSelection(lease);
@@ -445,6 +448,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             tabs.addTab(SSBundle.getBundle().getString("normalized.financialreports.tab"), reports);
             tabs.addTab(SSBundle.getBundle().getString("normalized.openingbalances.tab"), openingBalances);
             tabs.addTab(SSBundle.getBundle().getString("normalized.paymentjournal.tab"), paymentJournals);
+            tabs.addTab(NormalizedAccountingDefinitionsPanel.text("tab"), accountingDefinitions);
             tabs.addTab(NormalizedSupplierContactsPanel.text("tab"), supplierContacts);
             tabs.addTab(NormalizedCustomerContactsPanel.text("tab"), customerContacts);
             tabs.addTab(SSBundle.getBundle().getString("normalized.periodic.tab"), periodicInvoices);
@@ -487,6 +491,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !reports.isBusy()
                 && !openingBalances.isBusy()
                 && !paymentJournals.isBusy()
+                && !accountingDefinitions.isBusy()
                 && !customerContacts.isBusy()
                 && !supplierContacts.isBusy()
                 && !periodicInvoices.isBusy()
@@ -523,6 +528,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.close();
         openingBalances.close();
         paymentJournals.close();
+        accountingDefinitions.replaceSelection(null);
         supplierContacts.close();
         customerContacts.replaceSelection(null);
         periodicInvoices.close();
@@ -557,6 +563,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !reports.isBusy()
                         && !openingBalances.isBusy()
                         && !paymentJournals.isBusy()
+                        && !accountingDefinitions.isBusy()
                         && !customerContacts.isBusy()
                         && !supplierContacts.isBusy()
                         && !periodicInvoices.isBusy()
@@ -577,6 +584,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reports.setHostAvailable(active);
         openingBalances.setHostAvailable(active);
         paymentJournals.setHostAvailable(active);
+        accountingDefinitions.setHostAvailable(active);
         supplierContacts.setHostAvailable(active);
         customerContacts.setHostAvailable(active);
         periodicInvoices.setHostAvailable(active);

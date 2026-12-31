@@ -3,6 +3,9 @@ package org.fribok.bookkeeping.application;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Distribution;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
@@ -391,6 +394,49 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     throw failure;
                 }
             }
+        }
+
+        /** Binds the reviewed definitions to the selection that loaded them. */
+        public final class AccountingDefinitionReview {
+            private final List<Template> templates;
+            private final List<Distribution> distributions;
+
+            private AccountingDefinitionReview(List<Template> templates, List<Distribution> distributions) {
+                this.templates = templates;
+                this.distributions = distributions;
+            }
+            public List<Template> templates() { return templates; }
+            public List<Distribution> distributions() { return distributions; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public AccountingDefinitionReview accountingDefinitions() throws SQLException {
+            return readSelection(connection -> {
+                var store = new NormalizedAccountingDefinitions(connection, company.id());
+                return new AccountingDefinitionReview(store.templates(), store.distributions());
+            });
+        }
+
+        public void saveVoucherTemplate(AccountingDefinitionReview review, Template expected, Template draft)
+                throws SQLException {
+            if (review.selection() != this || expected != null && !review.templates().contains(expected)) {
+                throw new IllegalArgumentException("Det granskade mallunderlaget tillhör inte detta val.");
+            }
+            writeSelection(true, connection -> {
+                new NormalizedAccountingDefinitions(connection, company.id()).saveTemplate(expected, draft);
+                return null;
+            });
+        }
+
+        public void saveAutoDistribution(AccountingDefinitionReview review, Distribution expected, Distribution draft)
+                throws SQLException {
+            if (review.selection() != this || expected != null && !review.distributions().contains(expected)) {
+                throw new IllegalArgumentException("Det granskade konteringsunderlaget tillhör inte detta val.");
+            }
+            writeSelection(true, connection -> {
+                new NormalizedAccountingDefinitions(connection, company.id()).saveDistribution(expected, draft);
+                return null;
+            });
         }
 
         /** Lists open orders from the guarded purchasing workflow. Run off EDT. */
