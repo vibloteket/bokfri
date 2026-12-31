@@ -6,6 +6,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Distribution;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template;
+import org.fribok.bookkeeping.dataformat.NormalizedBudgetStore;
+
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
@@ -436,6 +438,37 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             writeSelection(true, connection -> {
                 new NormalizedAccountingDefinitions(connection, company.id()).saveDistribution(expected, draft);
                 return null;
+            });
+        }
+
+        /** Budget snapshot bound to the exact active selection. */
+        public final class BudgetReview {
+            private final List<NormalizedBudgetStore.Row> rows;
+            private BudgetReview(List<NormalizedBudgetStore.Row> rows) {
+                this.rows = rows;
+            }
+            public List<NormalizedBudgetStore.Row> rows() { return rows; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads budget rows in the selected company's year. Run off EDT. */
+        public BudgetReview budget() throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new BudgetReview(new NormalizedBudgetStore(
+                        connection, company.id(), year.id()).rows());
+            });
+        }
+
+        /** Replaces a reviewed budget without touching booked accounting. Run off EDT. */
+        public BudgetReview saveBudget(BudgetReview expected,
+                List<NormalizedBudgetStore.Row> rows) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            var draft = List.copyOf(rows);
+            return writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                return new BudgetReview(new NormalizedBudgetStore(
+                        connection, company.id(), year.id()).replace(expected.rows(), draft, year.from(), year.to()));
             });
         }
 

@@ -72,6 +72,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedFinancialReportsPanel reports;
     private final NormalizedOpeningBalancesPanel openingBalances;
     private final NormalizedAccountingDefinitionsPanel accountingDefinitions = new NormalizedAccountingDefinitionsPanel();
+    private final NormalizedBudgetPanel budget;
     private final NormalizedPaymentJournalPanel paymentJournals;
     private final NormalizedSupplierContactsPanel supplierContacts;
     private final NormalizedCustomerContactsPanel customerContacts;
@@ -107,6 +108,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal = new NormalizedVoucherReversalPanel();
         reports = new NormalizedFinancialReportsPanel();
         openingBalances = new NormalizedOpeningBalancesPanel();
+        budget = new NormalizedBudgetPanel();
         paymentJournals = new NormalizedPaymentJournalPanel();
         supplierContacts = new NormalizedSupplierContactsPanel();
         stockHistory = new NormalizedStockHistoryPanel(this::refreshStockViews);
@@ -177,6 +179,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             controls();
         });
         openingBalances.addPropertyChangeListener("busy", event -> controls());
+        budget.addPropertyChangeListener("busy", event -> controls());
         paymentJournals.addPropertyChangeListener("busy", event -> controls());
         accountingDefinitions.addPropertyChangeListener("busy", event -> controls());
         supplierContacts.addPropertyChangeListener("busy", event -> {
@@ -419,6 +422,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.replaceSelection(lease);
         reports.replaceSelection(lease);
         openingBalances.replaceSelection(lease);
+        budget.replaceSelection(lease);
         paymentJournals.replaceSelection(lease);
         accountingDefinitions.replaceSelection(lease);
         supplierContacts.replaceSelection(lease);
@@ -447,6 +451,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     voucherReversal);
             tabs.addTab(SSBundle.getBundle().getString("normalized.financialreports.tab"), reports);
             tabs.addTab(SSBundle.getBundle().getString("normalized.openingbalances.tab"), openingBalances);
+            tabs.addTab(NormalizedBudgetPanel.text("tab"), budget);
             tabs.addTab(SSBundle.getBundle().getString("normalized.paymentjournal.tab"), paymentJournals);
             tabs.addTab(NormalizedAccountingDefinitionsPanel.text("tab"), accountingDefinitions);
             tabs.addTab(NormalizedSupplierContactsPanel.text("tab"), supplierContacts);
@@ -490,6 +495,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !voucherReversal.isBusy()
                 && !reports.isBusy()
                 && !openingBalances.isBusy()
+                && !budget.isBusy()
                 && !paymentJournals.isBusy()
                 && !accountingDefinitions.isBusy()
                 && !customerContacts.isBusy()
@@ -527,6 +533,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.close();
         reports.close();
         openingBalances.close();
+        budget.replaceSelection(null);
         paymentJournals.close();
         accountingDefinitions.replaceSelection(null);
         supplierContacts.close();
@@ -562,6 +569,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !voucherReversal.isBusy()
                         && !reports.isBusy()
                         && !openingBalances.isBusy()
+                        && !budget.isBusy()
                         && !paymentJournals.isBusy()
                         && !accountingDefinitions.isBusy()
                         && !customerContacts.isBusy()
@@ -583,6 +591,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.setHostAvailable(active);
         reports.setHostAvailable(active);
         openingBalances.setHostAvailable(active);
+        budget.setHostAvailable(active);
         paymentJournals.setHostAvailable(active);
         accountingDefinitions.setHostAvailable(active);
         supplierContacts.setHostAvailable(active);
