@@ -447,6 +447,58 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** A single-use deletion review tied to the exact selected year and account graph. */
+        public final class EmptyYearDeletionReview {
+            private final org.fribok.bookkeeping.dataformat.NormalizedEmptyYearDeletion.Plan plan;
+            private boolean used;
+            private EmptyYearDeletionReview(org.fribok.bookkeeping.dataformat.NormalizedEmptyYearDeletion.Plan plan) { this.plan = plan; }
+            public int accountCount() { return plan.accountCount(); }
+            public String planName() { return plan.planName(); }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public EmptyYearDeletionReview previewEmptyYearDeletion() throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new EmptyYearDeletionReview(new org.fribok.bookkeeping.dataformat.NormalizedEmptyYearDeletion(
+                        connection, company.id(), year.id(), year.from(), year.to()).preview());
+            });
+        }
+
+        /** Deletes once and retires the old immutable lease after success or an unknown outcome. */
+        public void deleteEmptyYear(EmptyYearDeletionReview review) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Granskningen tillhör inte det aktiva året.");
+            synchronized (gate) {
+                requireLease(this);
+                if (review.used) throw new IllegalArgumentException("Granskningen har redan använts.");
+                review.used = true;
+                boolean committed = false;
+                try (var connection = openLease(this)) {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    connection.setAutoCommit(false);
+                    try {
+                        yearAccounting(connection, this, company.id());
+                        new org.fribok.bookkeeping.dataformat.NormalizedEmptyYearDeletion(
+                                connection, company.id(), year.id(), year.from(), year.to()).confirm(review.plan);
+                        connection.commit();
+                        committed = true;
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        rollback(connection, failure);
+                        throw failure;
+                    }
+                } catch (SQLException failure) {
+                    if (committed) throw new SQLException("Year deleted but connection close failed; do not retry", failure);
+                    throw failure;
+                } finally {
+                    if (committed || isBlocked()) {
+                        synchronized (state) {
+                            if (current == this) { current = null; retire(); }
+                        }
+                    }
+                }
+            }
+        }
+
         /** Editable contact settings; legal identity, tax and financial defaults are untouched. */
         public record CompanyContact(String person, String phone, String email, String website) {}
 
