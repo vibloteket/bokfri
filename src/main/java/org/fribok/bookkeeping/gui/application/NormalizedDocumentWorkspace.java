@@ -64,6 +64,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JButton companyContact = new JButton(text("contactedit"));
     private final NormalizedYearCreationPanel yearCreation;
     private final NormalizedCompanyCreationPanel companyCreation;
     private final NormalizedManualVoucherPanel vouchers;
@@ -211,6 +212,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         selectedContext.add(context);
         var actions = new JPanel();
         actions.add(createInvoice);
+        actions.add(companyContact);
+        companyContact.setName("workspace-company-contact");
+        companyContact.addActionListener(event -> companyContact());
         actions.add(backup);
         actions.add(restoreCopy);
         selectedContext.add(actions, BorderLayout.EAST);
@@ -400,6 +404,76 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             }
         });
         dialog.setVisible(true);
+    }
+
+    private void companyContact() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        busy = true;
+        controls();
+        new SwingWorker<Selection.CompanyContactReview, Void>() {
+            @Override protected Selection.CompanyContactReview doInBackground() throws Exception {
+                return lease.companyContact();
+            }
+
+            @Override protected void done() {
+                if (closed || selected != lease) return;
+                busy = false;
+                controls();
+                try {
+                    var reviewed = get();
+                    if (!available() || !lease.isActive()) return;
+                    var current = reviewed.contact();
+                    var fields = new JPanel(new GridLayout(4, 2));
+                    var inputs = new javax.swing.JTextField[4];
+                    String[] keys = {"contactperson", "contactphone", "contactemail", "contactwebsite"};
+                    String[] values = {current.person(), current.phone(), current.email(), current.website()};
+                    for (int i = 0; i < inputs.length; i++) {
+                        var label = new JLabel(text(keys[i]));
+                        inputs[i] = new javax.swing.JTextField(values[i], 25);
+                        label.setLabelFor(inputs[i]);
+                        fields.add(label);
+                        fields.add(inputs[i]);
+                    }
+                    if (javax.swing.JOptionPane.showConfirmDialog(NormalizedDocumentWorkspace.this, fields,
+                            text("contactedit"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                            || selected != lease || !available()) return;
+                    var proposal = new Selection.CompanyContact(inputs[0].getText(), inputs[1].getText(),
+                            inputs[2].getText(), inputs[3].getText());
+                    saveCompanyContact(lease, reviewed, proposal);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException failed) {
+                    status.setText(text("contactfailed") + " " + failed.getCause().getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void saveCompanyContact(Selection lease, Selection.CompanyContactReview expected,
+            Selection.CompanyContact input) {
+        busy = true;
+        controls();
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws Exception {
+                lease.saveCompanyContact(expected, input);
+                return null;
+            }
+
+            @Override protected void done() {
+                if (closed || selected != lease) return;
+                busy = false;
+                try {
+                    get();
+                    status.setText(text("contactsaved"));
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException failed) {
+                    status.setText(text("contactfailed") + " " + failed.getCause().getMessage());
+                }
+                controls();
+            }
+        }.execute();
     }
 
     private void refreshStockViews(Selection lease) {
@@ -593,6 +667,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         years.setEnabled(active);
         reload.setEnabled(active);
         backup.setEnabled(active);
+        companyContact.setEnabled(active && selected != null && selected.isActive());
         restoreCopy.setEnabled(active);
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
