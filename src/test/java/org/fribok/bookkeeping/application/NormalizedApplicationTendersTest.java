@@ -108,6 +108,65 @@ class NormalizedApplicationTendersTest {
         }
     }
 
+    @Test
+    void convertsExactlyOnceAndRollsBackWhenLateLinkFails(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("conversion");
+        long orderId;
+        int invoiceNumber;
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            try (var f = new NormalizedApplicationOwnerTest.Fixture(url);
+                    var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+                NormalizedApplicationCustomerOrdersTest.seed(f);
+                execute(f, "UPDATE product SET tax_code='TAXRATE_0' WHERE number='ITEM'");
+                execute(f, "INSERT INTO product_default_account SELECT id,'Sales',3010 FROM product WHERE number='ITEM'");
+                execute(f, "MERGE INTO account a USING (SELECT id FROM accounting_year WHERE legacy_id=11) y "
+                        + "ON (a.accounting_year_id=y.id AND a.number=3010) WHEN NOT MATCHED THEN INSERT "
+                        + "(accounting_year_id,number,active,project_required,result_unit_required) "
+                        + "VALUES(y.id,3010,TRUE,FALSE,FALSE)");
+                var active = owner.select(71, 11);
+                var tender = active.createTender(new Draft(DATE, null, "C1", null, List.of(
+                        new Line(null, "ITEM", "Article", BigDecimal.ONE, new BigDecimal("8.125")))));
+                var reviewed = active.tender(tender.id()).orElseThrow();
+                var stale = active.previewTenderOrder(reviewed, DATE);
+                active.updateTender(reviewed, new Draft(DATE, null, "C1", "Changed", reviewed.draft().lines()));
+                assertThrows(IllegalArgumentException.class, () -> active.confirmSaleConversion(stale));
+                var current = active.tender(tender.id()).orElseThrow();
+                var preview = active.previewTenderOrder(current, DATE);
+                assertEquals(1, preview.value().stock().getFirst().reservedAfter());
+                var independent = active.previewTenderOrder(current, DATE);
+                var order = active.confirmSaleConversion(preview);
+                orderId = order.id();
+                assertThrows(IllegalArgumentException.class, () -> active.confirmSaleConversion(preview));
+                assertThrows(IllegalArgumentException.class, () -> active.confirmSaleConversion(independent));
+                assertEquals(order.number(), active.tender(tender.id()).orElseThrow().header().order());
+                var orderReview = active.customerOrder(orderId).orElseThrow();
+                var invoice = active.previewOrderInvoice(orderReview, DATE);
+                assertEquals(1, invoice.value().stock().getFirst().after());
+                assertEquals(0, invoice.value().stock().getFirst().reservedAfter());
+                execute(f, "ALTER TABLE customer_order ADD CONSTRAINT block_invoice_link CHECK(invoice_number IS NULL)");
+                var before = f.snapshot();
+                assertThrows(SQLException.class, () -> active.confirmSaleConversion(invoice));
+                assertEquals(before, f.snapshot());
+                execute(f, "ALTER TABLE customer_order DROP CONSTRAINT block_invoice_link");
+                invoiceNumber = active.confirmSaleConversion(active.previewOrderInvoice(orderReview, DATE)).number();
+                assertEquals("FALSE", f.value("SELECT entered FROM customer_invoice WHERE number=" + invoiceNumber).toUpperCase());
+                assertEquals(Integer.toString(order.number()), f.value("SELECT order_numbers FROM customer_invoice WHERE number=" + invoiceNumber));
+                var other = owner.select(72, 12);
+                assertThrows(IllegalArgumentException.class, () -> other.confirmSaleConversion(independent));
+            }
+            String existing = url + ";ifexists=true;shutdown=true";
+            try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(existing, "SA", ""),
+                    NormalizedApplicationOwnerTest.CLOCK)) {
+                var active = owner.select(71, 11);
+                assertEquals(invoiceNumber, active.customerOrder(orderId).orElseThrow().header().invoice());
+                var stock = active.stockOverview().stream().filter(row -> "ITEM".equals(row.number())).findFirst().orElseThrow();
+                assertEquals(1, stock.onHand());
+                assertEquals(0, stock.reserved());
+                assertEquals(3, stock.ordered());
+            }
+        }
+    }
+
     private static Draft draft(String text) {
         return new Draft(DATE, DATE.plusDays(10), "C1", text, List.of(
                 new Line(null, "ITEM", "Article", new BigDecimal("1.25"), new BigDecimal("8.125")),

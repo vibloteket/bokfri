@@ -49,6 +49,7 @@ final class NormalizedTendersPanel extends JPanel {
     private final JButton open = button("open");
     private final JButton add = button("add");
     private final JButton remove = button("remove");
+    private final JButton convert = button("convert");
     private final JButton save = button("save");
     private final JButton copy = button("copy");
     private final JButton delete = button("delete");
@@ -81,7 +82,7 @@ final class NormalizedTendersPanel extends JPanel {
         status.setLineWrap(true);
         status.setWrapStyleWord(true);
         var actions = new JPanel();
-        for (var item : List.of(load, orders, open, create, save, copy, delete)) actions.add(item);
+        for (var item : List.of(load, orders, open, create, save, convert, copy, delete)) actions.add(item);
         add(actions, BorderLayout.NORTH);
         var fields = new JPanel(new GridLayout(0, 2, 8, 3));
         labeled(fields, "date", date);
@@ -98,6 +99,7 @@ final class NormalizedTendersPanel extends JPanel {
         add(editor, BorderLayout.CENTER);
         add(new JScrollPane(status), BorderLayout.SOUTH);
 
+        convert.addActionListener(event -> convert());
         orders.addActionListener(event -> controls());
         table.getSelectionModel().addListSelectionListener(event -> controls());
         load.addActionListener(event -> {
@@ -264,12 +266,50 @@ final class NormalizedTendersPanel extends JPanel {
     void setHostAvailable(boolean value) { host = value; controls(); }
     boolean isBusy() { return busy; }
     private boolean available() { return host && !busy && lease != null && lease.isActive() && !lease.isBlocked(); }
+    private void convert() {
+        if (!available() || review == null || !(review.header().order() == null)) return;
+        var current = lease;
+        var source = review;
+        var defaultDate = current.customerOrderDefaultDate();
+        if (defaultDate.isBefore(current.year().from()) || defaultDate.isAfter(current.year().to())) {
+            defaultDate = current.year().to();
+        }
+        String input = JOptionPane.showInputDialog(this, text("conversiondate"), defaultDate.toString());
+        if (input == null || current != lease || source != review || !available()) return;
+        final LocalDate target;
+        try {
+            target = LocalDate.parse(input.strip());
+        } catch (DateTimeParseException invalid) {
+            status.setText(text("invalid"));
+            return;
+        }
+        run(() -> current.previewTenderOrder(source, target), proposal -> {
+            var area = new JTextArea(SaleConversionText.describe(current.company().id(), proposal.value()), 18, 60);
+            area.setEditable(false);
+            area.setCaretPosition(0);
+            if (JOptionPane.showConfirmDialog(this, new JScrollPane(area), text("convert"),
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+                status.setText("");
+                return;
+            }
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if (lease != current || review != source || !available()) return;
+                run(() -> current.confirmSaleConversion(proposal), saved -> {
+                    display(null, false);
+                    orders.setModel(new DefaultComboBoxModel<>());
+                    status.setText(MessageFormat.format(text("converted"), saved.number()));
+                });
+            });
+        });
+    }
+
     private boolean editable() { return available() && (creating || review != null && review.header().order() == null); }
 
     private void controls() {
         boolean enabled = available();
         load.setEnabled(enabled);
         create.setEnabled(enabled);
+        convert.setEnabled(enabled && review != null && (review.header().order() == null));
         orders.setEnabled(enabled && orders.getItemCount() > 0);
         open.setEnabled(enabled && orders.getSelectedIndex() >= 0);
         boolean editing = editable();

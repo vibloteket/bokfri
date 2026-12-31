@@ -33,6 +33,7 @@ import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
 import org.fribok.bookkeeping.service.order.NormalizedTenders;
+import org.fribok.bookkeeping.service.order.NormalizedSaleConversion;
 import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders;
 import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders.Draft;
 import org.fribok.bookkeeping.service.backup.BackupService;
@@ -678,6 +679,63 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         private void requireTenderReview(TenderReview expected) {
             Objects.requireNonNull(expected);
             if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+        }
+
+        /** Binds one conversion confirmation to its exact source and active company/year. */
+        public final class SaleConversionReview {
+            private final TenderReview tender;
+            private final CustomerOrderReview order;
+            private final NormalizedSaleConversion.Preview preview;
+            private boolean used;
+
+            private SaleConversionReview(TenderReview tender, CustomerOrderReview order,
+                    NormalizedSaleConversion.Preview preview) {
+                this.tender = tender;
+                this.order = order;
+                this.preview = preview;
+            }
+
+            public NormalizedSaleConversion.Preview value() { return preview; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the target rows and reservation effects without storing an order. Run off EDT. */
+        public SaleConversionReview previewTenderOrder(TenderReview source, LocalDate date) throws SQLException {
+            requireTenderReview(source);
+            return readSelection(connection -> {
+                requireStockDocumentDate(connection, date);
+                return new SaleConversionReview(source, null,
+                        new NormalizedSaleConversion(connection, company.id()).previewOrder(source.review, date));
+            });
+        }
+
+        /** Reads the draft totals and stock effects without storing an invoice. Run off EDT. */
+        public SaleConversionReview previewOrderInvoice(CustomerOrderReview source, LocalDate date) throws SQLException {
+            if (source.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return readSelection(connection -> {
+                requireStockDocumentDate(connection, date);
+                var accounting = yearAccounting(connection, this, company.id());
+                var selectedYear = accounting.getYears().stream().filter(y -> y.getId() == year.id()).findFirst().orElseThrow();
+                return new SaleConversionReview(null, source, new NormalizedSaleConversion(connection, company.id())
+                        .previewInvoice(source.review, date, accounting.getAccounts(selectedYear),
+                                accounting.getCurrentCompany().isRoundingOff()));
+            });
+        }
+
+        /** Creates the unbooked target and sets the source link atomically. Run off EDT. */
+        public NormalizedSaleConversion.Created confirmSaleConversion(SaleConversionReview expected) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                expected.used = true;
+                requireStockDocumentDate(connection, expected.preview.date());
+                var service = new NormalizedSaleConversion(connection, company.id());
+                if (expected.tender != null) return service.createOrder(expected.tender.review, expected.preview);
+                var accounting = yearAccounting(connection, this, company.id());
+                var selectedYear = accounting.getYears().stream().filter(y -> y.getId() == year.id()).findFirst().orElseThrow();
+                return service.createInvoice(expected.order.review, expected.preview, accounting.getAccounts(selectedYear),
+                        accounting.getCurrentCompany().isRoundingOff());
+            });
         }
 
         /** Lists exact base descriptions for the active company. Run off EDT. */

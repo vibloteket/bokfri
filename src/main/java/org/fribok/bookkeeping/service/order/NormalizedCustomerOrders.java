@@ -101,16 +101,20 @@ public final class NormalizedCustomerOrders {
     /** Rechecks the entire review and preserves non-editable snapshots, including historical row values. */
     public Header update(Review expected, Draft draft) throws SQLException {
         requireTransaction();
-        var saved = store.findOrder(company, expected.header.id()).orElseThrow(NormalizedCustomerOrders::stale);
-        var order = saved.document();
-        if (header(saved.id(), order).linked()) throw invalid("En fakturakopplad order kan inte redigeras.");
-        if (!expected.snapshot.equals(NormalizedSaleDocumentStore.saleSnapshot(order))) throw stale();
+        var order = current(expected);
+        if (expected.header.linked()) throw invalid("En fakturakopplad order kan inte redigeras.");
         if (!Objects.equals(draft.customer(), order.getCustomerNr())) throw invalid("Kunden kan inte bytas på en sparad order.");
         if (expected.draft.equals(draft)) return expected.header;
         applyDraft(order, draft, null);
         order.setPrinted(false);
-        store.updateOrder(company, saved.id(), order);
-        return header(saved.id(), order);
+        store.updateOrder(company, expected.header.id(), order);
+        return header(expected.header.id(), order);
+    }
+
+    SSOrder current(Review expected) throws SQLException {
+        var order = store.findOrder(company, expected.header.id()).orElseThrow(NormalizedCustomerOrders::stale).document();
+        if (!expected.snapshot.equals(NormalizedSaleDocumentStore.saleSnapshot(order))) throw stale();
+        return order;
     }
 
     private void applyDraft(SSOrder order, Draft draft, BigDecimal defaultDiscount) throws SQLException {
@@ -126,7 +130,7 @@ public final class NormalizedCustomerOrders {
         order.setRows(updated);
     }
 
-    private int nextNumber() throws SQLException {
+    int nextNumber() throws SQLException {
         try (var query = connection.prepareStatement("""
                 SELECT MAX(n) FROM (
                   SELECT d.number AS n FROM customer_order d JOIN company c ON c.id=d.company_id WHERE c.legacy_id=?
