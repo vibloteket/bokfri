@@ -9,6 +9,7 @@ import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
 import org.fribok.bookkeeping.service.vat.VatSettlementDiagnostics;
 import org.fribok.bookkeeping.service.vat.VatSettlementDimensionDiagnostics;
+import org.fribok.bookkeeping.service.vat.VatSettlementHistory;
 
 import se.swedsoft.bookkeeping.data.SSAccount;
 import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
@@ -221,6 +222,58 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                                 : VatSettlementSourceState.CHANGED,
                 false,
                 true);
+    }
+
+    /** Frozen scenario only: recorded claims are not accepted coverage or permission to post. */
+    public record VatHistoryScenario(
+            List<Long> assumedEvidenceIds, List<VatSettlementHistory.Finding> findings) {
+        public VatHistoryScenario {
+            assumedEvidenceIds = List.copyOf(assumedEvidenceIds);
+            findings = List.copyOf(findings);
+        }
+    }
+
+    /** The evidence captured with this exact frozen proposal; no storage read or acceptance occurs. */
+    public History capturedVatHistory(VatSettlementReview review) throws SQLException {
+        Objects.requireNonNull(review, "explicit read-only review");
+        requireAvailable();
+        if (review.issuer != this) {
+            throw new IllegalArgumentException("VAT review belongs to another report context");
+        }
+        return review.sources.history();
+    }
+
+    /**
+     * Calculates a hypothetical coverage/overlap scenario from explicitly selected captured claims.
+     * All recorded known-settlement claims remain potential overlaps even when not selected for
+     * coverage. No claim is accepted, authenticated, persisted, refreshed or authorized by this.
+     */
+    public VatHistoryScenario inspectVatHistoryScenario(
+            VatSettlementReview review, List<Long> assumedEvidenceIds) throws SQLException {
+        var history = capturedVatHistory(review);
+        Objects.requireNonNull(assumedEvidenceIds, "explicit evidence selection");
+        var chosen = new java.util.LinkedHashSet<Long>(assumedEvidenceIds);
+        if (chosen.size() != assumedEvidenceIds.size()
+                || chosen.contains(null)
+                || !history.evidence().stream()
+                        .map(NormalizedVatHistoryReader.Evidence::id)
+                        .toList()
+                        .containsAll(chosen)) {
+            throw new IllegalArgumentException(
+                    "Evidence selection is duplicate or not in this captured review");
+        }
+        var coverage = new java.util.ArrayList<VatSettlementHistory.Period>();
+        var known = new java.util.ArrayList<VatSettlementHistory.Period>();
+        for (var evidence : history.evidence()) {
+            if (chosen.contains(evidence.id())) coverage.addAll(evidence.claimedCoverage());
+            known.addAll(evidence.knownSettlements());
+        }
+        var requested = new VatSettlementHistory.Period(
+                review.preview.report().from(), review.preview.report().to());
+        var assumptions = new VatSettlementHistory.Snapshot(history.scope(), coverage, known);
+        return new VatHistoryScenario(
+                List.copyOf(chosen),
+                VatSettlementHistory.inspect(history.scope(), requested, assumptions));
     }
 
     private static VatSettlementPreview settlementPreview(

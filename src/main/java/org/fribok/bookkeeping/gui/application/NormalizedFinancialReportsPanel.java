@@ -6,25 +6,32 @@ import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.service.report.FinancialReportSnapshotPdf;
 import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
+import org.fribok.bookkeeping.service.vat.VatSettlementHistory;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.print.ReportFormats;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
@@ -95,6 +102,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private final JButton load = new JButton(text("load"));
     private final JButton generate = new JButton(text("generate"));
     private final JButton recheckSources = new JButton(text("checksources"));
+    private final JButton historyScenario = new JButton(text("vathistoryscenario"));
     private final JButton export = new JButton(text("exportpdf"));
     private final JButton loadOwnTitle = new JButton(text("ownloadtitle"));
     private final JTextField ownTitle = new JTextField(22);
@@ -168,6 +176,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         load.setName("financial-report-load");
         generate.setName("financial-report-generate");
         recheckSources.setName("financial-report-check-sources");
+        historyScenario.setName("financial-report-history-scenario");
         export.setName("financial-report-export-pdf");
         loadOwnTitle.setName("financial-report-own-load-title");
         ownTitle.setName("financial-report-own-title");
@@ -211,6 +220,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         actions.add(load);
         actions.add(generate);
         actions.add(recheckSources);
+        actions.add(historyScenario);
         actions.add(export);
         actions.add(exportOwnLayout);
         ownTitleActions.add(loadOwnTitle);
@@ -248,6 +258,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         load.addActionListener(e -> load());
         generate.addActionListener(e -> generate());
         recheckSources.addActionListener(e -> checkSources());
+        historyScenario.addActionListener(e -> historyScenario());
         export.addActionListener(e -> exportSnapshot(false));
         exportOwnLayout.addActionListener(e -> exportSnapshot(true));
         loadOwnTitle.addActionListener(e -> loadOwnTitle());
@@ -771,6 +782,71 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                 + scope.maximumVoucher();
     }
 
+    /** Explicit hypothetical history only: no acceptance, posting, SQL read or PDF mutation. */
+    private void historyScenario() {
+        if (!available() || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW || sourceReview == null) {
+            return;
+        }
+        var review = sourceReview;
+        var lease = selection;
+        var reports = lease.reports();
+        try {
+            var history = reports.capturedVatHistory(review);
+            if (history.evidence().size() > 200) {
+                status.setText(text("vathistorytoomany"));
+                return;
+            }
+            var choices = new ArrayList<JCheckBox>();
+            if (!history.evidence().isEmpty()) {
+                var list = new JPanel();
+                list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
+                for (var item : history.evidence()) {
+                    var label = new JCheckBox(
+                            "#" + item.id() + " | " + item.recordedAt() + " | "
+                                    + raw(item.recordedBy()) + " | " + raw(item.reference()) + " | "
+                                    + text("vathistorycoverage") + " " + item.claimedCoverage() + " | "
+                                    + text("vathistoryknown") + " " + item.knownSettlements());
+                    label.setName("vat-history-evidence-" + item.id());
+                    choices.add(label);
+                    list.add(label);
+                }
+                var scroll = new JScrollPane(list);
+                scroll.setPreferredSize(new Dimension(760, Math.min(300, 30 * choices.size() + 20)));
+                if (JOptionPane.showConfirmDialog(
+                                this, new Object[] {text("vathistorychoose"), scroll},
+                                text("vathistoryscenario"), JOptionPane.OK_CANCEL_OPTION,
+                                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+                    return;
+                }
+            }
+            if (!available() || selection != lease || sourceReview != review
+                    || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW) {
+                return;
+            }
+            var selected = new ArrayList<Long>();
+            for (int i = 0; i < choices.size(); i++) {
+                if (choices.get(i).isSelected()) selected.add(history.evidence().get(i).id());
+            }
+            var scenario = reports.inspectVatHistoryScenario(review, selected);
+            var result = new StringBuilder(text("vathistorywarning"));
+            result.append("\n").append(text("vathistoryassumed"))
+                    .append(" ").append(scenario.assumedEvidenceIds());
+            if (scenario.findings().isEmpty()) result.append("\n").append(text("vathistorynone"));
+            for (var finding : scenario.findings()) {
+                result.append("\n")
+                        .append(text(finding.kind() == VatSettlementHistory.Kind.UNREVIEWED_COVERAGE
+                                ? "vathistorygap" : "vathistoryoverlap"))
+                        .append(" ").append(finding.period().first())
+                        .append(" – ").append(finding.period().last());
+            }
+            status.setText(result.toString());
+            status.setCaretPosition(0);
+        } catch (SQLException | IllegalArgumentException failure) {
+            status.setText(text("failed") + " " + failure.getMessage());
+        }
+        controls();
+    }
+
     private void checkSources() {
         if (!available() || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW || sourceReview == null) {
             return;
@@ -925,6 +1001,9 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                         && selected == Kind.VAT_SETTLEMENT_PREVIEW
                         && sourceReview != null
                         && displayedSnapshot != null);
+        historyScenario.setEnabled(
+                enabled && selected == Kind.VAT_SETTLEMENT_PREVIEW
+                        && sourceReview != null && displayedSnapshot != null);
         from.setEnabled(enabled && selectedKind() != Kind.BALANCE);
         to.setEnabled(enabled);
         account.setEnabled(enabled && selected == Kind.LEDGER);
