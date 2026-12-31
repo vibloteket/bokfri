@@ -475,6 +475,50 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Binds a reviewed global plan catalogue to the active company/year selection. */
+        public final class PlanCatalogueReview {
+            private final List<org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan> plans;
+            private PlanCatalogueReview(List<org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan> plans) {
+                this.plans = plans;
+            }
+            public List<org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan> plans() { return plans; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PlanCatalogueReview planCatalogue() throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PlanCatalogueReview(new org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance(connection).list());
+            });
+        }
+
+        public int copyPlanTemplate(PlanCatalogueReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan source, String name) throws SQLException {
+            requireReviewedPlan(review, source);
+            return writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                return new org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance(connection).copy(source, name);
+            });
+        }
+
+        public void changePlanTemplate(PlanCatalogueReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan source, String name) throws SQLException {
+            requireReviewedPlan(review, source);
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                var store = new org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance(connection);
+                if (name == null) store.delete(source); else store.rename(source, name);
+                return null;
+            });
+        }
+
+        private void requireReviewedPlan(PlanCatalogueReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan plan) {
+            if (review.selection() != this || !review.plans().contains(plan)) {
+                throw new IllegalArgumentException("Kontoplansmallen tillhör inte det granskade valet.");
+            }
+        }
+
         /** Lists open orders from the guarded purchasing workflow. Run off EDT. */
         public List<NormalizedPurchaseReceipt.Pending> pendingPurchases() throws SQLException {
             return readSelection(connection -> new NormalizedPurchaseReceipt(connection, company.id()).pending());
