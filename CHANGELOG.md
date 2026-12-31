@@ -14,6 +14,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ### Added
 - **Verifikationsrättelse via CLI i format 3**: Förhandsgranska eller bokför en länkad återföring med `voucher correct` utan att skriva om originalraderna (#465, #329).
+- **Fakturatext i migrerade periodiska serier**: Granska och ändra enbart malltexten och matchande, entydigt väntande texter; redan utgivna delar och belopp bevaras (#460).
 - **Egna rapportdefinitioner i skyddat format 3-läge**: Skapa, kopiera, redigera och ta bort rapporter med egna rubriker, kontourval, budgetrader och dimensioner (#461).
 - **Migrerade periodiska serier i skyddat format 3-läge**: Granska och flytta entydigt väntande delfakturors datum framåt utan att skriva om mallar, utfärdade delar eller skapade fakturor (#460).
 - **Periodiska serier i skyddat format 3-läge**: Skapa och redigera manuella fakturamallar, schemalägg framtida delar och avsluta serier utan att ändra redan genererade fakturor (#460).
@@ -32,10 +33,14 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Fakturaunderlag i skyddat format 3-läge**: Granska mottagna antal och belopp till lagrat orderpris för en vald inleverans, utan att skapa en faktura eller beräkna moms.
 - **Ändra obokförd betalning i skyddat format 3-läge**: Granska och uppdatera fakturaallokeringar atomärt utan att ändra betalningens nummer eller bokförd historik (#459).
 - **Bankavgift i skyddat format 3-läge**: Granska och lägg till, ändra eller ta bort en balanserad bankavgift före betalningsjournal, utan att ändra fakturaallokeringarna (#459).
+- **Betalningsjournaler i skyddat format 3-läge**: Nya journaler lagrar uttryckliga länkar mellan betalningar och huvudboksverifikation. Äldre länkar gissas inte; generisk verifikationsrättelse spärras för länkade journaler (#459).
 - **Projekt och uppslag i skyddat format 3-läge**: Underhåll företagets projekt och resultatenheter samt de gemensamma katalogerna för enheter och betalnings- och leveransvillkor (#464).
 - **Inleveranshistorik i skyddat format 3-läge**: Se sparade inleveranser per inköpsorder, även när ordern är färdig. Äldre inleveranser visas utan gissade orderrader.
 - **Kopiera inköpsorder i skyddat format 3-läge**: Kopiera sparade orderrader till ett osparat utkast utan att föra över gamla inleverans- eller fakturakopplingar (#456).
 - **Kontoplansmallar i skyddat format 3-läge**: Granska, kopiera, byta namn på och ta bort mallar i den gemensamma katalogen utan att ändra befintliga räkenskapsår (#463).
+- **Kontoborttagning i skyddat format 3-läge**: Granska och ta bort ett oanvänt konto endast i senaste obokförda året; bokföring, momsevidens och referenser i hela databasen blockerar borttagning (#463).
+- **Räkenskapsår i skyddat format 3-läge**: Granska och utöka datumen för det senaste obokförda året utan budget, ingående balans eller momsevidens; välj året på nytt efter ändringen (#463).
+- **Radera oanvänt räkenskapsår i skyddat format 3-läge**: Granska och bekräfta borttagning av senaste obokförda året och dess kontoplan; bokföring, balans, budget, momsevidens eller företagsdokument blockerar (#463).
 - **Inköp i skyddat format 3-läge**: Skapa en inköpsorder med flera lagerartiklar, ta emot hela ordern eller delar av den och se kvarstående antal per orderrad. Inleveransen bokför ingen faktura.
 - **Leverantörsregister i skyddat format 3-läge**: Skapa en leverantör i valt företag med nummer, namn och frivilliga kontaktuppgifter. Utbetalningsnummer tilldelas automatiskt och leverantörsnummer som redan används i registret eller historiken avvisas (#75).
 - **Periodiska fakturor i skyddat format 3-läge**: Granska en väntande delfaktura och skapa den obokförd med ett valt fakturadatum (#75).
