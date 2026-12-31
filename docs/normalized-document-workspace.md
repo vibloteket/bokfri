@@ -189,7 +189,7 @@ This tab does not edit schedules/templates, regenerate installments or change no
 The selection-bound reference adapter can review and atomically update only `our_contact_person`,
 `customer_contact_person`, `customer_order_number` and `invoice_text` on an unbooked, unprinted
 customer invoice or credit with a date inside the selected accounting year. It compares document
-identity, date, number, original credit link and all four reference values both during review and
+identity, customer, year bounds, date, number, original credit link and all four reference values both during review and
 inside a serializable confirmation transaction. A changed, printed, booked, foreign or out-of-year
 document is rejected. Number, credit link, line amounts, accounting, stock, vouchers and print
 metadata are never rewritten. Null and empty values remain distinct. An unknown commit outcome

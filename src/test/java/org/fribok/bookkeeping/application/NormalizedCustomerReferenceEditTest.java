@@ -137,6 +137,36 @@ class NormalizedCustomerReferenceEditTest {
         }
     }
     @Test
+    void changedCustomerOrYearBoundsInvalidateTheReviewedDocument() throws Exception {
+        for (String change : List.of("customer_name='Another customer'", "customer_number='new-number'")) {
+            try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                    var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+                var editor = owner.select(71, 11).customers().referenceEdit(Kind.INVOICE, f.customer);
+                var plan = editor.preview(editor.load(), new Values("Changed", null, null, null));
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("UPDATE customer_invoice SET " + change + " WHERE id=" + f.customer);
+                }
+                f.anchor.commit();
+                var before = f.snapshot();
+                assertThrows(IllegalArgumentException.class, () -> editor.save(plan));
+                assertEquals(before, f.snapshot());
+            }
+        }
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            var editor = owner.select(71, 11).customers().referenceEdit(Kind.INVOICE, f.customer);
+            var plan = editor.preview(editor.load(), new Values("Changed", null, null, null));
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE accounting_year SET ends_on=DATE '2026-12-30' WHERE legacy_id=11");
+            }
+            f.anchor.commit();
+            var before = f.snapshot();
+            assertThrows(IllegalArgumentException.class, () -> editor.save(plan));
+            assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
     void postUpdateReadFailureRollsBackSavepointEvenIfCallerCommits() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture(); var real = f.open()) {
             real.setTransactionIsolation(java.sql.Connection.TRANSACTION_SERIALIZABLE);

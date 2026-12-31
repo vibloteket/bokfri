@@ -9,7 +9,8 @@ import java.util.Objects;
 public final class NormalizedCustomerReferenceEdit {
     public enum Kind { INVOICE, CREDIT }
     public record Values(String ourContact, String customerContact, String customerOrder, String invoiceText) {}
-    public record State(int company, int year, Kind kind, long id, Integer number, LocalDate date,
+    public record State(int company, int year, LocalDate yearFrom, LocalDate yearTo, Kind kind, long id,
+                        Integer number, LocalDate date, String customerNumber, String customerName,
                         Integer creditedInvoice, Values references) {}
     public static final class Plan {
         private final State before;
@@ -30,7 +31,7 @@ public final class NormalizedCustomerReferenceEdit {
         String credited = kind == Kind.CREDIT ? "d.crediting_invoice_number" : "CAST(NULL AS INTEGER)";
         String query = "SELECT d.number,d.invoice_date," + credited + ",d.our_contact_person,"
                 + "d.customer_contact_person,d.customer_order_number,d.invoice_text,d.printed,d.entered,"
-                + "y.starts_on,y.ends_on FROM " + table(kind) + " d JOIN company c ON c.id=d.company_id "
+                + "y.starts_on,y.ends_on,d.customer_number,d.customer_name FROM " + table(kind) + " d JOIN company c ON c.id=d.company_id "
                 + "JOIN accounting_year y ON y.company_id=c.id AND y.legacy_id=? "
                 + "WHERE c.legacy_id=? AND d.id=?";
         try (var q = connection.prepareStatement(query)) {
@@ -44,9 +45,9 @@ public final class NormalizedCustomerReferenceEdit {
                         || date.isBefore(first) || date.isAfter(last)) {
                     throw new IllegalArgumentException("Only unprinted, unbooked documents dated in the selected year may be edited");
                 }
-                return new State(company, year, kind, id, rows.getObject(1, Integer.class), date,
-                        rows.getObject(3, Integer.class), new Values(rows.getString(4), rows.getString(5),
-                                rows.getString(6), rows.getString(7)));
+                return new State(company, year, first, last, kind, id, rows.getObject(1, Integer.class), date,
+                        rows.getString(12), rows.getString(13), rows.getObject(3, Integer.class),
+                        new Values(rows.getString(4), rows.getString(5), rows.getString(6), rows.getString(7)));
             }
         }
     }
