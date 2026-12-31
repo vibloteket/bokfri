@@ -112,4 +112,50 @@ class NormalizedApplicationAccountingDefinitionsTest {
         }
     }
 
+    @Test
+    void templateReviewSurvivesRestartAndEditsDoNotRewritePostedVoucher(@TempDir Path temp) throws Exception {
+        var clock = NormalizedApplicationOwnerTest.CLOCK;
+        String url = "jdbc:hsqldb:file:" + temp.resolve("template");
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url);
+                var owner = new NormalizedApplicationOwner(fixture::open, clock);
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var active = owner.select(71, 11);
+            var initial = new Template("Sale", "Old description", null,
+                    List.of(new TemplateRow(0, 1930, true), new TemplateRow(1, 3010, false)));
+            active.saveVoucherTemplate(active.accountingDefinitions(), null, initial);
+            var review = active.accountingDefinitions();
+            var stored = review.templates().getFirst();
+            var before = fixture.snapshot();
+            var applied = active.previewVoucherTemplate(review, stored, java.util.Set.of());
+            assertEquals(before, fixture.snapshot());
+            assertEquals("Old description", applied.description());
+            assertEquals(2, applied.rows().size());
+            var draft = new NormalizedManualVoucherCommands.Draft(java.time.LocalDate.of(2026, 6, 15),
+                    applied.description(), List.of(new NormalizedManualVoucherCommands.Row(1930, new BigDecimal("100"), null),
+                    new NormalizedManualVoucherCommands.Row(3010, null, new BigDecimal("100"))));
+            active.vouchers().post(active.vouchers().preview(draft));
+            var posted = fixture.snapshot();
+            assertEquals(2, posted.get("VOUCHER_ROW").size());
+            active.saveVoucherTemplate(review, stored, new Template("Sale", "New description", null, initial.rows()));
+            assertThrows(IllegalArgumentException.class, () -> active.previewVoucherTemplate(review, stored, java.util.Set.of()));
+            assertEquals(posted.get("VOUCHER"), fixture.snapshot().get("VOUCHER"));
+            assertEquals(posted.get("VOUCHER_ROW"), fixture.snapshot().get("VOUCHER_ROW"));
+            var other = owner.select(72, 12);
+            assertThrows(IllegalArgumentException.class, () -> other.previewVoucherTemplate(review, stored, java.util.Set.of()));
+        }
+        try (var owner = new NormalizedApplicationOwner(
+                () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""), clock);
+                var connection = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            var active = owner.select(71, 11);
+            assertEquals("New description", active.accountingDefinitions().templates().getFirst().description());
+            var store = new org.fribok.bookkeeping.dataformat.NormalizedAccountingStore(connection, clock);
+            store.setCurrentCompany(store.getCompanies().getFirst());
+            store.setCurrentYear(store.getYears().getFirst());
+            var voucher = store.getVouchers().getFirst();
+            assertEquals("Old description", voucher.getDescription());
+            assertEquals(0, voucher.getRows().getFirst().getDebet().compareTo(new BigDecimal("100")));
+            assertEquals(0, voucher.getRows().getLast().getCredit().compareTo(new BigDecimal("100")));
+        }
+    }
+
 }
