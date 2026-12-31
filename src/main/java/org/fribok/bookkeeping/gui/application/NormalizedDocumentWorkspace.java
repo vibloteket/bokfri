@@ -65,6 +65,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
     private final JButton companyContact = new JButton(text("contactedit"));
+    private final JButton yearDates = new JButton(text("yeardates"));
     private final NormalizedYearCreationPanel yearCreation;
     private final NormalizedCompanyCreationPanel companyCreation;
     private final NormalizedManualVoucherPanel vouchers;
@@ -217,6 +218,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         var actions = new JPanel();
         actions.add(createInvoice);
         actions.add(companyContact);
+        actions.add(yearDates);
+        yearDates.setName("workspace-year-dates");
+        yearDates.addActionListener(event -> editYearDates());
         companyContact.setName("workspace-company-contact");
         companyContact.addActionListener(event -> companyContact());
         actions.add(backup);
@@ -408,6 +412,96 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             }
         });
         dialog.setVisible(true);
+    }
+
+    private void editYearDates() {
+        var lease = selected;
+        if (!available() || lease == null || !lease.isActive()) return;
+        var first = new javax.swing.JTextField(String.valueOf(lease.year().from()));
+        var last = new javax.swing.JTextField(String.valueOf(lease.year().to()));
+        first.setName("year-dates-from");
+        last.setName("year-dates-to");
+        var form = new JPanel(new GridLayout(2, 2));
+        form.add(new JLabel(text("yearfrom")));
+        form.add(first);
+        form.add(new JLabel(text("yearto")));
+        form.add(last);
+        if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("yearwarning"), form},
+                text("yeardates"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                || !available() || selected != lease || !lease.isActive()) return;
+        final java.time.LocalDate from;
+        final java.time.LocalDate to;
+        try {
+            from = java.time.LocalDate.parse(first.getText().strip());
+            to = java.time.LocalDate.parse(last.getText().strip());
+        } catch (java.time.DateTimeException invalid) {
+            status.setText(text("yearinvalid"));
+            return;
+        }
+        busy = true;
+        long request = ++revision;
+        controls();
+        new SwingWorker<Selection.YearDateReview, Void>() {
+            @Override protected Selection.YearDateReview doInBackground() throws Exception {
+                return lease.previewYearDateExpansion(from, to);
+            }
+            @Override protected void done() {
+                if (closed || request != revision) return;
+                busy = false;
+                controls();
+                try {
+                    var review = get();
+                    if (!available() || selected != lease || !lease.isActive()) return;
+                    String summary = text("yearconfirm") + "\n" + lease.company().id() + " / " + lease.year().id()
+                            + "\n" + lease.year().from() + " – " + lease.year().to()
+                            + "\n" + review.from() + " – " + review.to();
+                    if (javax.swing.JOptionPane.showConfirmDialog(NormalizedDocumentWorkspace.this, summary,
+                            text("yeardates"), javax.swing.JOptionPane.OK_CANCEL_OPTION,
+                            javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.OK_OPTION
+                            || !available() || selected != lease || !lease.isActive()) return;
+                    commitYearDates(lease, review);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    status.setText(text("yearfailed"));
+                } catch (ExecutionException failed) {
+                    status.setText(text("yearfailed") + " " + failed.getCause().getMessage());
+                }
+                controls();
+            }
+        }.execute();
+    }
+
+    private void commitYearDates(Selection lease, Selection.YearDateReview review) {
+        busy = true;
+        long request = ++revision;
+        controls();
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws Exception {
+                lease.expandYearDates(review);
+                return null;
+            }
+            @Override protected void done() {
+                if (closed || request != revision) return;
+                busy = false;
+                boolean saved = false;
+                try {
+                    get();
+                    saved = true;
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    status.setText(text("yearfailed"));
+                } catch (ExecutionException failed) {
+                    status.setText(text("yearfailed") + " " + failed.getCause().getMessage());
+                }
+                if (selected == lease && !lease.isActive()) {
+                    selected = null;
+                    context.setText(text("unselected"));
+                }
+                checkHealth();
+                controls();
+                if (saved && !closed && !blocked) reload(lease.company().id());
+            }
+        }.execute();
     }
 
     private void companyContact() {
@@ -684,6 +778,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reload.setEnabled(active);
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
+        yearDates.setEnabled(active && selected != null && selected.isActive());
         restoreCopy.setEnabled(active);
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
