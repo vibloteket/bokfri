@@ -174,6 +174,36 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Single-use review of explicit pending-date changes to a migrated series. */
+        public final class PeriodicShiftReview {
+            private final org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan;
+            private boolean used;
+            private PeriodicShiftReview(org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan) { this.plan = plan; }
+            public org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Plan plan() { return plan; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PeriodicShiftReview previewMigratedPeriodicShift(PeriodicSeriesReview expected, int days) throws SQLException {
+            requirePeriodicReview(expected);
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PeriodicShiftReview(new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift(
+                        connection, company.id(), year.id()).preview(expected.value(), days));
+            });
+        }
+
+        public void confirmMigratedPeriodicShift(PeriodicShiftReview expected) throws SQLException {
+            if (expected == null || expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            writeSelection(true, connection -> {
+                if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                expected.used = true;
+                yearAccounting(connection, this, company.id());
+                new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift(connection, company.id(), year.id())
+                        .confirm(expected.plan);
+                return null;
+            });
+        }
+
         public void finishPeriodicSeries(PeriodicSeriesReview expected, boolean delete) throws SQLException {
             requirePeriodicReview(expected);
             writeSelection(true, connection -> {
