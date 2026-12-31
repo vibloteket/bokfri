@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Bankavgift i skyddat format 3-läge**: Granska och lägg till, ändra eller ta bort en balanserad bankavgift före betalningsjournal, utan att ändra fakturaallokeringarna (#459).
 - **Offerter i skyddat format 3-läge**: Lista, visa, skapa, redigera, kopiera och ta bort offerter utan lager- eller bokföringsändringar (#454).
 - **Kundorder i skyddat format 3-läge**: Lista och visa kundorder, skapa order med flera rader och redigera order som inte är fakturakopplade (#453).
 - **Konvertering i skyddat format 3-läge**: Granska och konvertera en sparad offert till order och en sparad kundorder till obokfört fakturautkast (#455).

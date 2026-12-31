@@ -387,6 +387,61 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return new NormalizedUnbookedPaymentEdit(connection, clock, company.id(), year.id(), year.from(), year.to(), direction);
         }
 
+        /** Selection-bound list of payments with no difference or a supported bank fee. */
+        public final class BankFeeListReview {
+            private final NormalizedPaymentRegistrationService.Direction direction;
+            private final List<org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry> entries;
+            private BankFeeListReview(NormalizedPaymentRegistrationService.Direction direction,
+                    List<org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry> entries) {
+                this.direction = direction; this.entries = List.copyOf(entries);
+            }
+            public List<org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry> entries() { return entries; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public final class BankFeeChangeReview {
+            private final NormalizedPaymentRegistrationService.Direction direction;
+            private final org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Proposal proposal;
+            private boolean used;
+            private BankFeeChangeReview(NormalizedPaymentRegistrationService.Direction direction,
+                    org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Proposal proposal) {
+                this.direction = direction; this.proposal = proposal;
+            }
+            public org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Proposal proposal() { return proposal; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public BankFeeListReview unbookedBankFees(NormalizedPaymentRegistrationService.Direction direction) throws SQLException {
+            return readSelection(connection -> new BankFeeListReview(direction, bankFees(connection, direction).list()));
+        }
+
+        public BankFeeChangeReview previewBankFee(BankFeeListReview review,
+                org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry entry,
+                Integer expenseAccount, java.math.BigDecimal amount) throws SQLException {
+            if (review == null || review.selection() != this || !review.entries().contains(entry)) {
+                throw new IllegalArgumentException("Betalningen tillhör inte det granskade företagsvalet.");
+            }
+            return readSelection(connection -> new BankFeeChangeReview(review.direction,
+                    bankFees(connection, review.direction).preview(entry, expenseAccount, amount)));
+        }
+
+        public void confirmBankFee(BankFeeChangeReview review) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            writeSelection(true, connection -> {
+                if (review.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                review.used = true;
+                bankFees(connection, review.direction).confirm(review.proposal);
+                return null;
+            });
+        }
+
+        private org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee bankFees(
+                Connection connection, NormalizedPaymentRegistrationService.Direction direction) throws SQLException {
+            yearAccounting(connection, this, company.id());
+            return new org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee(
+                    connection, company.id(), year.id(), year.from(), year.to(), direction);
+        }
+
         /** Previews the exact journal in this lease without persisting any changes. */
         public PaymentJournalPreview previewPaymentJournal(NormalizedPaymentJournalService.Direction direction,
                 LocalDate from, LocalDate to) throws SQLException {
