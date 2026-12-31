@@ -838,6 +838,229 @@ public final class NormalizedRegisterStore {
         }
     }
 
+    /** Editable register values; amounts and storage settings may be absent. */
+    public record ProductSettings(String description, BigDecimal sellingPrice, BigDecimal purchasePrice,
+            BigDecimal stockPrice, boolean stockGoods, String location, Integer orderPoint, Integer orderCount) {}
+
+    /** Detached review with an immutable number and a stable SQL identity. */
+    public record ProductReview(long id, String number, boolean expired, ProductSettings settings) {}
+
+    /** Lists reviews for the selected company only. */
+    public List<ProductReview> productReviews(int company) throws SQLException {
+        return productReviews(company, null);
+    }
+
+    private List<ProductReview> productReviews(int company, Long id) throws SQLException {
+        var result = new ArrayList<ProductReview>();
+        try (var query = connection.prepareStatement("""
+                SELECT p.id,p.number,p.expired,p.description,p.selling_price,p.purchase_price,p.stock_price,
+                       p.stock_goods,p.warehouse_location,p.order_point,p.order_count
+                FROM product p JOIN company c ON c.id=p.company_id WHERE c.legacy_id=?
+                """ + (id == null ? "" : " AND p.id=?") + " ORDER BY p.id")) {
+            query.setInt(1, company);
+            if (id != null) query.setLong(2, id);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    var settings = new ProductSettings(rows.getString(4), articleAmount(rows, 5), articleAmount(rows, 6),
+                            articleAmount(rows, 7), rows.getBoolean(8), rows.getString(9),
+                            nullableInt(rows, 10), nullableInt(rows, 11));
+                    result.add(new ProductReview(rows.getLong(1), rows.getString(2), rows.getBoolean(3), settings));
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static BigDecimal articleAmount(ResultSet row, int column) throws SQLException {
+        var amount = row.getBigDecimal(column);
+        return amount == null ? null : amount.stripTrailingZeros();
+    }
+
+    /** Creates an ordinary article; never adopts a number still present in stored rows. */
+    public boolean createArticle(int company, String number, ProductSettings settings) throws SQLException {
+        requireArticleTransaction();
+        number = number == null ? null : number.strip();
+        if (number == null || number.isEmpty() || !fits(number, 255)) {
+            throw new IllegalArgumentException("Ange ett artikelnummer med högst 255 tecken.");
+        }
+        if (settings.description() == null || settings.description().isBlank()) {
+            throw new IllegalArgumentException("Ange en beskrivning för den nya artikeln.");
+        }
+        validateArticleSettings(settings, null);
+        if (productNumberCount(company, number) != 0 || articleReferenced(company, null, number)) {
+            throw new IllegalArgumentException("Artikelnumret används redan i registret, dokument eller paket.");
+        }
+        var article = SSProduct.forPersistence();
+        article.setNumber(number);
+        article.setDescription(settings.description());
+        article.setSellingPrice(settings.sellingPrice());
+        article.setPurchasePrice(settings.purchasePrice());
+        article.setStockPrice(settings.stockPrice());
+        article.setStockProduct(settings.stockGoods());
+        article.setWarehouseLocation(settings.location());
+        article.setOrderpoint(settings.orderPoint());
+        article.setOrdercount(settings.orderCount());
+        article.setTaxCode(SSTaxCode.TAXRATE_1);
+        try (var defaults = connection.prepareStatement("""
+                SELECT c.standard_unit_name,a.account_type,a.account_number FROM company c
+                LEFT JOIN company_default_account a ON a.company_id=c.id AND a.account_type IN ('Sales','Purchases')
+                WHERE c.legacy_id=?
+                """)) {
+            defaults.setInt(1, company);
+            try (var rows = defaults.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Selected company does not exist");
+                article.setUnit(unitsByName().get(rows.getString(1)));
+                do {
+                    String type = rows.getString(2);
+                    if (type != null) article.setDefaultAccount(SSDefaultAccount.valueOf(type), nullableInt(rows, 3));
+                } while (rows.next());
+            }
+        }
+        addProduct(company, article);
+        return true;
+    }
+
+    /** Updates only reviewed base values. Changing stock classification must not reinterpret existing rows. */
+    public boolean updateArticle(int company, ProductReview expected, ProductSettings settings) throws SQLException {
+        requireArticleTransaction();
+        if (!productReviews(company, expected.id()).contains(expected)) return false;
+        if (expected.settings().equals(settings)) return true;
+        validateArticleSettings(settings, expected.settings());
+        if (expected.settings().stockGoods() != settings.stockGoods()) requireUnreferencedArticle(company, expected);
+        try (var update = connection.prepareStatement("""
+                UPDATE product SET description=?,selling_price=?,purchase_price=?,stock_price=?,stock_goods=?,
+                       warehouse_location=?,order_point=?,order_count=?
+                WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                """)) {
+            update.setString(1, settings.description());
+            update.setBigDecimal(2, settings.sellingPrice());
+            update.setBigDecimal(3, settings.purchasePrice());
+            update.setBigDecimal(4, settings.stockPrice());
+            update.setBoolean(5, settings.stockGoods());
+            update.setString(6, settings.location());
+            setNullableInt(update, 7, settings.orderPoint());
+            setNullableInt(update, 8, settings.orderCount());
+            update.setLong(9, expected.id());
+            update.setInt(10, company);
+            return update.executeUpdate() == 1;
+        }
+    }
+
+    /** Deletes only an unambiguous article with no document, stock or package references. */
+    public boolean deleteArticle(int company, ProductReview expected) throws SQLException {
+        requireArticleTransaction();
+        if (!productReviews(company, expected.id()).contains(expected)) return false;
+        requireUnreferencedArticle(company, expected);
+        for (String child : List.of("product_description", "product_default_account")) {
+            try (var delete = connection.prepareStatement("DELETE FROM " + child + " WHERE product_id=?")) {
+                delete.setLong(1, expected.id());
+                delete.executeUpdate();
+            }
+        }
+        try (var delete = connection.prepareStatement(
+                "DELETE FROM product WHERE id=? AND company_id=(SELECT id FROM company WHERE legacy_id=?)")) {
+            delete.setLong(1, expected.id());
+            delete.setInt(2, company);
+            if (delete.executeUpdate() != 1) throw new SQLException("Article not deleted");
+        }
+        return true;
+    }
+
+    private void requireUnreferencedArticle(int company, ProductReview article) throws SQLException {
+        if (article.number() == null || article.number().isBlank() || productNumberCount(company, article.number()) != 1) {
+            throw new IllegalArgumentException("Artikelnumret saknas eller är inte unikt i företaget.");
+        }
+        if (articleReferenced(company, article.id(), article.number())) {
+            throw new IllegalArgumentException("Artikeln ingår i dokument, lagerhistorik eller paket. "
+                    + "Den kan inte tas bort eller byta lagerklassning.");
+        }
+    }
+
+    private int productNumberCount(int company, String number) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                SELECT COUNT(*) FROM product p JOIN company c ON c.id=p.company_id WHERE c.legacy_id=? AND p.number=?
+                """)) {
+            query.setInt(1, company);
+            query.setString(2, number);
+            try (var row = query.executeQuery()) {
+                row.next();
+                return row.getInt(1);
+            }
+        }
+    }
+
+    private boolean articleReferenced(int company, Long articleId, String number) throws SQLException {
+        // Both directions matter: a component can also be the only reference to a missing article number.
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM product_component r JOIN product p ON p.id=r.product_id
+                JOIN company c ON c.id=p.company_id WHERE c.legacy_id=? AND (r.component_product_number=? OR p.id=?)
+                """)) {
+            query.setInt(1, company);
+            query.setString(2, number);
+            query.setObject(3, articleId, java.sql.Types.BIGINT);
+            try (var row = query.executeQuery()) {
+                if (row.next()) return true;
+            }
+        }
+        for (String rowTable : List.of("customer_invoice_row", "customer_credit_invoice_row", "supplier_invoice_row",
+                "supplier_credit_invoice_row", "customer_order_row", "tender_row", "purchase_order_row",
+                "periodic_invoice_template_row", "periodic_invoice_instance_row",
+                "indelivery_row", "outdelivery_row", "inventory_row")) {
+            String parent = rowTable.startsWith("periodic_invoice_") ? "periodic_invoice"
+                    : rowTable.substring(0, rowTable.length() - "_row".length());
+            String parentKey = switch (parent) {
+                case "customer_invoice" -> "invoice_id";
+                case "customer_credit_invoice" -> "credit_invoice_id";
+                case "customer_order" -> "order_id";
+                default -> parent + "_id";
+            };
+            try (var query = connection.prepareStatement("SELECT 1 FROM " + rowTable + " r JOIN " + parent
+                    + " d ON r." + parentKey + "=d.id JOIN company c ON d.company_id=c.id"
+                    + " WHERE c.legacy_id=? AND r.product_number=?")) {
+                query.setInt(1, company);
+                query.setString(2, number);
+                try (var row = query.executeQuery()) {
+                    if (row.next()) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void requireArticleTransaction() throws SQLException {
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Article register maintenance requires a caller-owned serializable transaction");
+        }
+    }
+
+    private static void validateArticleSettings(ProductSettings value, ProductSettings before) {
+        if (!fits(value.description(), 4096) || !fits(value.location(), 255)) {
+            throw new IllegalArgumentException("Beskrivningen får ha högst 4096 tecken och lagerplatsen högst 255.");
+        }
+        if (value.sellingPrice() == null && (before == null || before.sellingPrice() != null)) {
+            throw new IllegalArgumentException("Ange ett försäljningspris (0 om artikeln saknar pris).");
+        }
+        validateArticleAmount(value.sellingPrice(), before == null ? null : before.sellingPrice());
+        validateArticleAmount(value.purchasePrice(), before == null ? null : before.purchasePrice());
+        validateArticleAmount(value.stockPrice(), before == null ? null : before.stockPrice());
+        if (negativeChange(value.orderPoint(), before == null ? null : before.orderPoint())
+                || negativeChange(value.orderCount(), before == null ? null : before.orderCount())) {
+            throw new IllegalArgumentException("Beställningspunkt och beställningsantal får inte vara negativa.");
+        }
+    }
+
+    private static void validateArticleAmount(BigDecimal amount, BigDecimal before) {
+        if (amount == null || (before != null && amount.compareTo(before) == 0)) return;
+        var exact = amount.stripTrailingZeros();
+        if (exact.signum() < 0 || exact.scale() > 30 || (long) exact.precision() - exact.scale() > 70) {
+            throw new IllegalArgumentException("Priset måste vara positivt eller noll och rymmas utan avrundning.");
+        }
+    }
+
+    private static boolean negativeChange(Integer number, Integer before) {
+        return number != null && number < 0 && !number.equals(before);
+    }
+
     public List<SSProduct> getProducts(int companyLegacyId) throws SQLException {
         Map<String, SSUnit> units = unitsByName();
         Map<Integer, SSProduct> byLegacyId = new LinkedHashMap<>();

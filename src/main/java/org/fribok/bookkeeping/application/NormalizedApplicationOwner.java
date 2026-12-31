@@ -11,6 +11,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.CustomerContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.ProductDescription;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.ProductReview;
+import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.ProductSettings;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierContact;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierDraft;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore.SupplierImportEntry;
@@ -587,6 +589,29 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             Objects.requireNonNull(expected, "Expected article description");
             return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
                     .updateProductDescription(company.id(), expected, value));
+        }
+
+        /** Lists editable values for the active company's articles. Run off EDT. */
+        public List<ProductReview> productReviews() throws SQLException {
+            return readSelection(connection -> new NormalizedRegisterStore(connection).productReviews(company.id()));
+        }
+
+        /** Creates an ordinary article in the active company. Run off EDT. */
+        public boolean createArticle(String number, ProductSettings settings) throws SQLException {
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
+                    .createArticle(company.id(), number, settings));
+        }
+
+        /** Applies settings only if the reviewed article is still current. Run off EDT. */
+        public boolean updateArticle(ProductReview expected, ProductSettings settings) throws SQLException {
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
+                    .updateArticle(company.id(), expected, settings));
+        }
+
+        /** Removes only a reviewed, unreferenced article. Run off EDT. */
+        public boolean deleteArticle(ProductReview expected) throws SQLException {
+            return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
+                    .deleteArticle(company.id(), expected));
         }
 
         /** Lists this company's supplier contacts in a rollback-only read. Run off the EDT. */

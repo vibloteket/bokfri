@@ -616,6 +616,84 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void articleRegisterCreatesEditsAndConfirmsDeletion() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(); var ui = new Host(f)) {
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                        .setSelectedComponent(find(ui.workspace, "workspace-product-descriptions"));
+                click(ui.workspace, "product-description-new");
+                text(ui.workspace, "product-description-number", "NEW");
+                ((JTextArea) find(ui.workspace, "product-description-input")).setText("New item");
+                text(ui.workspace, "product-description-selling", "13,125");
+                text(ui.workspace, "product-description-location", "A2");
+                click(ui.workspace, "product-description-stock");
+                click(ui.workspace, "product-description-save");
+                return null;
+            });
+            waitFor(() -> edt(() -> articleStatus(ui).startsWith("Artikeln skapades.")));
+            var active = edt(() -> ui.workspace.selection().orElseThrow());
+            assertEquals(new BigDecimal("13.125"), active.productReviews().getFirst().settings().sellingPrice());
+            assertEquals("A2", active.productReviews().getFirst().settings().location());
+            assertTrue(active.productReviews().getFirst().settings().stockGoods());
+            selectFirstArticle(ui);
+            edt(() -> {
+                assertFalse(((JTextField) find(ui.workspace, "product-description-number")).isEditable());
+                text(ui.workspace, "product-description-purchase", "4,25");
+                click(ui.workspace, "product-description-save");
+                return null;
+            });
+            waitFor(() -> edt(() -> articleStatus(ui).equals("Artikelinställningarna sparades.")));
+            assertEquals(new BigDecimal("4.25"), active.productReviews().getFirst().settings().purchasePrice());
+            selectFirstArticle(ui);
+            confirmArticleDeletion(ui, JOptionPane.CANCEL_OPTION);
+            assertEquals(1, active.productReviews().size());
+            confirmArticleDeletion(ui, JOptionPane.OK_OPTION);
+            waitFor(() -> edt(() -> articleStatus(ui).equals("Artikeln togs bort.")));
+            assertTrue(active.productReviews().isEmpty());
+        }
+    }
+
+    private static String articleStatus(Host ui) {
+        return ((JTextArea) find(ui.workspace, "product-description-status")).getText();
+    }
+
+    private static void selectFirstArticle(Host ui) throws Exception {
+        edt(() -> { click(ui.workspace, "product-description-load"); return null; });
+        waitFor(() -> edt(() -> find(ui.workspace, "product-description-choice").isEnabled()));
+        edt(() -> {
+            ((JComboBox<?>) find(ui.workspace, "product-description-choice")).setSelectedIndex(0);
+            return null;
+        });
+    }
+
+    private static void confirmArticleDeletion(Host ui, int option) throws Exception {
+        edt(() -> {
+            SwingUtilities.invokeLater(() -> click(ui.workspace, "product-description-delete"));
+            return null;
+        });
+        waitFor(() -> edt(() -> articleDeletionDialog(ui) != null));
+        edt(() -> {
+            articleDeletionDialog(ui).setValue(option);
+            return null;
+        });
+        waitFor(() -> edt(() -> articleDeletionDialog(ui) == null));
+    }
+
+    private static JOptionPane articleDeletionDialog(Host ui) {
+        for (var window : ui.frame.getOwnedWindows()) {
+            if (!(window instanceof JDialog dialog) || !dialog.isShowing()) continue;
+            if (dialog.getContentPane() instanceof JOptionPane pane) return pane;
+            for (var child : dialog.getContentPane().getComponents()) {
+                if (child instanceof JOptionPane pane) return pane;
+            }
+        }
+        return null;
+    }
+
+    @Test
     void cancellationRequiresConfirmationAndSurvivesReopening(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("purchase-cancellation");
         var date = LocalDate.of(2026, 3, 1);
