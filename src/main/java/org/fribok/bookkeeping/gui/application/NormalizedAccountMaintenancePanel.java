@@ -23,6 +23,7 @@ final class NormalizedAccountMaintenancePanel extends JPanel {
     private final JButton load = button("load");
     private final JButton add = button("add");
     private final JButton edit = button("edit");
+    private final JButton delete = button("delete");
     private final JLabel status = new JLabel();
     private Selection lease;
     private Selection.AccountReview review;
@@ -34,8 +35,9 @@ final class NormalizedAccountMaintenancePanel extends JPanel {
         super(new BorderLayout());
         setName("workspace-accounts");
         accounts.setName("accounts-choice");
+        status.setName("accounts-status");
         var actions = new JPanel();
-        for (var item : new JComponent[] {load, accounts, add, edit}) actions.add(item);
+        for (var item : new JComponent[] {load, accounts, add, edit, delete}) actions.add(item);
         add(actions, BorderLayout.NORTH);
         add(status, BorderLayout.CENTER);
         load.addActionListener(event -> {
@@ -51,7 +53,24 @@ final class NormalizedAccountMaintenancePanel extends JPanel {
         edit.addActionListener(event -> {
             if (accounts.getSelectedItem() instanceof Choice choice) save(choice);
         });
+        delete.addActionListener(event -> {
+            if (accounts.getSelectedItem() instanceof Choice choice) delete(choice);
+        });
         replaceSelection(null);
+    }
+
+    private void delete(Choice choice) {
+        if (!available() || review == null) return;
+        var current = lease;
+        var snapshot = review;
+        if (JOptionPane.showConfirmDialog(this, text("deletenotice") + " " + choice,
+                text("delete"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
+                || !available() || lease != current || review != snapshot || choice != accounts.getSelectedItem()) return;
+        run(() -> { current.deleteAccount(snapshot, choice.account()); return true; }, ignored -> {
+            review = null;
+            accounts.removeAllItems();
+            status.setText(text("deleted"));
+        });
     }
 
     private void save(Choice choice) {
@@ -97,6 +116,7 @@ final class NormalizedAccountMaintenancePanel extends JPanel {
         add.setEnabled(enabled && review != null);
         accounts.setEnabled(enabled && accounts.getItemCount() > 0);
         edit.setEnabled(enabled && accounts.getSelectedItem() != null);
+        delete.setEnabled(enabled && accounts.getSelectedItem() != null);
     }
     private void setBusy(boolean value) {
         boolean previous = busy;
