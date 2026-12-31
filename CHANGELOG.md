@@ -13,7 +13,6 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
-- **Kopiera inköpsorder i skyddat format 3-läge**: Kopiera sparade orderrader till ett osparat utkast utan att föra över gamla inleverans- eller fakturakopplingar (#456).
 - **Offerter i skyddat format 3-läge**: Lista, visa, skapa, redigera, kopiera och ta bort offerter utan lager- eller bokföringsändringar (#454).
 - **Kundorder i skyddat format 3-läge**: Lista och visa kundorder, skapa order med flera rader och redigera order som inte är fakturakopplade (#453).
 - **Register-Excel i skyddat format 3-läge**: Granska och importera kunder och artiklar från XLSX i en transaktion, eller exportera valt företags register till en ny fil (#452).
@@ -26,6 +25,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Annullera restantal i skyddat format 3-läge**: Avsluta återstående antal på en inköpsorder utan att ändra lagersaldo eller tidigare inleveranser.
 - **Fakturaunderlag i skyddat format 3-läge**: Granska mottagna antal och belopp till lagrat orderpris för en vald inleverans, utan att skapa en faktura eller beräkna moms.
 - **Inleveranshistorik i skyddat format 3-läge**: Se sparade inleveranser per inköpsorder, även när ordern är färdig. Äldre inleveranser visas utan gissade orderrader.
+- **Kopiera inköpsorder i skyddat format 3-läge**: Kopiera sparade orderrader till ett osparat utkast utan att föra över gamla inleverans- eller fakturakopplingar (#456).
 - **Inköp i skyddat format 3-läge**: Skapa en inköpsorder med flera lagerartiklar, ta emot hela ordern eller delar av den och se kvarstående antal per orderrad. Inleveransen bokför ingen faktura.
 - **Leverantörsregister i skyddat format 3-läge**: Skapa en leverantör i valt företag med nummer, namn och frivilliga kontaktuppgifter. Utbetalningsnummer tilldelas automatiskt och leverantörsnummer som redan används i registret eller historiken avvisas (#75).
 - **Periodiska fakturor i skyddat format 3-läge**: Granska en väntande delfaktura och skapa den obokförd med ett valt fakturadatum (#75).
