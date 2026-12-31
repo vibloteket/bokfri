@@ -99,7 +99,7 @@ jobs:
       uses: actions/setup-java@v5
       with:
         distribution: 'temurin'
-        java-version: '21'
+        java-version: '25'
         cache: 'maven'
 
     - name: Build and test
@@ -235,7 +235,7 @@ jobs:
       uses: actions/setup-java@v5
       with:
         distribution: 'temurin'
-        java-version: '21'
+        java-version: '25'
         cache: 'maven'
 
     - name: Verify release version
@@ -393,6 +393,7 @@ jobs:
         fi
         RELEASE_FILE="$RUNTIME/release"
         test -f "$RELEASE_FILE"
+        grep -E '^JAVA_VERSION="25([."]|$)' "$RELEASE_FILE"
         grep -F 'java.desktop' "$RELEASE_FILE"
         grep -F 'java.sql' "$RELEASE_FILE"
         grep -F 'java.management' "$RELEASE_FILE"

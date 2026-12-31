@@ -7,7 +7,7 @@ error handling, Javadoc, UI conventions, testing patterns and best practices.
 
 ## Build & Test Commands
 ### Prerequisites
-- Java 21 or later (CI uses JDK 21)
+- Java 25 or later (CI and release packaging use Temurin 25)
 - Apache Maven 3.6+
 - Git on `PATH` and a Git checkout (the build embeds the checked-out commit)
 

@@ -10,6 +10,9 @@ fungerande länkar. En öppen webb-PR räcker inte.**
 Använd checklistan nedan för varje release. Markera kontroller som inte kan göras
 som ej utförda och dokumentera det, i stället för att hävda att de passerat.
 
+Releasepaketen byggs med Temurin 25 och innehåller en egen Java 25-runtime.
+Använd JDK 25 för lokala releasekontroller; användarna behöver inte installera Java.
+
 ## 1. Välj och verifiera releasekällan
 
 - [ ] Välj version och källgren uttryckligen med ansvarig för releasen. En hotfix
