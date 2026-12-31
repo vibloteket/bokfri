@@ -2,7 +2,9 @@ package org.fribok.bookkeeping.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.fribok.bookkeeping.DatabaseFixtures;
 import org.fribok.bookkeeping.service.spreadsheet.AccountPlanSpreadsheetService;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import se.swedsoft.bookkeeping.data.SSAccountPlan;
@@ -39,6 +41,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BokfriCliTest {
     @TempDir
     Path temporaryDirectory;
+
+    @TempDir static Path demoTemplate;
+
+    @BeforeAll
+    static void prepareDemo() throws Exception {
+        DatabaseFixtures.prepareDemo(demoTemplate);
+    }
 
     @Test
     void companyAndYearUseShareTheGraphicalInterfaceSelection() throws Exception {
@@ -2708,7 +2717,7 @@ class BokfriCliTest {
     @Test
     void accountPlanSpreadsheetCommandsPreviewImportBeforeApplying() throws Exception {
         Path config = temporaryDirectory.resolve("account-plan-cli.yaml");
-        Path data = temporaryDirectory.resolve("account-plan-data");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("account-plan-data"));
         Result initial = execute("--config", config.toString(), "--data-dir", data.toString(),
                 "--format", "json", "account-plan", "list");
         JsonNode initialPlans = new ObjectMapper().readTree(initial.stdout()).path("accountPlans");
@@ -2760,7 +2769,7 @@ class BokfriCliTest {
     @Test
     void customerSpreadsheetCommandsExportAndPreviewWithoutWriting() throws Exception {
         Path config = temporaryDirectory.resolve("customer-xlsx-cli.yaml");
-        Path data = temporaryDirectory.resolve("customer-xlsx-data");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("customer-xlsx-data"));
         Result companies = execute("--config", config.toString(), "--data-dir", data.toString(),
                 "--format", "json", "company", "list");
         int companyId = new ObjectMapper().readTree(companies.stdout())
@@ -2786,7 +2795,7 @@ class BokfriCliTest {
     @Test
     void productSpreadsheetCommandsExportAndPreviewWithoutWriting() throws Exception {
         Path config = temporaryDirectory.resolve("product-xlsx-cli.yaml");
-        Path data = temporaryDirectory.resolve("product-xlsx-data");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("product-xlsx-data"));
         Result demo = execute("--config", config.toString(), "--data-dir", data.toString(),
                 "--format", "json", "demo", "recreate", "--commit");
         int companyId = new ObjectMapper().readTree(demo.stdout()).path("companyId").asInt();
@@ -2815,7 +2824,7 @@ class BokfriCliTest {
     @Test
     void supplierSpreadsheetCommandsExportAndPreviewWithoutWriting() throws Exception {
         Path config = temporaryDirectory.resolve("supplier-xlsx-cli.yaml");
-        Path data = temporaryDirectory.resolve("supplier-xlsx-data");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("supplier-xlsx-data"));
         Result companies = execute("--config", config.toString(), "--data-dir", data.toString(),
                 "--format", "json", "company", "list");
         int companyId = new ObjectMapper().readTree(companies.stdout())
@@ -2844,7 +2853,7 @@ class BokfriCliTest {
     @Test
     void voucherSpreadsheetCommandsExportAndPreviewWithoutWriting() throws Exception {
         Path config = temporaryDirectory.resolve("voucher-xlsx-cli.yaml");
-        Path data = temporaryDirectory.resolve("voucher-xlsx-data");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("voucher-xlsx-data"));
         Result demo = execute("--config", config.toString(), "--data-dir", data.toString(),
                 "--format", "json", "demo", "recreate", "--commit");
         int companyId = new ObjectMapper().readTree(demo.stdout()).path("companyId").asInt();
@@ -2876,7 +2885,7 @@ class BokfriCliTest {
     @Test
     void voucherTemplateSpreadsheetCommandsAreSafeByDefault() throws Exception {
         Path config = temporaryDirectory.resolve("template-cli.yaml");
-        Path data = temporaryDirectory.resolve("template-data");
+        Path data = DatabaseFixtures.copy(demoTemplate, temporaryDirectory.resolve("template-data"));
         Result companies = execute("--config", config.toString(), "--data-dir", data.toString(),
                 "--format", "json", "company", "list");
         int companyId = new ObjectMapper().readTree(companies.stdout())
