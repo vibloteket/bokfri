@@ -151,6 +151,76 @@ class NormalizedApplicationPaymentJournalGuiTest {
         }
     }
 
+    @Test
+    void registersTwoCustomerAllocationsInOnePaymentAndReopensBalances(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("multi-payment") + ";shutdown=true";
+        long[] ids = seed(url);
+        long otherId;
+        try (var db = DriverManager.getConnection(url, "SA", "")) {
+            db.setAutoCommit(false);
+            var store = new NormalizedInvoiceStore(db);
+            var invoice = store.findInvoice(71, ids[0]).orElseThrow().document();
+            invoice.setNumber(9);
+            otherId = store.addInvoice(71, invoice);
+            db.commit();
+        }
+        var direction = org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Direction.IN;
+        var registration = new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Draft(
+                direction, DATE, "Multiple invoices", List.of(
+                        new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Allocation(
+                                ids[0], new BigDecimal("25"), null),
+                        new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Allocation(
+                                otherId, new BigDecimal("35"), null)));
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "SA", ""), CLOCK)) {
+            var active = owner.select(71, 11);
+            var preview = active.previewPayment(registration);
+            assertThat(preview.payment().lines()).hasSize(2);
+            active.registerPayment(preview);
+            active.postPaymentJournal(active.previewPaymentJournal(
+                    org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService.Direction.IN, DATE, DATE));
+        }
+        try (var db = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            var payment = new NormalizedInpaymentStore(db).getInpayments(71).getFirst();
+            assertThat(payment.isEntered()).isTrue();
+            assertThat(payment.getRows()).hasSize(2);
+            var store = new NormalizedInvoiceStore(db);
+            assertThat(store.inpaymentSum(71, 7)).isEqualByComparingTo("25");
+            assertThat(store.inpaymentSum(71, 9)).isEqualByComparingTo("35");
+        }
+    }
+
+    @Test
+    void deletesOnlyReviewedUnpostedPaymentsAndKeepsTheirNumbers(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("delete-payment") + ";shutdown=true";
+        long[] ids = seed(url);
+        var direction = org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Direction.IN;
+        var draft = new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService.Draft(direction,
+                DATE, "Payment", List.of(new org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService
+                        .Allocation(ids[0], new BigDecimal("25"), null)));
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "SA", ""), CLOCK)) {
+            var active = owner.select(71, 11);
+            active.registerPayment(active.previewPayment(draft));
+            var review = active.unbookedPayments(direction);
+            var first = review.payments().getFirst();
+            active.deleteUnbookedPayment(review, first);
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> active.deleteUnbookedPayment(review, first));
+            var fresh = active.previewPayment(draft);
+            assertThat(fresh.payment().paymentNumber()).isEqualTo(2);
+            assertThat(fresh.payment().lines().getFirst().invoice().outstanding()).isEqualByComparingTo("100");
+            active.registerPayment(fresh);
+            var stale = active.unbookedPayments(direction);
+            active.postPaymentJournal(active.previewPaymentJournal(
+                    org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService.Direction.IN, DATE, DATE));
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> active.deleteUnbookedPayment(stale, stale.payments().getFirst()));
+            assertThat(active.unbookedPayments(direction).payments()).isEmpty();
+        }
+        try (var db = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+            assertThat(new NormalizedInvoiceStore(db).inpaymentSum(71, 7)).isEqualByComparingTo("25");
+        }
+    }
+
     private static void verify(SSVoucher voucher, int control, String movement, String cash) {
         assertThat(voucher.getRows()).hasSize(2).anySatisfy(row -> {
             assertThat(row.getAccountNr()).isEqualTo(control);

@@ -509,10 +509,13 @@ class NormalizedApplicationFinancialReportsGuiTest {
                                 assertFalse(
                                         ((JTextField) find(host.frame, "voucher-reversal-source"))
                                                 .isEnabled());
+                                // An accepted reload sets the loading status synchronously on the EDT.
+                                var status = (JTextArea) find(host.frame, "workspace-status");
+                                String beforeReload = status.getText();
                                 host.workspace.reload();
+                                assertEquals(beforeReload, status.getText());
                                 return null;
                             });
-                    Thread.sleep(150);
                     assertEquals(opens, observed.opens.get());
                 } finally {
                     observed.release.countDown();
