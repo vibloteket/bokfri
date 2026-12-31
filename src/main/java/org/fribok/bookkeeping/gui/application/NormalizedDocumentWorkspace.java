@@ -71,6 +71,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedVoucherReversalPanel voucherReversal;
     private final NormalizedFinancialReportsPanel reports;
     private final NormalizedOpeningBalancesPanel openingBalances;
+    private final NormalizedBudgetPanel budget;
     private final NormalizedPaymentJournalPanel paymentJournals;
     private final NormalizedSupplierContactsPanel supplierContacts;
     private final NormalizedCustomerContactsPanel customerContacts;
@@ -106,6 +107,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal = new NormalizedVoucherReversalPanel();
         reports = new NormalizedFinancialReportsPanel();
         openingBalances = new NormalizedOpeningBalancesPanel();
+        budget = new NormalizedBudgetPanel();
         paymentJournals = new NormalizedPaymentJournalPanel();
         supplierContacts = new NormalizedSupplierContactsPanel();
         stockHistory = new NormalizedStockHistoryPanel(this::refreshStockViews);
@@ -176,6 +178,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             controls();
         });
         openingBalances.addPropertyChangeListener("busy", event -> controls());
+        budget.addPropertyChangeListener("busy", event -> controls());
         paymentJournals.addPropertyChangeListener("busy", event -> controls());
         supplierContacts.addPropertyChangeListener("busy", event -> {
             if (application.isBlocked()) checkHealth();
@@ -417,6 +420,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.replaceSelection(lease);
         reports.replaceSelection(lease);
         openingBalances.replaceSelection(lease);
+        budget.replaceSelection(lease);
         paymentJournals.replaceSelection(lease);
         supplierContacts.replaceSelection(lease);
         customerContacts.replaceSelection(lease);
@@ -444,6 +448,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     voucherReversal);
             tabs.addTab(SSBundle.getBundle().getString("normalized.financialreports.tab"), reports);
             tabs.addTab(SSBundle.getBundle().getString("normalized.openingbalances.tab"), openingBalances);
+            tabs.addTab(NormalizedBudgetPanel.text("tab"), budget);
             tabs.addTab(SSBundle.getBundle().getString("normalized.paymentjournal.tab"), paymentJournals);
             tabs.addTab(NormalizedSupplierContactsPanel.text("tab"), supplierContacts);
             tabs.addTab(NormalizedCustomerContactsPanel.text("tab"), customerContacts);
@@ -486,6 +491,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !voucherReversal.isBusy()
                 && !reports.isBusy()
                 && !openingBalances.isBusy()
+                && !budget.isBusy()
                 && !paymentJournals.isBusy()
                 && !customerContacts.isBusy()
                 && !supplierContacts.isBusy()
@@ -522,6 +528,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.close();
         reports.close();
         openingBalances.close();
+        budget.replaceSelection(null);
         paymentJournals.close();
         supplierContacts.close();
         customerContacts.replaceSelection(null);
@@ -556,6 +563,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !voucherReversal.isBusy()
                         && !reports.isBusy()
                         && !openingBalances.isBusy()
+                        && !budget.isBusy()
                         && !paymentJournals.isBusy()
                         && !customerContacts.isBusy()
                         && !supplierContacts.isBusy()
@@ -576,6 +584,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.setHostAvailable(active);
         reports.setHostAvailable(active);
         openingBalances.setHostAvailable(active);
+        budget.setHostAvailable(active);
         paymentJournals.setHostAvailable(active);
         supplierContacts.setHostAvailable(active);
         customerContacts.setHostAvailable(active);
