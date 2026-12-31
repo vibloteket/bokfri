@@ -54,4 +54,49 @@ class NormalizedApplicationCatalogueTest {
             assertFalse(first.catalogue(Kind.UNIT).entries().contains(unit));
         }
     }
+    @Test
+    void unkeyedHistoricalVoucherReferencesBlockOnlyTheirOwnCompanyAfterRestart(@TempDir Path temp)
+            throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("historical-dimensions");
+        var project = new Entry("P-HIST", "Historic project", null, false, null);
+        var unit = new Entry("R-HIST", "Historic unit", null, false, null);
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(url);
+                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            var first = owner.select(71, 11);
+            first.saveCatalogue(first.catalogue(Kind.PROJECT), null, project);
+            first.saveCatalogue(first.catalogue(Kind.RESULT_UNIT), null, unit);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("INSERT INTO voucher(accounting_year_id,number,voucher_date) "
+                        + "SELECT id,99,DATE '2026-03-01' FROM accounting_year WHERE legacy_id=11");
+                sql.executeUpdate("INSERT INTO voucher_row(voucher_id,accounting_year_id,row_number,project_number,"
+                        + "result_unit_number,debit,crossed,added) SELECT v.id,y.id,0,'P-HIST','R-HIST',1,FALSE,FALSE "
+                        + "FROM voucher v JOIN accounting_year y ON y.id=v.accounting_year_id "
+                        + "WHERE y.legacy_id=11 AND v.number=99");
+            }
+            f.anchor.commit();
+            var other = owner.select(72, 12);
+            other.saveCatalogue(other.catalogue(Kind.PROJECT), null, project);
+            other.saveCatalogue(other.catalogue(Kind.RESULT_UNIT), null, unit);
+            other.saveCatalogue(other.catalogue(Kind.PROJECT), project, null);
+            other.saveCatalogue(other.catalogue(Kind.RESULT_UNIT), unit, null);
+            first = owner.select(71, 11);
+            var active = first;
+            var before = f.snapshot();
+            assertThrows(IllegalArgumentException.class,
+                    () -> active.saveCatalogue(active.catalogue(Kind.PROJECT), project, null));
+            assertThrows(IllegalArgumentException.class,
+                    () -> active.saveCatalogue(active.catalogue(Kind.RESULT_UNIT), unit, null));
+            assertEquals(before, f.snapshot());
+        }
+        try (var owner = new NormalizedApplicationOwner(
+                () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
+                NormalizedApplicationOwnerTest.CLOCK)) {
+            var first = owner.select(71, 11);
+            assertThrows(IllegalArgumentException.class,
+                    () -> first.saveCatalogue(first.catalogue(Kind.PROJECT), project, null));
+            assertThrows(IllegalArgumentException.class,
+                    () -> first.saveCatalogue(first.catalogue(Kind.RESULT_UNIT), unit, null));
+        }
+    }
+
 }

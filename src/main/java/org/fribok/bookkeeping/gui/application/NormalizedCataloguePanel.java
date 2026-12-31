@@ -47,6 +47,8 @@ final class NormalizedCataloguePanel extends JPanel {
         setName("workspace-catalogue");
         kinds.setName("catalogue-kind");
         entries.setName("catalogue-entries");
+        scope.setName("catalogue-scope");
+        status.setName("catalogue-status");
         for (var kind : Kind.values()) kinds.addItem(new Choice(kind));
         var actions = new JPanel();
         for (var item : new JComponent[] {kinds, load, entries, create, edit, remove}) actions.add(item);
@@ -94,6 +96,7 @@ final class NormalizedCataloguePanel extends JPanel {
             var name = new JTextField(original == null ? "" : original.name());
             var description = new JTextField(original == null ? "" : original.description());
             var closed = new JCheckBox(text("closed"), original != null && original.closed());
+            closed.setName("catalogue-field-closed");
             var closeDate = new JTextField(original == null ? "" : Objects.toString(original.closedOn(), ""));
             var form = new JPanel(new GridLayout(0, 2));
             field(form, "key", id);
@@ -129,6 +132,7 @@ final class NormalizedCataloguePanel extends JPanel {
     private static String optional(JTextField field) { return field.getText().isEmpty() ? null : field.getText(); }
     private static void field(JPanel panel, String key, JTextField input) {
         var label = new JLabel(text(key));
+        input.setName("catalogue-field-" + key);
         label.setLabelFor(input);
         panel.add(label);
         panel.add(input);
