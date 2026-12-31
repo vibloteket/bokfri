@@ -45,6 +45,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Changed
+- **CI**: CLI-testet av den byggda JAR-filen använder en tillfällig Java 25-cache och C1-kompilering (#368).
 - **PDF-tester**: Undvik väntan på låsfilen vid upprepade exportförsök i isolerade testdatabaser.
 - **Tester**: Tog bort fasta väntetider för synkrona databasutlösare och kontrollerar nekad omladdning direkt i Swing.
 - **Tester**: Återställnings- och CLI-tester använder isolerade databaskopior. JaCoCo mäter projektets egna paket.
