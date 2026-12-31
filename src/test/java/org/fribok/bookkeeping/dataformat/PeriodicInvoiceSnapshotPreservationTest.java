@@ -464,6 +464,67 @@ class PeriodicInvoiceSnapshotPreservationTest {
         }
     }
 
+    @Test
+    void migratedTemplateAndPendingTextChangeWithoutTouchingIssuedSnapshotsAfterReopen() throws Exception {
+        String url = "jdbc:hsqldb:file:" + directory.resolve("migrated-text") + ";shutdown=true";
+        long id;
+        try (var legacy = legacy(); var normalized = DriverManager.getConnection(url, "sa", "");
+                var ignored = new LegacyState()) {
+            initialize(normalized, 27);
+            var series = periodic();
+            var template = SSInvoice.forPersistence();
+            template.setText("Original ");
+            series.setTemplate(template);
+            addInstallment(series, 30, LocalDate.of(2026, 2, 1), true);
+            addInstallment(series, 10, LocalDate.of(2026, 3, 1), false);
+            addInstallment(series, 20, LocalDate.of(2026, 4, 1), false);
+            series.getInvoices().get(0).setText("Issued");
+            series.getInvoices().get(1).setText("Original ");
+            series.getInvoices().get(2).setText("Original ");
+            seed(legacy, 11, 71, series);
+            new PeriodicInvoiceStagingConverter().convert(legacy, normalized);
+            normalized.commit();
+            normalized.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+            var lifecycle = new NormalizedPeriodicLifecycle(normalized, 71, 11);
+            var source = lifecycle.list().getFirst();
+            id = source.id();
+            var service = new NormalizedMigratedPeriodicText(normalized, 71, 11);
+            var inspected = service.inspect(source);
+            assertThat(inspected.before()).isEqualTo("Original ");
+            assertThat(inspected.slots()).hasSize(2);
+            var plan = service.preview(inspected, "New text");
+            assertThat(lifecycle.list().getFirst()).isEqualTo(source);
+            service.confirm(plan);
+            var updated = lifecycle.list().getFirst();
+            var preservedBefore = source.snapshot().stream().filter(row -> !row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice WHERE") && !row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice_instance WHERE")).toList();
+            var preservedAfter = updated.snapshot().stream().filter(row -> !row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice WHERE") && !row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice_instance WHERE")).toList();
+            assertThat(preservedAfter).isEqualTo(preservedBefore);
+            var issuedBefore = source.snapshot().stream().filter(row -> row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice_instance WHERE") && Integer.valueOf(0).equals(row.get(2))).findFirst().orElseThrow();
+            var issuedAfter = updated.snapshot().stream().filter(row -> row.getFirst().toString()
+                    .startsWith("SELECT * FROM periodic_invoice_instance WHERE") && Integer.valueOf(0).equals(row.get(2))).findFirst().orElseThrow();
+            assertThat(issuedAfter).isEqualTo(issuedBefore);
+            normalized.commit();
+        }
+        try (var normalized = DriverManager.getConnection(url + ";ifexists=true", "sa", "")) {
+            try (var statement = normalized.createStatement(); var rows = statement.executeQuery(
+                    "SELECT row_number,invoice_text FROM periodic_invoice_instance WHERE periodic_invoice_id=" + id + " ORDER BY row_number")) {
+                assertThat(rows.next()).isTrue(); assertThat(rows.getString(2)).isEqualTo("Issued");
+                assertThat(rows.next()).isTrue(); assertThat(rows.getString(2)).isEqualTo("New text");
+                assertThat(rows.next()).isTrue(); assertThat(rows.getString(2)).isEqualTo("New text");
+                assertThat(rows.next()).isFalse();
+            }
+            try (var statement = normalized.createStatement(); var rows = statement.executeQuery(
+                    "SELECT template_invoice_text FROM periodic_invoice WHERE id=" + id)) {
+                assertThat(rows.next()).isTrue(); assertThat(rows.getString(1)).isEqualTo("New text");
+            }
+        }
+    }
+
     private static void addInstallment(SSPeriodicInvoice series, Integer number, LocalDate date, Boolean added) {
         var invoice = SSInvoice.forPersistence();
         invoice.setNumber(number);

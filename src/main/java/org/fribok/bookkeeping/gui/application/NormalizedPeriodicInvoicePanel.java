@@ -10,6 +10,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -27,7 +28,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore.Pending;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
-/** Review and issue one stored installment; never edits a series or books a voucher. */
+/** Review and issue stored installments; narrowly edit reviewed migrated series without booking vouchers. */
 final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseable {
     private record Choice(Pending installment) {
         @Override public String toString() {
@@ -39,6 +40,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
 
     private final JButton manage = new JButton(text("manage"));
     private final JButton shiftMigrated = new JButton(text("shiftmigrated"));
+    private final JButton editMigratedText = new JButton(text("editmigratedtext"));
     private final JTextField date = new JTextField(10);
     private final JComboBox<Choice> pending = new JComboBox<>();
     private final JButton load = new JButton(text("load"));
@@ -78,6 +80,9 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         actions.add(create);
         actions.add(manage);
         actions.add(shiftMigrated);
+        actions.add(editMigratedText);
+        editMigratedText.setName("periodic-edit-migrated-text");
+        editMigratedText.addActionListener(event -> editMigratedText());
         shiftMigrated.setName("periodic-shift-migrated");
         shiftMigrated.addActionListener(event -> shiftMigrated());
         var choices = new JPanel(new BorderLayout(8, 8));
@@ -211,6 +216,73 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         }, true);
     }
 
+    /** Review both the original and proposed text; never changes issued parts or financial rows. */
+    private void editMigratedText() {
+        if (!available()) return;
+        var lease = selection;
+        run(lease::periodicLifecycle, series -> {
+            var choices = series.stream().filter(item -> !item.value().managed() && !item.value().closed())
+                    .map(MigratedChoice::new).toArray(MigratedChoice[]::new);
+            if (choices.length == 0) { status.setText(text("shiftempty")); return; }
+            var chosen = (MigratedChoice) JOptionPane.showInputDialog(this, text("shiftchoose"), text("editmigratedtext"),
+                    JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (chosen == null) { status.setText(text("textcancelled")); return; }
+            if (selection != lease || !available()) return;
+            run(() -> lease.inspectMigratedPeriodicText(chosen.review()), inspected -> {
+                var entry = new JTextArea(inspected.before() == null ? "" : inspected.before(), 8, 55);
+                entry.setName("periodic-migrated-text-entry");
+                var missing = new JCheckBox(text("textmissing"), inspected.before() == null);
+                missing.setName("periodic-migrated-text-null");
+                entry.setEnabled(!missing.isSelected());
+                missing.addActionListener(event -> entry.setEnabled(!missing.isSelected()));
+                var form = new JPanel(new BorderLayout(8, 8));
+                form.add(new JLabel(text("textinput")), BorderLayout.NORTH);
+                form.add(new JScrollPane(entry), BorderLayout.CENTER);
+                form.add(missing, BorderLayout.SOUTH);
+                if (JOptionPane.showConfirmDialog(this, form, text("editmigratedtext"),
+                        JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+                    status.setText(text("textcancelled")); return;
+                }
+                if (selection != lease || !available()) return;
+                var proposed = missing.isSelected() ? null : entry.getText();
+                run(() -> lease.previewMigratedPeriodicText(inspected, proposed), reviewed -> {
+                    var summary = new StringBuilder(text("textconfirm"));
+                    summary.append("\n").append(chosen).append("\n").append(text("textold"))
+                            .append(" ").append(quotedText(reviewed.before())).append("\n")
+                            .append(text("textnew")).append(" ").append(quotedText(reviewed.after()));
+                    summary.append("\n").append(text("textaffected"));
+                    for (var slot : reviewed.slots()) summary.append(" ").append(slot.installment());
+                    var details = new JTextArea(summary.toString(), 12, 65);
+                    details.setName("periodic-migrated-text-review");
+                    details.setEditable(false);
+                    if (JOptionPane.showConfirmDialog(this, new JScrollPane(details), text("editmigratedtext"),
+                            JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+                        status.setText(text("textcancelled")); return;
+                    }
+                    if (selection != lease || !available()) return;
+                    clearList();
+                    run(() -> { lease.confirmMigratedPeriodicText(reviewed); return true; },
+                            ignored -> status.setText(text("textsaved")), false);
+                }, true);
+            }, true);
+        }, true);
+    }
+
+    /** Escape controls so the review distinguishes NULL, empty text, newlines and trailing spaces. */
+    private static String quotedText(String input) {
+        if (input == null) return "<NULL>";
+        var out = new StringBuilder("\"");
+        input.codePoints().forEach(cp -> {
+            if (cp == '\\') out.append("\\\\");
+            else if (cp == '"') out.append("\\\"");
+            else if (Character.isISOControl(cp) || Character.getType(cp) == Character.FORMAT || cp == 0x2028 || cp == 0x2029)
+                out.append(String.format("\\u%04X", cp));
+            else if (cp == ' ') out.append("\\u0020");
+            else out.appendCodePoint(cp);
+        });
+        return out.append('"').toString();
+    }
+
     private void load() {
         if (!available()) return;
         var lease = selection;
@@ -322,6 +394,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         boolean active = available();
         manage.setEnabled(active);
         shiftMigrated.setEnabled(active);
+        editMigratedText.setEnabled(active);
         date.setEnabled(active);
         load.setEnabled(active && !date.getText().isBlank());
         pending.setEnabled(active && pending.getItemCount() > 0);
