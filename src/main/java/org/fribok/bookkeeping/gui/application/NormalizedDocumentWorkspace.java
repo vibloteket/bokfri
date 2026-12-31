@@ -76,6 +76,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedCustomerContactsPanel customerContacts;
     private final NormalizedPeriodicInvoicePanel periodicInvoices;
     private final NormalizedProductDescriptionPanel productDescriptions;
+    private final NormalizedCustomerOrdersPanel customerOrders;
     private final NormalizedRegisterSpreadsheetPanel registerSpreadsheet;
     private final NormalizedPurchaseReceiptPanel purchasing;
     private final NormalizedStockOverviewPanel stockOverview;
@@ -134,6 +135,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
         productDescriptions = new NormalizedProductDescriptionPanel();
         productDescriptions.addPropertyChangeListener("busy", event -> {
+            checkHealth();
+            controls();
+        });
+        customerOrders = new NormalizedCustomerOrdersPanel(this::refreshStockViews);
+        customerOrders.addPropertyChangeListener("busy", event -> {
             checkHealth();
             controls();
         });
@@ -403,6 +409,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         customerContacts.replaceSelection(lease);
         periodicInvoices.replaceSelection(lease);
         productDescriptions.replaceSelection(lease);
+        customerOrders.replaceSelection(lease);
         registerSpreadsheet.replaceSelection(lease);
         purchasing.replaceSelection(lease);
         stockOverview.replaceSelection(lease);
@@ -428,6 +435,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             tabs.addTab(NormalizedCustomerContactsPanel.text("tab"), customerContacts);
             tabs.addTab(SSBundle.getBundle().getString("normalized.periodic.tab"), periodicInvoices);
             tabs.addTab(NormalizedProductDescriptionPanel.text("tab"), productDescriptions);
+            tabs.addTab(NormalizedCustomerOrdersPanel.text("tab"), customerOrders);
             tabs.addTab(NormalizedRegisterSpreadsheetPanel.text("tab"), registerSpreadsheet);
             tabs.addTab(NormalizedPurchaseReceiptPanel.text("tab"), purchasing);
             tabs.addTab(NormalizedStockOverviewPanel.text("tab"), stockOverview);
@@ -468,6 +476,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !supplierContacts.isBusy()
                 && !periodicInvoices.isBusy()
                 && !productDescriptions.isBusy()
+                && !customerOrders.isBusy()
                 && !registerSpreadsheet.isBusy()
                 && !stockOverview.isBusy()
                 && !stockHistory.isBusy()
@@ -502,6 +511,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         customerContacts.replaceSelection(null);
         periodicInvoices.close();
         productDescriptions.replaceSelection(null);
+        customerOrders.replaceSelection(null);
         registerSpreadsheet.replaceSelection(null);
         purchasing.replaceSelection(null);
         stockOverview.replaceSelection(null);
@@ -534,6 +544,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !supplierContacts.isBusy()
                         && !periodicInvoices.isBusy()
                         && !productDescriptions.isBusy()
+                        && !customerOrders.isBusy()
                         && !registerSpreadsheet.isBusy()
                         && !stockOverview.isBusy()
                         && !stockHistory.isBusy()
@@ -552,6 +563,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         customerContacts.setHostAvailable(active);
         periodicInvoices.setHostAvailable(active);
         productDescriptions.setHostAvailable(active);
+        customerOrders.setHostAvailable(active);
         registerSpreadsheet.setHostAvailable(active);
         purchasing.setHostAvailable(active);
         stockOverview.setHostAvailable(active);
