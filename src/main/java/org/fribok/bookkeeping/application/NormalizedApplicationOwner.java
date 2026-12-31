@@ -4,6 +4,11 @@ import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedCatalogue;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Distribution;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template;
+import org.fribok.bookkeeping.dataformat.NormalizedBudgetStore;
+
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
@@ -646,6 +651,110 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     throw failure;
                 }
             }
+        }
+
+        /** Binds the reviewed definitions to the selection that loaded them. */
+        public final class AccountingDefinitionReview {
+            private final List<Template> templates;
+            private final List<Distribution> distributions;
+
+            private AccountingDefinitionReview(List<Template> templates, List<Distribution> distributions) {
+                this.templates = templates;
+                this.distributions = distributions;
+            }
+            public List<Template> templates() { return templates; }
+            public List<Distribution> distributions() { return distributions; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public AccountingDefinitionReview accountingDefinitions() throws SQLException {
+            return readSelection(connection -> {
+                var store = new NormalizedAccountingDefinitions(connection, company.id());
+                return new AccountingDefinitionReview(store.templates(), store.distributions());
+            });
+        }
+
+        public void saveVoucherTemplate(AccountingDefinitionReview review, Template expected, Template draft)
+                throws SQLException {
+            if (review.selection() != this || expected != null && !review.templates().contains(expected)) {
+                throw new IllegalArgumentException("Det granskade mallunderlaget tillhör inte detta val.");
+            }
+            writeSelection(true, connection -> {
+                new NormalizedAccountingDefinitions(connection, company.id()).saveTemplate(expected, draft);
+                return null;
+            });
+        }
+
+        /** Expands only a template reviewed for this selection and still present unchanged. */
+        public NormalizedVoucherTemplate.Applied previewVoucherTemplate(
+                AccountingDefinitionReview review, Template template, java.util.Set<Integer> existingAccounts)
+                throws SQLException {
+            if (review == null || review.selection() != this || !review.templates().contains(template)) {
+                throw new IllegalArgumentException("Den granskade mallen tillhör inte detta val.");
+            }
+            return readSelection(connection -> {
+                if (!new NormalizedAccountingDefinitions(connection, company.id()).templates().contains(template)) {
+                    throw new IllegalArgumentException("Mallen har ändrats. Läs in den igen.");
+                }
+                return NormalizedVoucherTemplate.apply(template, existingAccounts);
+            });
+        }
+
+        /** Expands only a distribution reviewed for this selection and still present unchanged. */
+        public NormalizedAutoDistribution.Applied previewAutoDistribution(
+                AccountingDefinitionReview review, Distribution distribution, NormalizedManualVoucherCommands.Row trigger)
+                throws SQLException {
+            if (review == null || review.selection() != this || !review.distributions().contains(distribution)) {
+                throw new IllegalArgumentException("Den granskade fördelningen tillhör inte detta val.");
+            }
+            return readSelection(connection -> {
+                if (!new NormalizedAccountingDefinitions(connection, company.id()).distributions().contains(distribution)) {
+                    throw new IllegalArgumentException("Fördelningen har ändrats. Läs in den igen.");
+                }
+                return NormalizedAutoDistribution.apply(distribution, trigger);
+            });
+        }
+
+        public void saveAutoDistribution(AccountingDefinitionReview review, Distribution expected, Distribution draft)
+                throws SQLException {
+            if (review.selection() != this || expected != null && !review.distributions().contains(expected)) {
+                throw new IllegalArgumentException("Det granskade konteringsunderlaget tillhör inte detta val.");
+            }
+            writeSelection(true, connection -> {
+                new NormalizedAccountingDefinitions(connection, company.id()).saveDistribution(expected, draft);
+                return null;
+            });
+        }
+
+        /** Budget snapshot bound to the exact active selection. */
+        public final class BudgetReview {
+            private final List<NormalizedBudgetStore.Row> rows;
+            private BudgetReview(List<NormalizedBudgetStore.Row> rows) {
+                this.rows = rows;
+            }
+            public List<NormalizedBudgetStore.Row> rows() { return rows; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads budget rows in the selected company's year. Run off EDT. */
+        public BudgetReview budget() throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new BudgetReview(new NormalizedBudgetStore(
+                        connection, company.id(), year.id()).rows());
+            });
+        }
+
+        /** Replaces a reviewed budget without touching booked accounting. Run off EDT. */
+        public BudgetReview saveBudget(BudgetReview expected,
+                List<NormalizedBudgetStore.Row> rows) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            var draft = List.copyOf(rows);
+            return writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                return new BudgetReview(new NormalizedBudgetStore(
+                        connection, company.id(), year.id()).replace(expected.rows(), draft, year.from(), year.to()));
+            });
         }
 
         /** Single-use expansion review, bound to the exact selected year. */
