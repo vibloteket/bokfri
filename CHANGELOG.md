@@ -46,6 +46,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Kontoborttagning i skyddat format 3-läge**: Granska och ta bort ett oanvänt konto endast i senaste obokförda året; bokföring, momsevidens och referenser i hela databasen blockerar borttagning (#463).
 - **Räkenskapsår i skyddat format 3-läge**: Granska och utöka datumen för det senaste obokförda året utan budget, ingående balans eller momsevidens; välj året på nytt efter ändringen (#463).
 - **Radera oanvänt räkenskapsår i skyddat format 3-läge**: Granska och bekräfta borttagning av senaste obokförda året och dess kontoplan; bokföring, balans, budget, momsevidens eller företagsdokument blockerar (#463).
+- **Borttagning av tomt företag i skyddat format 3-läge**: Granska och ta bort ett företag utan räkenskapsår eller andra företagsposter. Befintliga register, inställningsrader och historik blockerar borttagningen (#463).
 - **Inköp i skyddat format 3-läge**: Skapa en inköpsorder med flera lagerartiklar, ta emot hela ordern eller delar av den och se kvarstående antal per orderrad. Inleveransen bokför ingen faktura.
 - **Leverantörsregister i skyddat format 3-läge**: Skapa en leverantör i valt företag med nummer, namn och frivilliga kontaktuppgifter. Utbetalningsnummer tilldelas automatiskt och leverantörsnummer som redan används i registret eller historiken avvisas (#75).
 - **Periodiska fakturor i skyddat format 3-läge**: Granska en väntande delfaktura och skapa den obokförd med ett valt fakturadatum (#75).
