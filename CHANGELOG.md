@@ -34,6 +34,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Changed
+- **Java**: Bokfri byggs nu med Java 25 LTS och distributionspaketen inkluderar Java 25.
 - **Bygge**: Tog bort IntelliJ:s formulärkompilator och dess oanvända beroenden. Swing-layouten är oförändrad.
 - **Skrivbordsgränssnittet**: Swing-formulären byggs nu direkt i Java i stället för från IntelliJ GUI Designer-filer (#48).
 - **Kundregister i skyddat format 3-läge**: Skapa kunder och redigera identitet, adresser och kundinställningar. Byt kundnummer eller ta bort kunden bara om numret inte används i företagets dokumenthistorik. Sparade dokument ändras inte (#449).

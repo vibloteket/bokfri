@@ -28,7 +28,7 @@
         <version>3.6.2</version>
         <executions>
           <execution>
-            <id>enforce-maven-version</id>
+            <id>enforce-build-requirements</id>
             <goals>
               <goal>enforce</goal>
             </goals>
@@ -37,6 +37,9 @@
                 <requireMavenVersion>
                   <version>[3.6.3,)</version>
                 </requireMavenVersion>
+                <requireJavaVersion>
+                  <version>[25,)</version>
+                </requireJavaVersion>
               </rules>
             </configuration>
           </execution>
@@ -47,8 +50,7 @@
         <artifactId>maven-compiler-plugin</artifactId>
         <version>3.13.0</version>
         <configuration>
-          <source>21</source>
-          <target>21</target>
+          <release>25</release>
           <compilerArgs>
             <arg>-Xlint:deprecation</arg>
             <arg>-Xlint:unchecked</arg>
@@ -554,7 +556,7 @@
           <plugin>
             <groupId>org.jacoco</groupId>
             <artifactId>jacoco-maven-plugin</artifactId>
-            <version>0.8.12</version>
+            <version>0.8.14</version>
             <executions>
               <execution>
                 <id>prepare-agent</id>
