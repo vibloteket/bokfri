@@ -74,6 +74,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final NormalizedVoucherReversalPanel voucherReversal;
     private final NormalizedFinancialReportsPanel reports;
     private final NormalizedOpeningBalancesPanel openingBalances;
+    private final NormalizedAccountingDefinitionsPanel accountingDefinitions = new NormalizedAccountingDefinitionsPanel();
+    private final NormalizedBudgetPanel budget;
     private final NormalizedAccountMaintenancePanel accounts = new NormalizedAccountMaintenancePanel();
     private final NormalizedPlanCataloguePanel planCatalogue = new NormalizedPlanCataloguePanel();
     private final NormalizedPaymentJournalPanel paymentJournals;
@@ -112,6 +114,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal = new NormalizedVoucherReversalPanel();
         reports = new NormalizedFinancialReportsPanel();
         openingBalances = new NormalizedOpeningBalancesPanel();
+        budget = new NormalizedBudgetPanel();
         paymentJournals = new NormalizedPaymentJournalPanel();
         supplierContacts = new NormalizedSupplierContactsPanel();
         stockHistory = new NormalizedStockHistoryPanel(this::refreshStockViews);
@@ -183,9 +186,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             controls();
         });
         openingBalances.addPropertyChangeListener("busy", event -> controls());
+        budget.addPropertyChangeListener("busy", event -> controls());
         accounts.addPropertyChangeListener("busy", event -> controls());
         planCatalogue.addPropertyChangeListener("busy", event -> controls());
         paymentJournals.addPropertyChangeListener("busy", event -> controls());
+        accountingDefinitions.addPropertyChangeListener("busy", event -> controls());
         supplierContacts.addPropertyChangeListener("busy", event -> {
             if (application.isBlocked()) checkHealth();
             else controls();
@@ -652,9 +657,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.replaceSelection(lease);
         reports.replaceSelection(lease);
         openingBalances.replaceSelection(lease);
+        budget.replaceSelection(lease);
         accounts.replaceSelection(lease);
         planCatalogue.replaceSelection(lease);
         paymentJournals.replaceSelection(lease);
+        accountingDefinitions.replaceSelection(lease);
         supplierContacts.replaceSelection(lease);
         customerContacts.replaceSelection(lease);
         periodicInvoices.replaceSelection(lease);
@@ -682,9 +689,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     voucherReversal);
             tabs.addTab(SSBundle.getBundle().getString("normalized.financialreports.tab"), reports);
             tabs.addTab(SSBundle.getBundle().getString("normalized.openingbalances.tab"), openingBalances);
+            tabs.addTab(NormalizedBudgetPanel.text("tab"), budget);
             tabs.addTab(NormalizedAccountMaintenancePanel.text("tab"), accounts);
             tabs.addTab(NormalizedPlanCataloguePanel.text("tab"), planCatalogue);
             tabs.addTab(SSBundle.getBundle().getString("normalized.paymentjournal.tab"), paymentJournals);
+            tabs.addTab(NormalizedAccountingDefinitionsPanel.text("tab"), accountingDefinitions);
             tabs.addTab(NormalizedSupplierContactsPanel.text("tab"), supplierContacts);
             tabs.addTab(NormalizedCustomerContactsPanel.text("tab"), customerContacts);
             tabs.addTab(SSBundle.getBundle().getString("normalized.periodic.tab"), periodicInvoices);
@@ -727,9 +736,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 && !voucherReversal.isBusy()
                 && !reports.isBusy()
                 && !openingBalances.isBusy()
+                && !budget.isBusy()
                 && !accounts.isBusy()
                 && !planCatalogue.isBusy()
                 && !paymentJournals.isBusy()
+                && !accountingDefinitions.isBusy()
                 && !customerContacts.isBusy()
                 && !supplierContacts.isBusy()
                 && !periodicInvoices.isBusy()
@@ -766,9 +777,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.close();
         reports.close();
         openingBalances.close();
+        budget.replaceSelection(null);
         accounts.replaceSelection(null);
         planCatalogue.replaceSelection(null);
         paymentJournals.close();
+        accountingDefinitions.replaceSelection(null);
         supplierContacts.close();
         customerContacts.replaceSelection(null);
         periodicInvoices.close();
@@ -803,9 +816,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                         && !voucherReversal.isBusy()
                         && !reports.isBusy()
                         && !openingBalances.isBusy()
+                        && !budget.isBusy()
                         && !accounts.isBusy()
                         && !planCatalogue.isBusy()
                         && !paymentJournals.isBusy()
+                        && !accountingDefinitions.isBusy()
                         && !customerContacts.isBusy()
                         && !supplierContacts.isBusy()
                         && !periodicInvoices.isBusy()
@@ -826,9 +841,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         voucherReversal.setHostAvailable(active);
         reports.setHostAvailable(active);
         openingBalances.setHostAvailable(active);
+        budget.setHostAvailable(active);
         accounts.setHostAvailable(active);
         planCatalogue.setHostAvailable(active);
         paymentJournals.setHostAvailable(active);
+        accountingDefinitions.setHostAvailable(active);
         supplierContacts.setHostAvailable(active);
         customerContacts.setHostAvailable(active);
         periodicInvoices.setHostAvailable(active);

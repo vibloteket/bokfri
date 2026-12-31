@@ -14,6 +14,9 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ### Added
 - **Kopiera kundkredit i skyddat format 3-läge**: Granska en lagerneutral obokförd kopia som behåller kopplingen till en entydig bokförd faktura och endast skapas inom återstående fordran (#458).
+- **Verifikationsmallar i skyddat format 3-läge**: Granska en mall och lägg till dess konton i ett obokfört utkast utan att skriva över befintliga rader (#462).
+- **Automatkontering i skyddat format 3-läge**: Granska en sparad fördelning och lägg till uttryckliga rader i ett obokfört verifikationsutkast. Resultat med delar av ören avvisas utan avrundning (#462).
+- **Budget i skyddat format 3-läge**: Granska och redigera månadsbudget för valt företag och räkenskapsår utan att skriva i huvudboken (#462).
 - **Fakturatext i migrerade periodiska serier**: Granska och ändra enbart malltexten och matchande, entydigt väntande texter; redan utgivna delar och belopp bevaras (#460).
 - **Egna rapportdefinitioner i skyddat format 3-läge**: Skapa, kopiera, redigera och ta bort rapporter med egna rubriker, kontourval, budgetrader och dimensioner (#461).
 - **Migrerade periodiska serier i skyddat format 3-läge**: Granska och flytta entydigt väntande delfakturors datum framåt utan att skriva om mallar, utfärdade delar eller skapade fakturor (#460).
@@ -37,6 +40,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Projekt och uppslag i skyddat format 3-läge**: Underhåll företagets projekt och resultatenheter samt de gemensamma katalogerna för enheter och betalnings- och leveransvillkor (#464).
 - **Inleveranshistorik i skyddat format 3-läge**: Se sparade inleveranser per inköpsorder, även när ordern är färdig. Äldre inleveranser visas utan gissade orderrader.
 - **Kopiera inköpsorder i skyddat format 3-läge**: Kopiera sparade orderrader till ett osparat utkast utan att föra över gamla inleverans- eller fakturakopplingar (#456).
+- **Konteringsmallar i skyddat format 3-läge**: Underhåll företagets verifikationsmallar och automatkonteringar utan att ändra huvudboken (#462).
 - **Kontoplansmallar i skyddat format 3-läge**: Granska, kopiera, byta namn på och ta bort mallar i den gemensamma katalogen utan att ändra befintliga räkenskapsår (#463).
 - **Kontoborttagning i skyddat format 3-läge**: Granska och ta bort ett oanvänt konto endast i senaste obokförda året; bokföring, momsevidens och referenser i hela databasen blockerar borttagning (#463).
 - **Räkenskapsår i skyddat format 3-läge**: Granska och utöka datumen för det senaste obokförda året utan budget, ingående balans eller momsevidens; välj året på nytt efter ändringen (#463).
@@ -50,6 +54,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Valbar installationsmapp i Windows**: Välj var programmet installeras i MSI-guiden. Uppgraderingar behåller den valda mappen; bokföringsdata ligger kvar på sin vanliga plats (#343).
 
 ### Changed
+- **CI**: CLI-testet av den byggda JAR-filen använder en tillfällig Java 25-cache och C1-kompilering (#368).
 - **PDF-tester**: Undvik väntan på låsfilen vid upprepade exportförsök i isolerade testdatabaser.
 - **Tester**: Tog bort fasta väntetider för synkrona databasutlösare och kontrollerar nekad omladdning direkt i Swing.
 - **Tester**: Återställnings- och CLI-tester använder isolerade databaskopior. JaCoCo mäter projektets egna paket.

@@ -7,6 +7,7 @@ import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Previe
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Project;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Row;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Unit;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template;
 
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.voucher.util.VoucherAmountCellEditor;
@@ -27,6 +28,7 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
@@ -80,6 +82,10 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         }
     }
 
+    private record TemplateChoice(Template value) {
+        @Override public String toString() { return literal(value.name()); }
+    }
+
     private final JTextField date = new JTextField();
     private final JTextField description = new JTextField();
     private final JComboBox<Choice> accounts = new JComboBox<>();
@@ -88,6 +94,8 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
     private final JButton load = new JButton(text("dimensionload"));
     private final JButton add = new JButton(text("add"));
     private final JButton remove = new JButton(text("remove"));
+    private final JButton template = new JButton(text("template"));
+    private final JButton distribute = new JButton(text("distribute"));
     private final JButton preview = new JButton(text("preview"));
     private final JButton post = new JButton(text("post"));
     private final JTextArea status = new JTextArea(5, 70);
@@ -127,6 +135,8 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         load.setName("voucher-create-load");
         add.setName("voucher-create-add");
         remove.setName("voucher-create-remove");
+        template.setName("voucher-create-template");
+        distribute.setName("voucher-create-distribute");
         preview.setName("voucher-create-preview");
         post.setName("voucher-create-post");
         status.setName("voucher-create-status");
@@ -142,6 +152,8 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         actions.add(load);
         actions.add(add);
         actions.add(remove);
+        actions.add(template);
+        actions.add(distribute);
         actions.add(preview);
         actions.add(post);
         JPanel footer = new JPanel(new BorderLayout());
@@ -210,6 +222,8 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
                         model.removeRow(rows.getSelectedRow());
                     }
                 });
+        template.addActionListener(event -> applyTemplate());
+        distribute.addActionListener(event -> distribute());
         preview.addActionListener(event -> preview());
         post.addActionListener(event -> post());
         reset();
@@ -301,6 +315,182 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
                                             ? "nodimensionaccounts"
                                             : "dimensioninstructions"));
                 });
+    }
+
+    /** Materializes a reviewed template into the current draft without posting it. */
+    private void applyTemplate() {
+        if (!available()) return;
+        if (rows.isEditing() && !rows.getCellEditor().stopCellEditing()) return;
+        var selected = selection;
+        var before = rowSnapshot();
+        var beforeDescription = description.getText();
+        var accountsAlreadyInDraft = new java.util.HashSet<Integer>();
+        try {
+            for (var row : before) {
+                if (!(row.get(0) instanceof Choice value)) throw new IllegalArgumentException(text("chooseactiveaccount"));
+                if (value.value() != null) accountsAlreadyInDraft.add(value.value().number());
+            }
+        } catch (IllegalArgumentException failure) {
+            status.setText(text("failed") + " " + failure.getMessage());
+            return;
+        }
+        run(selected::accountingDefinitions, review -> {
+            var choices = review.templates().stream().map(TemplateChoice::new).toArray(TemplateChoice[]::new);
+            if (choices.length == 0) {
+                status.setText(text("notemplates"));
+                return;
+            }
+            var picked = (TemplateChoice) JOptionPane.showInputDialog(this, text("choosetemplate"), text("template"),
+                    JOptionPane.QUESTION_MESSAGE, null, choices, choices[0]);
+            if (picked == null) {
+                status.setText(text("templatecancelled"));
+                return;
+            }
+            if (!available() || selection != selected || !before.equals(rowSnapshot())
+                    || !beforeDescription.equals(description.getText())) {
+                status.setText(text("failed") + " " + text("distributionstale"));
+                return;
+            }
+            run(() -> selected.previewVoucherTemplate(review, picked.value(), accountsAlreadyInDraft), applied -> {
+                try {
+                    var blanks = new ArrayList<Integer>();
+                    for (int i = 0; i < before.size(); i++) {
+                        var row = before.get(i);
+                        if (((Choice) row.get(0)).value() == null && amount(row.get(1)) == null
+                                && amount(row.get(2)) == null && projectKey(row.get(3)) == null
+                                && unitKey(row.get(4)) == null) blanks.add(i);
+                    }
+                    if (model.getRowCount() + Math.max(0, applied.rows().size() - blanks.size()) > 200) {
+                        throw new IllegalArgumentException(text("toomanyrows"));
+                    }
+                    var additions = new ArrayList<Object[]>();
+                    for (var row : applied.rows()) additions.add(tableRow(row));
+                    var summary = new StringBuilder(text("templateconfirm"));
+                    summary.append("\n").append(literal(picked.value().name())).append(" : ")
+                            .append(literal(applied.description()));
+                    for (var row : applied.rows()) summary.append("\n").append(row.account()).append("  ")
+                            .append(row.debit() != null ? text("templatedebit") : text("templatecredit"));
+                    if (JOptionPane.showConfirmDialog(this, summary.toString(), text("template"),
+                            JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+                        status.setText(text("templatecancelled"));
+                        return;
+                    }
+                    if (!available() || selection != selected || !before.equals(rowSnapshot())
+                            || !beforeDescription.equals(description.getText())) {
+                        throw new IllegalArgumentException(text("distributionstale"));
+                    }
+                    description.setText(applied.description() == null ? "" : applied.description());
+                    int n = 0;
+                    for (var addition : additions) {
+                        if (n < blanks.size()) {
+                            for (int column = 0; column < addition.length; column++) model.setValueAt(addition[column], blanks.get(n), column);
+                        } else model.addRow(addition);
+                        n++;
+                    }
+                    status.setText(text("templateadded"));
+                } catch (IllegalArgumentException failure) {
+                    status.setText(text("failed") + " " + failure.getMessage());
+                }
+            });
+        });
+    }
+
+    private java.util.List<java.util.List<Object>> rowSnapshot() {
+        var result = new ArrayList<java.util.List<Object>>();
+        for (int row = 0; row < model.getRowCount(); row++) {
+            var fields = new ArrayList<Object>();
+            for (int column = 0; column < model.getColumnCount(); column++) fields.add(model.getValueAt(row, column));
+            result.add(fields);
+        }
+        return result;
+    }
+
+    /** Materializes a reviewed distribution into the current draft; never posts it. */
+    private void distribute() {
+        if (!available() || rows.getSelectedRow() < 0) return;
+        if (rows.isEditing() && !rows.getCellEditor().stopCellEditing()) return;
+        int index = rows.convertRowIndexToModel(rows.getSelectedRow());
+        final Row trigger;
+        try {
+            trigger = draftRow(index);
+        } catch (IllegalArgumentException failure) {
+            status.setText(text("failed") + " " + failure.getMessage());
+            return;
+        }
+        var selected = selection;
+        run(selected::accountingDefinitions, review -> {
+            var distribution = review.distributions().stream()
+                    .filter(value -> value.number() == trigger.account()).findFirst().orElse(null);
+            if (distribution == null) {
+                status.setText(text("nodistribution"));
+                return;
+            }
+            run(() -> selected.previewAutoDistribution(review, distribution, trigger), applied -> {
+                try {
+                    if (model.getRowCount() + applied.rows().size() > 200) {
+                        throw new IllegalArgumentException(text("toomanyrows"));
+                    }
+                    var additions = new ArrayList<Object[]>();
+                    for (var row : applied.rows()) additions.add(tableRow(row));
+                    var summary = new StringBuilder(text("distributionconfirm"));
+                    summary.append("\n").append(applied.trigger().account()).append("  ")
+                            .append(money(applied.trigger().debit())).append(" / ")
+                            .append(money(applied.trigger().credit()));
+                    for (var row : applied.rows()) {
+                        summary.append("\n").append(row.account()).append("  ")
+                                .append(money(row.debit())).append(" / ").append(money(row.credit()))
+                                .append("  ").append(literal(row.project())).append(" / ").append(literal(row.unit()));
+                    }
+                    if (JOptionPane.showConfirmDialog(this, summary.toString(), text("distribute"),
+                            JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+                        status.setText(text("distributioncancelled"));
+                        return;
+                    }
+                    if (!available() || selection != selected || index >= model.getRowCount()
+                            || !draftRow(index).equals(trigger)) {
+                        throw new IllegalArgumentException(text("distributionstale"));
+                    }
+                    model.setValueAt(applied.trigger().debit(), index, 1);
+                    model.setValueAt(applied.trigger().credit(), index, 2);
+                    for (var row : additions) model.addRow(row);
+                    status.setText(text("distributionadded"));
+                } catch (IllegalArgumentException failure) {
+                    status.setText(text("failed") + " " + failure.getMessage());
+                }
+            });
+        });
+    }
+
+    private Row draftRow(int index) {
+        var choice = model.getValueAt(index, 0);
+        if (!(choice instanceof Choice value) || value.value() == null) {
+            throw new IllegalArgumentException(text("chooseactiveaccount"));
+        }
+        return new Row(value.value().number(), amount(model.getValueAt(index, 1)),
+                amount(model.getValueAt(index, 2)), projectKey(model.getValueAt(index, 3)),
+                unitKey(model.getValueAt(index, 4)));
+    }
+
+    private Object[] tableRow(Row row) {
+        Choice account = null;
+        for (int i = 0; i < accounts.getItemCount(); i++) {
+            var value = accounts.getItemAt(i);
+            if (value.value() != null && value.value().number() == row.account()) account = value;
+        }
+        if (account == null) throw new IllegalArgumentException(text("chooseactiveaccount") + " " + row.account());
+        ProjectChoice project = null;
+        for (int i = 0; i < projects.getItemCount(); i++) {
+            var value = projects.getItemAt(i);
+            if (java.util.Objects.equals(value.value() == null ? null : value.value().number(), row.project())) project = value;
+        }
+        if (project == null) throw new IllegalArgumentException(text("missingdistributiondimension") + " " + row.project());
+        UnitChoice unit = null;
+        for (int i = 0; i < units.getItemCount(); i++) {
+            var value = units.getItemAt(i);
+            if (java.util.Objects.equals(value.value() == null ? null : value.value().number(), row.unit())) unit = value;
+        }
+        if (unit == null) throw new IllegalArgumentException(text("missingdistributiondimension") + " " + row.unit());
+        return new Object[] {account, row.debit(), row.credit(), project, unit};
     }
 
     private void preview() {
@@ -438,6 +628,8 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         load.setEnabled(enabled);
         add.setEnabled(enabled && model.getRowCount() < 200);
         remove.setEnabled(enabled && rows.getSelectedRow() >= 0);
+        template.setEnabled(enabled);
+        distribute.setEnabled(enabled && rows.getSelectedRow() >= 0);
         preview.setEnabled(
                 enabled
                         && !date.getText().isBlank()

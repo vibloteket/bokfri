@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 public final class CliSmokeTest {
     private static Path launcher;
     private static boolean jarLauncher;
+    private static Path aotCache;
     private static Path config;
     private static Path data;
 
@@ -32,6 +33,9 @@ public final class CliSmokeTest {
         Files.createDirectories(data);
 
         try {
+            if (jarLauncher && Boolean.getBoolean("bokfri.smoke.aot")) {
+                aotCache = trainCache(temporary);
+            }
             runReadOnlyAndSelectionFlow();
             runCompanyAndYearCreationFlow(temporary);
             runOpeningBalanceFlow(temporary);
@@ -1340,10 +1344,33 @@ public final class CliSmokeTest {
                 "missing voucher lacks stable error code");
     }
 
+    private static String javaExecutable() {
+        return Path.of(System.getProperty("java.home"), "bin", executable("java")).toString();
+    }
+
+    private static Path trainCache(Path temporary) throws Exception {
+        // Exercise database and PDF startup on a separate demo, leaving the smoke test's data empty.
+        Path training = Files.createDirectory(temporary.resolve("training"));
+        Path cache = training.resolve("cli.aot");
+        Process process = new ProcessBuilder(javaExecutable(), "-XX:AOTCacheOutput=" + cache,
+                "-jar", launcher.toString(), "--config", training.resolve("database.config").toString(),
+                "--data-dir", Files.createDirectory(training.resolve("data")).toString(),
+                "--company-id", "0", "--year-id", "1", "--format", "json", "balance-sheet",
+                "--output", training.resolve("report.pdf").toString()).inheritIO().start();
+        require(process.waitFor() == 0 && Files.isRegularFile(cache) && Files.size(cache) > 0,
+                "CLI AOT cache training failed");
+        return cache;
+    }
+
     private static Result cli(String... arguments) throws Exception {
         List<String> command = new ArrayList<>();
         if (jarLauncher) {
-            command.add(Path.of(System.getProperty("java.home"), "bin", executable("java")).toString());
+            command.add(javaExecutable());
+            if (aotCache != null) {
+                command.add("-XX:TieredStopAtLevel=1");
+                command.add("-XX:AOTMode=on");
+                command.add("-XX:AOTCache=" + aotCache);
+            }
             command.add("-jar");
         }
         command.add(launcher.toString());
