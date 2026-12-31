@@ -43,6 +43,7 @@ import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneratio
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
+import org.fribok.bookkeeping.service.payment.NormalizedUnbookedPaymentDeletion;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
 import org.fribok.bookkeeping.service.stock.NormalizedStockCorrection;
 import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount;
@@ -302,6 +303,41 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     throw failure;
                 }
             }
+        }
+
+        /** Immutable, company/year-bound selection of deletable payments. */
+        public final class PaymentDeletionReview {
+            private final NormalizedPaymentRegistrationService.Direction direction;
+            private final List<NormalizedUnbookedPaymentDeletion.Payment> payments;
+            private PaymentDeletionReview(NormalizedPaymentRegistrationService.Direction direction,
+                    List<NormalizedUnbookedPaymentDeletion.Payment> payments) {
+                this.direction = direction;
+                this.payments = payments;
+            }
+            public List<NormalizedUnbookedPaymentDeletion.Payment> payments() { return payments; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PaymentDeletionReview unbookedPayments(NormalizedPaymentRegistrationService.Direction direction)
+                throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PaymentDeletionReview(direction, new NormalizedUnbookedPaymentDeletion(connection,
+                        company.id(), direction).list(year.from(), year.to()));
+            });
+        }
+
+        public void deleteUnbookedPayment(PaymentDeletionReview review, NormalizedUnbookedPaymentDeletion.Payment payment)
+                throws SQLException {
+            if (review.selection() != this || !review.payments().contains(payment)) {
+                throw new IllegalArgumentException("Betalningen tillhör inte det granskade företagsvalet.");
+            }
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                new NormalizedUnbookedPaymentDeletion(connection, company.id(), review.direction)
+                        .delete(year.from(), year.to(), payment);
+                return null;
+            });
         }
 
         /** Previews the exact journal in this lease without persisting any changes. */
