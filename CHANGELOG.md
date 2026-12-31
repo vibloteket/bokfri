@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Granskade utkastreferenser i tjänstelagret**: Fyra textfält på obokförda, omarkerat utskrivna kundfakturor och krediter kan jämföras och ändras atomärt utan att belopp, lager eller kopplingar skrivs om. Ingen GUI-åtgärd ingår ännu (#458).
 - **Kopiera kundkredit i skyddat format 3-läge**: Granska en lagerneutral obokförd kopia som behåller kopplingen till en entydig bokförd faktura och endast skapas inom återstående fordran (#458).
 - **Hypotetisk momshistorik**: Granska valda sparade täckningspåståenden och möjliga överlapp från ett fryst momsunderlag. Inga påståenden godkänns och ingen bokföring eller periodlåsning utförs (#465).
 - **Verifikationsrättelse via CLI i format 3**: Förhandsgranska eller bokför en länkad återföring med `voucher correct` utan att skriva om originalraderna (#465, #329).

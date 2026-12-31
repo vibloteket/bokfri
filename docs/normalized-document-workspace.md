@@ -184,6 +184,22 @@ one invoice and both added flags together. A stale preview requires a fresh revi
 commit outcome is unknown, the workspace is blocked; reopen and check before retrying.
 This tab does not edit schedules/templates, regenerate installments or change normal startup.
 
+## Draft customer reference service (#458)
+
+The selection-bound reference adapter can review and atomically update only `our_contact_person`,
+`customer_contact_person`, `customer_order_number` and `invoice_text` on an unbooked, unprinted
+customer invoice or credit with a date inside the selected accounting year. It compares document
+identity, customer, year bounds, date, number, original credit link and all four reference values both during review and
+inside a serializable confirmation transaction. A changed, printed, booked, foreign or out-of-year
+document is rejected. Number, credit link, line amounts, accounting, stock, vouchers and print
+metadata are never rewritten. Null and empty values remain distinct. An unknown commit outcome
+blocks the owner; do not retry without checking the database.
+
+This is currently an application adapter, **not a GUI action**. An unset printed flag cannot prove
+that a document has not been exported, sent or otherwise issued; the operator must establish that
+before editing. Preview and confirmation do not provide legal issuance or period-lock guarantees.
+Row/reference GUI integration and other #458 document actions remain separate.
+
 ## Delete a truly empty company (#463)
 
 The workspace company selector offers an explicit review and confirmation for a company with no

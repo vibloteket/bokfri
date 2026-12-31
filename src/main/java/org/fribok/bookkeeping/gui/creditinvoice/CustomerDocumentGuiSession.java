@@ -202,6 +202,14 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
         return new CustomerFinancialEditAdapter(this::open, gate, company, year, kind, id, clock);
     }
 
+    /** Binds narrow reference editing to this selected company/year and stable document ID. */
+    public CustomerReferenceEditAdapter referenceEdit(
+            org.fribok.bookkeeping.service.invoice.NormalizedCustomerReferenceEdit.Kind kind, long id)
+            throws SQLException {
+        requireActive();
+        return new CustomerReferenceEditAdapter(this::open, gate, company, year, kind, id, clock);
+    }
+
     /** Explicit whole-journal planning/posting for this exact company/year selection. */
     public CustomerJournalAdapter journal(CustomerJournalAdapter.Kind kind) throws SQLException {
         requireActive();
