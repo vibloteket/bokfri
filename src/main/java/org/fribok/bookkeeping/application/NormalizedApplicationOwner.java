@@ -212,6 +212,53 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Owner-bound frozen inspection of a migrated template and its pending invoice text. */
+        public final class PeriodicTextInspection {
+            private final org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicText.Inspection value;
+            private PeriodicTextInspection(org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicText.Inspection value) { this.value = value; }
+            public String before() { return value.before(); }
+            public java.util.List<org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Slot> slots() { return value.slots(); }
+            private Selection selection() { return Selection.this; }
+        }
+        /** Single-use confirmed preview, bound to this exact selected company/year. */
+        public final class PeriodicTextReview {
+            private final org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicText.Plan plan;
+            private boolean used;
+            private PeriodicTextReview(org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicText.Plan plan) { this.plan = plan; }
+            public String before() { return plan.inspection().before(); }
+            public String after() { return plan.after(); }
+            public java.util.List<org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift.Slot> slots() { return plan.inspection().slots(); }
+            private Selection selection() { return Selection.this; }
+        }
+        public PeriodicTextInspection inspectMigratedPeriodicText(PeriodicSeriesReview expected) throws SQLException {
+            Objects.requireNonNull(expected, "reviewed series");
+            requirePeriodicReview(expected);
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PeriodicTextInspection(new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicText(
+                        connection, company.id(), year.id()).inspect(expected.value()));
+            });
+        }
+        public PeriodicTextReview previewMigratedPeriodicText(PeriodicTextInspection inspected, String after) throws SQLException {
+            if (inspected == null || inspected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PeriodicTextReview(new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicText(
+                        connection, company.id(), year.id()).preview(inspected.value, after));
+            });
+        }
+        public void confirmMigratedPeriodicText(PeriodicTextReview expected) throws SQLException {
+            if (expected == null || expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            writeSelection(true, connection -> {
+                if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                expected.used = true;
+                yearAccounting(connection, this, company.id());
+                new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicText(connection, company.id(), year.id())
+                        .confirm(expected.plan);
+                return null;
+            });
+        }
+
         public void finishPeriodicSeries(PeriodicSeriesReview expected, boolean delete) throws SQLException {
             requirePeriodicReview(expected);
             writeSelection(true, connection -> {
@@ -786,6 +833,19 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 yearAccounting(connection, this, company.id());
                 new org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance(connection, company.id(), year.id())
                         .save(expected, number, description);
+                return null;
+            });
+        }
+
+        public void deleteAccount(AccountReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account expected) throws SQLException {
+            if (review == null || review.selection() != this || !review.accounts().contains(expected)) {
+                throw new IllegalArgumentException("Kontot tillhör inte det granskade företagsvalet.");
+            }
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                new org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance(connection, company.id(), year.id())
+                        .delete(expected);
                 return null;
             });
         }
