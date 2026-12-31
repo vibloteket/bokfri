@@ -39,4 +39,82 @@ class NormalizedAccountMaintenanceTest {
             assertEquals("New account", accounts.stream().filter(a -> a.number() == 3999).findFirst().orElseThrow().description());
         }
     }
+    @Test
+    void deletesOnlyUnreferencedAccountsInUnpostedYearAndSurvivesReopen(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("delete-account");
+        var clock = NormalizedApplicationOwnerTest.CLOCK;
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(url);
+                var owner = new NormalizedApplicationOwner(f::open, clock)) {
+            var active = owner.select(71, 11);
+            var before = f.snapshot();
+            active.saveAccount(active.accountDefinitions(), null, 3999, "Temporary");
+            var review = active.accountDefinitions();
+            var account = review.accounts().stream().filter(a -> a.number() == 3999).findFirst().orElseThrow();
+            active.deleteAccount(review, account);
+            assertEquals(before, f.snapshot());
+            assertThrows(IllegalArgumentException.class, () -> active.deleteAccount(review, account));
+            var other = owner.select(72, 12);
+            assertThrows(IllegalArgumentException.class, () -> other.deleteAccount(review, account));
+        }
+        try (var owner = new NormalizedApplicationOwner(
+                () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""), clock)) {
+            assertTrue(owner.select(71, 11).accountDefinitions().accounts().stream().noneMatch(a -> a.number() == 3999));
+        }
+    }
+
+    @Test
+    void referencedAndPostedAccountsAreProtectedAndLateForeignKeyFailureRollsBack() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            var active = owner.select(71, 11);
+            active.saveAccount(active.accountDefinitions(), null, 3999, "Temporary");
+            var review = active.accountDefinitions();
+            var account = review.accounts().stream().filter(a -> a.number() == 3999).findFirst().orElseThrow();
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("INSERT INTO company_default_account(company_id,account_type,account_number) "
+                        + "SELECT id,'TEST',3999 FROM company WHERE legacy_id=72");
+            }
+            f.anchor.commit();
+            var referenced = f.snapshot();
+            assertThrows(IllegalArgumentException.class, () -> active.deleteAccount(review, account));
+            assertEquals(referenced, f.snapshot());
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("DELETE FROM company_default_account WHERE account_type='TEST'");
+                sql.executeUpdate("INSERT INTO auto_distribution(company_id,number,description) "
+                        + "SELECT id,3999,'Other company' FROM company WHERE legacy_id=72");
+            }
+            f.anchor.commit();
+            assertThrows(IllegalArgumentException.class, () -> active.deleteAccount(review, account));
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("DELETE FROM auto_distribution WHERE number=3999");
+                sql.executeUpdate("CREATE TABLE account_test_lock(account_key BIGINT REFERENCES account(id))");
+                sql.executeUpdate("INSERT INTO account_test_lock(account_key) VALUES(" + account.id() + ")");
+            }
+            f.anchor.commit();
+            var locked = f.snapshot();
+            assertThrows(java.sql.SQLException.class, () -> active.deleteAccount(review, account));
+            assertEquals(locked, f.snapshot());
+            try (var sql = f.anchor.createStatement()) { sql.executeUpdate("DROP TABLE account_test_lock"); }
+            f.anchor.commit();
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("INSERT INTO accounting_year(legacy_id,company_id,starts_on,ends_on) "
+                        + "SELECT 99,id,DATE '2027-01-01',DATE '2027-12-31' FROM company WHERE legacy_id=71");
+            }
+            f.anchor.commit();
+            var historical = f.snapshot();
+            assertThrows(IllegalArgumentException.class, () -> active.deleteAccount(review, account));
+            assertEquals(historical, f.snapshot());
+            try (var sql = f.anchor.createStatement()) { sql.executeUpdate("DELETE FROM accounting_year WHERE legacy_id=99"); }
+            f.anchor.commit();
+            var commands = active.vouchers();
+            var draft = new NormalizedManualVoucherCommands.Draft(java.time.LocalDate.of(2026, 6, 15), "Posted",
+                    java.util.List.of(new NormalizedManualVoucherCommands.Row(1930, new java.math.BigDecimal("10"), null),
+                            new NormalizedManualVoucherCommands.Row(3010, null, new java.math.BigDecimal("10"))));
+            commands.post(commands.preview(draft));
+            var posted = f.snapshot();
+            assertThrows(IllegalArgumentException.class, () -> active.deleteAccount(review, account));
+            assertEquals(posted, f.snapshot());
+        }
+    }
+
 }
