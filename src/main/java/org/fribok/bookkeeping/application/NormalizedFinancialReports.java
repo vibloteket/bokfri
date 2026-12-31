@@ -373,6 +373,18 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         return writeOwnReport(store -> store.create(selection.company().id(), draft));
     }
 
+    /** Creates a copy only while the reviewed company-owned source still matches. */
+    public NormalizedOwnReportStore.Definition copyOwnReport(NormalizedOwnReportStore.Definition expected,
+            NormalizedOwnReportStore.Draft draft) throws SQLException {
+        return writeOwnReport(store -> {
+            int company = selection.company().id();
+            if (store.find(company, expected.summary().id()).filter(expected::equals).isEmpty()) {
+                throw new SQLException("Rapportdefinitionen har ändrats. Läs in den igen.");
+            }
+            return store.create(company, draft);
+        });
+    }
+
     /** Replaces a definition only if its full persisted graph still matches. */
     public NormalizedOwnReportStore.Definition replaceOwnReport(NormalizedOwnReportStore.Definition expected,
             NormalizedOwnReportStore.Draft draft) throws SQLException {

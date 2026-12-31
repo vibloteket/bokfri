@@ -36,6 +36,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -114,11 +115,11 @@ class BokfriCliRevenueReportTest {
                 assertThat(json.path("selection").path("companyName").asText())
                         .isEqualTo("Revenue selected company");
                 byte[] original = Files.readAllBytes(pdf);
-                assertThat(execute(args).code()).isEqualTo(1);
+                assertThat(repeatExport(data, args).code()).isEqualTo(1);
                 assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                 List<String> overwrite = new ArrayList<>(List.of(args));
                 overwrite.add("--overwrite");
-                Result overwritten = execute(overwrite.toArray(String[]::new));
+                Result overwritten = repeatExport(data, overwrite.toArray(String[]::new));
                 assertThat(overwritten.code()).as(overwritten.error()).isZero();
                 assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                 assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -226,10 +227,10 @@ class BokfriCliRevenueReportTest {
                         assertThat(json.path("selection").path("companyName").asText())
                                 .isEqualTo("Selected balance company");
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                         args.add("--overwrite");
-                        Result overwritten = execute(args.toArray(String[]::new));
+                        Result overwritten = repeatExport(data, args.toArray(String[]::new));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -273,10 +274,10 @@ class BokfriCliRevenueReportTest {
                         var json = new ObjectMapper().readTree(result.output());
                         assertThat(json.path("count").asInt()).isEqualTo(company == selected ? 1 : 0);
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                         args.add("--overwrite");
-                        Result overwritten = execute(args.toArray(String[]::new));
+                        Result overwritten = repeatExport(data, args.toArray(String[]::new));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -342,10 +343,10 @@ class BokfriCliRevenueReportTest {
                     if (normalized) {
                         assertThat(text).isEqualTo(expected.get(kind + context[0]));
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                         args.add("--overwrite");
-                        Result overwritten = execute(args.toArray(String[]::new));
+                        Result overwritten = repeatExport(data, args.toArray(String[]::new));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -657,10 +658,10 @@ class BokfriCliRevenueReportTest {
                         if (normalized) {
                             assertThat(text).isEqualTo(expected.get(key));
                             byte[] original = Files.readAllBytes(pdf);
-                            assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                            assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                             assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                             args.add("--overwrite");
-                            Result overwritten = execute(args.toArray(String[]::new));
+                            Result overwritten = repeatExport(data, args.toArray(String[]::new));
                             assertThat(overwritten.code()).as(overwritten.error()).isZero();
                             assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                             assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -731,10 +732,10 @@ class BokfriCliRevenueReportTest {
                     if (normalized) {
                         assertThat(text).isEqualTo(expected.get(key));
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args.toArray(String[]::new)).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args.toArray(String[]::new)).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
                         args.add("--overwrite");
-                        Result overwritten = execute(args.toArray(String[]::new));
+                        Result overwritten = repeatExport(data, args.toArray(String[]::new));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -790,9 +791,9 @@ class BokfriCliRevenueReportTest {
                     if (normalized) {
                         assertThat(content).isEqualTo(expected.get(key));
                         byte[] original = Files.readAllBytes(pdf);
-                        assertThat(execute(args).code()).isEqualTo(1);
+                        assertThat(repeatExport(data, args).code()).isEqualTo(1);
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                        Result overwritten = execute(concat(args, "--overwrite"));
+                        Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                         assertThat(overwritten.code()).as(overwritten.error()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -874,11 +875,11 @@ class BokfriCliRevenueReportTest {
                         if (normalized) {
                             assertThat(content).isEqualTo(expected.get(key));
                             byte[] original = Files.readAllBytes(pdf);
-                            Result refused = execute(args);
+                            Result refused = repeatExport(data, args);
                             assertThat(refused.code()).isEqualTo(1);
                             assertThat(refused.error()).contains("OUTPUT_EXISTS");
                             assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                            Result overwritten = execute(concat(args, "--overwrite"));
+                            Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                             assertThat(overwritten.code()).as(overwritten.error()).isZero();
                             assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                             assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -945,11 +946,11 @@ class BokfriCliRevenueReportTest {
                         if (normalized) {
                             assertThat(content).isEqualTo(expected.get(key));
                             byte[] original = Files.readAllBytes(pdf);
-                            Result refused = execute(args);
+                            Result refused = repeatExport(data, args);
                             assertThat(refused.code()).isEqualTo(1);
                             assertThat(refused.error()).contains("OUTPUT_EXISTS");
                             assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                            Result overwritten = execute(concat(args, "--overwrite"));
+                            Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                             assertThat(overwritten.code()).as(overwritten.error()).isZero();
                             assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                             assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -1038,9 +1039,9 @@ class BokfriCliRevenueReportTest {
                 if (normalized) {
                     assertThat(content).isEqualTo(expected.get(language));
                     byte[] original = Files.readAllBytes(pdf);
-                    assertThat(execute(args).code()).isEqualTo(1);
+                    assertThat(repeatExport(data, args).code()).isEqualTo(1);
                     assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                    Result overwritten = execute(concat(args, "--overwrite"));
+                    Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                     assertThat(overwritten.code()).as(overwritten.error()).isZero();
                     assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                     assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -1274,11 +1275,11 @@ class BokfriCliRevenueReportTest {
                 if (normalized) {
                     assertThat(content).isEqualTo(expected.get(yearId));
                     byte[] original = Files.readAllBytes(pdf);
-                    Result refused = execute(args);
+                    Result refused = repeatExport(data, args);
                     assertThat(refused.code()).isEqualTo(1);
                     assertThat(refused.error()).contains("OUTPUT_EXISTS");
                     assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                    Result overwritten = execute(concat(args, "--overwrite"));
+                    Result overwritten = repeatExport(data, concat(args, "--overwrite"));
                     assertThat(overwritten.code()).as(overwritten.error()).isZero();
                     assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                     assertThat(SSDB.getInstance().getCurrentYear()).isNull();
@@ -1395,11 +1396,11 @@ class BokfriCliRevenueReportTest {
                         assertThat(textual.output()).isEqualTo(expectedText.get(key));
                         assertThat(content).isEqualTo(expectedPdfs.get(key));
                         byte[] original = Files.readAllBytes(pdf);
-                        Result refused = execute(export);
+                        Result refused = repeatExport(data, export);
                         assertThat(refused.code()).isEqualTo(1);
                         assertThat(refused.error()).contains("OUTPUT_EXISTS");
                         assertThat(Files.readAllBytes(pdf)).isEqualTo(original);
-                        assertThat(execute(concat(export, "--overwrite")).code()).isZero();
+                        assertThat(repeatExport(data, concat(export, "--overwrite")).code()).isZero();
                         assertThat(SSDB.getInstance().getCurrentCompany()).isNull();
                         assertThat(SSDB.getInstance().getCurrentYear()).isNull();
                     } else {
@@ -1579,6 +1580,31 @@ class BokfriCliRevenueReportTest {
         row.setUnitprice(new BigDecimal(price));
         row.setQuantity(1);
         invoice.getRows().add(row);
+    }
+
+    /**
+     * Only the refusal/overwrite retries use this path. The original export, migrations and
+     * journal tests keep normal locking. The private copy has a single user, so avoid HSQLDB's
+     * 100 ms lock-file release wait, not the CLI's actual open, rollback or shutdown.
+     */
+    private Result repeatExport(Path data, String... arguments) throws Exception {
+        assertThat(data.getParent()).isEqualTo(temporaryDirectory);
+        assertThat(arguments).startsWith("--data-dir", data.toString()).doesNotContain("--commit");
+        Path properties = data.resolve("db/JFSDB.properties");
+        assertThat(data.resolve("db/JFSDB.lck")).doesNotExist();
+        String option = "\nhsqldb.lock_file=false\n";
+        Files.writeString(properties, option, StandardOpenOption.APPEND);
+        try {
+            return execute(arguments);
+        } finally {
+            // HSQLDB rewrites properties on shutdown. A refusal before open must not leave
+            // our option behind for the next command or replace a new transaction timestamp.
+            String current = Files.readString(properties, StandardCharsets.ISO_8859_1);
+            if (current.endsWith(option)) {
+                Files.writeString(properties, current.substring(0, current.length() - option.length()),
+                        StandardCharsets.ISO_8859_1);
+            }
+        }
     }
 
     private Result execute(String... arguments) {

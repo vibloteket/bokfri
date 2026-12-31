@@ -46,6 +46,7 @@ import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceC
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.payment.NormalizedUnbookedPaymentDeletion;
+import org.fribok.bookkeeping.service.payment.NormalizedUnbookedPaymentEdit;
 import org.fribok.bookkeeping.service.purchase.NormalizedReceiptInvoicePreview;
 import org.fribok.bookkeeping.service.stock.NormalizedStockCorrection;
 import org.fribok.bookkeeping.service.stock.NormalizedInventoryCount;
@@ -410,6 +411,107 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Single-use edit proposal bound to its company, year and exact payment graph. */
+        public final class PaymentEditReview {
+            private final NormalizedUnbookedPaymentEdit.Proposal proposal;
+            private boolean used;
+            private PaymentEditReview(NormalizedUnbookedPaymentEdit.Proposal proposal) { this.proposal = proposal; }
+            public NormalizedPaymentRegistrationService.Preview payment() { return proposal.payment(); }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public NormalizedPaymentRegistrationService.Draft unbookedPaymentInput(PaymentDeletionReview review,
+                NormalizedUnbookedPaymentDeletion.Payment source) throws SQLException {
+            requireReviewedPayment(review, source);
+            return readSelection(connection -> paymentEditor(connection, review.direction).input(source));
+        }
+
+        public PaymentEditReview previewUnbookedPaymentEdit(PaymentDeletionReview review,
+                NormalizedUnbookedPaymentDeletion.Payment source, NormalizedPaymentRegistrationService.Draft draft)
+                throws SQLException {
+            requireReviewedPayment(review, source);
+            return readSelection(connection -> new PaymentEditReview(paymentEditor(connection, review.direction)
+                    .preview(source, draft)));
+        }
+
+        public void confirmUnbookedPaymentEdit(PaymentEditReview expected) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            writeSelection(true, connection -> {
+                if (expected.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                expected.used = true;
+                yearAccounting(connection, this, company.id());
+                paymentEditor(connection, expected.proposal.draft().direction()).confirm(expected.proposal);
+                return null;
+            });
+        }
+
+        private void requireReviewedPayment(PaymentDeletionReview review, NormalizedUnbookedPaymentDeletion.Payment source) {
+            if (review.selection() != this || !review.payments().contains(source)) {
+                throw new IllegalArgumentException("Betalningen tillhör inte det granskade företagsvalet.");
+            }
+        }
+
+        private NormalizedUnbookedPaymentEdit paymentEditor(Connection connection,
+                NormalizedPaymentRegistrationService.Direction direction) throws SQLException {
+            yearAccounting(connection, this, company.id());
+            return new NormalizedUnbookedPaymentEdit(connection, clock, company.id(), year.id(), year.from(), year.to(), direction);
+        }
+
+        /** Selection-bound list of payments with no difference or a supported bank fee. */
+        public final class BankFeeListReview {
+            private final NormalizedPaymentRegistrationService.Direction direction;
+            private final List<org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry> entries;
+            private BankFeeListReview(NormalizedPaymentRegistrationService.Direction direction,
+                    List<org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry> entries) {
+                this.direction = direction; this.entries = List.copyOf(entries);
+            }
+            public List<org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry> entries() { return entries; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public final class BankFeeChangeReview {
+            private final NormalizedPaymentRegistrationService.Direction direction;
+            private final org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Proposal proposal;
+            private boolean used;
+            private BankFeeChangeReview(NormalizedPaymentRegistrationService.Direction direction,
+                    org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Proposal proposal) {
+                this.direction = direction; this.proposal = proposal;
+            }
+            public org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Proposal proposal() { return proposal; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public BankFeeListReview unbookedBankFees(NormalizedPaymentRegistrationService.Direction direction) throws SQLException {
+            return readSelection(connection -> new BankFeeListReview(direction, bankFees(connection, direction).list()));
+        }
+
+        public BankFeeChangeReview previewBankFee(BankFeeListReview review,
+                org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee.Entry entry,
+                Integer expenseAccount, java.math.BigDecimal amount) throws SQLException {
+            if (review == null || review.selection() != this || !review.entries().contains(entry)) {
+                throw new IllegalArgumentException("Betalningen tillhör inte det granskade företagsvalet.");
+            }
+            return readSelection(connection -> new BankFeeChangeReview(review.direction,
+                    bankFees(connection, review.direction).preview(entry, expenseAccount, amount)));
+        }
+
+        public void confirmBankFee(BankFeeChangeReview review) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            writeSelection(true, connection -> {
+                if (review.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                review.used = true;
+                bankFees(connection, review.direction).confirm(review.proposal);
+                return null;
+            });
+        }
+
+        private org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee bankFees(
+                Connection connection, NormalizedPaymentRegistrationService.Direction direction) throws SQLException {
+            yearAccounting(connection, this, company.id());
+            return new org.fribok.bookkeeping.service.payment.NormalizedUnbookedBankFee(
+                    connection, company.id(), year.id(), year.from(), year.to(), direction);
+        }
+
         /** Previews the exact journal in this lease without persisting any changes. */
         public PaymentJournalPreview previewPaymentJournal(NormalizedPaymentJournalService.Direction direction,
                 LocalDate from, LocalDate to) throws SQLException {
@@ -499,6 +601,44 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Editable contact settings; legal identity, tax and financial defaults are untouched. */
+        public record CompanyContact(String person, String phone, String email, String website) {}
+
+        public final class CompanyContactReview {
+            private final CompanyContact contact;
+            private CompanyContactReview(CompanyContact contact) { this.contact = contact; }
+            public CompanyContact contact() { return contact; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public CompanyContactReview companyContact() throws SQLException {
+            return readSelection(connection -> new CompanyContactReview(readCompanyContact(connection)));
+        }
+
+        public void saveCompanyContact(CompanyContactReview expected, CompanyContact input) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            Objects.requireNonNull(input);
+            var draft = new CompanyContact(companyText(input.person(), 255), companyText(input.phone(), 255),
+                    companyText(input.email(), 1024), companyText(input.website(), 4096));
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                if (!expected.contact().equals(readCompanyContact(connection))) {
+                    throw new IllegalArgumentException("Företagets kontaktuppgifter har ändrats. Läs in dem igen.");
+                }
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET contact_person=?,phone=?,email=?,web_address=? WHERE legacy_id=?
+                        """)) {
+                    update.setString(1, draft.person());
+                    update.setString(2, draft.phone());
+                    update.setString(3, draft.email());
+                    update.setString(4, draft.website());
+                    update.setInt(5, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
         /** Catalogue review bound to the exact active selection. */
         public final class CatalogueReview {
             private final NormalizedCatalogue.Kind kind;
@@ -525,6 +665,94 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 new NormalizedCatalogue(connection, company.id()).save(review.kind, expected, next);
                 return null;
             });
+        }
+
+        private CompanyContact readCompanyContact(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT contact_person,phone,email,web_address FROM company WHERE legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected company no longer exists");
+                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4));
+                }
+            }
+        }
+
+        /** Company/year-bound review of account definitions. */
+        public final class AccountReview {
+            private final List<org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account> accounts;
+            private AccountReview(List<org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account> accounts) {
+                this.accounts = accounts;
+            }
+            public List<org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account> accounts() { return accounts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public AccountReview accountDefinitions() throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new AccountReview(new org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance(
+                        connection, company.id(), year.id()).list());
+            });
+        }
+
+        public void saveAccount(AccountReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account expected,
+                int number, String description) throws SQLException {
+            if (review.selection() != this || expected != null && !review.accounts().contains(expected)) {
+                throw new IllegalArgumentException("Kontot tillhör inte det granskade företagsvalet.");
+            }
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                new org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance(connection, company.id(), year.id())
+                        .save(expected, number, description);
+                return null;
+            });
+        }
+
+        /** Binds a reviewed global plan catalogue to the active company/year selection. */
+        public final class PlanCatalogueReview {
+            private final List<org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan> plans;
+            private PlanCatalogueReview(List<org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan> plans) {
+                this.plans = plans;
+            }
+            public List<org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan> plans() { return plans; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PlanCatalogueReview planCatalogue() throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PlanCatalogueReview(new org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance(connection).list());
+            });
+        }
+
+        public int copyPlanTemplate(PlanCatalogueReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan source, String name) throws SQLException {
+            requireReviewedPlan(review, source);
+            return writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                return new org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance(connection).copy(source, name);
+            });
+        }
+
+        public void changePlanTemplate(PlanCatalogueReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan source, String name) throws SQLException {
+            requireReviewedPlan(review, source);
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                var store = new org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance(connection);
+                if (name == null) store.delete(source); else store.rename(source, name);
+                return null;
+            });
+        }
+
+        private void requireReviewedPlan(PlanCatalogueReview review,
+                org.fribok.bookkeeping.dataformat.NormalizedPlanCatalogueMaintenance.Plan plan) {
+            if (review.selection() != this || !review.plans().contains(plan)) {
+                throw new IllegalArgumentException("Kontoplansmallen tillhör inte det granskade valet.");
+            }
         }
 
         /** Lists open orders from the guarded purchasing workflow. Run off EDT. */
