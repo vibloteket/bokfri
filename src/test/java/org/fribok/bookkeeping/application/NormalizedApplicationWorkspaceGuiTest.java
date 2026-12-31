@@ -758,6 +758,72 @@ class NormalizedApplicationWorkspaceGuiTest {
     }
 
     @Test
+    void tendersGuiSavesEditsCopiesAndConfirmsDeletion() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(); var ui = new Host(f)) {
+            NormalizedApplicationCustomerOrdersTest.seed(f);
+            ready(ui);
+            apply(ui, 71, 11);
+            loaded(ui, 71, 1);
+            edt(() -> {
+                ((JTabbedPane) find(ui.workspace, "workspace-documents"))
+                        .setSelectedComponent(find(ui.workspace, "workspace-tenders"));
+                click(ui.workspace, "tenders-new");
+                text(ui.workspace, "tenders-customer", "C1");
+                var table = (JTable) find(ui.workspace, "tenders-rows");
+                table.setValueAt("ITEM", 0, 0);
+                table.setValueAt("Artikelrad", 0, 1);
+                table.setValueAt("1,25", 0, 2);
+                table.setValueAt("10,75", 0, 3);
+                return null;
+            });
+            confirmTender(ui, "save", JOptionPane.OK_OPTION);
+            waitForTenderStatus(ui, "Offert 1 sparades");
+            openFirstTender(ui);
+            edt(() -> {
+                ((JTextArea) find(ui.workspace, "tenders-notes")).setText("Ändrad offerttext");
+                return null;
+            });
+            confirmTender(ui, "save", JOptionPane.OK_OPTION);
+            waitForTenderStatus(ui, "Offert 1 sparades");
+            openFirstTender(ui);
+            confirmTender(ui, "copy", JOptionPane.OK_OPTION);
+            waitForTenderStatus(ui, "Offert 2 skapades som kopia");
+            assertEquals("Ändrad offerttext", f.value("SELECT sale_text FROM tender WHERE number=2"));
+            openFirstTender(ui);
+            confirmTender(ui, "delete", JOptionPane.CANCEL_OPTION);
+            assertEquals("2", f.value("SELECT COUNT(*) FROM tender"));
+            confirmTender(ui, "delete", JOptionPane.OK_OPTION);
+            waitForTenderStatus(ui, "Offert 2 togs bort");
+            assertEquals("1", f.value("SELECT COUNT(*) FROM tender"));
+        }
+    }
+
+    private static void openFirstTender(Host ui) throws Exception {
+        edt(() -> { click(ui.workspace, "tenders-load"); return null; });
+        waitFor(() -> edt(() -> find(ui.workspace, "tenders-choice").isEnabled()));
+        edt(() -> {
+            ((JComboBox<?>) find(ui.workspace, "tenders-choice")).setSelectedIndex(0);
+            click(ui.workspace, "tenders-open");
+            return null;
+        });
+        waitFor(() -> edt(() -> find(ui.workspace, "tenders-save").isEnabled()));
+    }
+
+    private static void confirmTender(Host ui, String action, int option) throws Exception {
+        edt(() -> {
+            SwingUtilities.invokeLater(() -> click(ui.workspace, "tenders-" + action));
+            return null;
+        });
+        waitFor(() -> edt(() -> articleDeletionDialog(ui) != null));
+        edt(() -> { articleDeletionDialog(ui).setValue(option); return null; });
+        waitFor(() -> edt(() -> articleDeletionDialog(ui) == null));
+    }
+
+    private static void waitForTenderStatus(Host ui, String prefix) throws Exception {
+        waitFor(() -> edt(() -> ((JTextArea) find(ui.workspace, "tenders-status")).getText().startsWith(prefix)));
+    }
+
+    @Test
     void customerOrdersGuiConfirmsMultiRowDraftAndShowsLinkedOrderReadOnly() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture(); var ui = new Host(f)) {
             NormalizedApplicationCustomerOrdersTest.seed(f);

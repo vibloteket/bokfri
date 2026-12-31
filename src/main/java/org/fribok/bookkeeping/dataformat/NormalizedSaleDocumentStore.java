@@ -436,7 +436,7 @@ public final class NormalizedSaleDocumentStore {
     }
 
     /** Exact detached comparison of the persisted header, addresses, accounts and ordered rows. */
-    public static List<Object> orderSnapshot(SSOrder order) {
+    public static List<Object> saleSnapshot(SSSale order) {
         List<Object> snapshot = new ArrayList<>(values(order));
         snapshot.add(addressValues(order.getInvoiceAddress()));
         snapshot.add(addressValues(order.getDeliveryAddress()));

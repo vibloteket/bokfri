@@ -5,19 +5,15 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 
-import org.fribok.bookkeeping.dataformat.NormalizedAccountingReader;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore.Stored;
 
 import se.swedsoft.bookkeeping.data.SSOrder;
-import se.swedsoft.bookkeeping.data.SSProduct;
 import se.swedsoft.bookkeeping.data.base.SSSaleRow;
-import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
 
 /** Company-scoped order maintenance over the normalized sale-document store. */
 public final class NormalizedCustomerOrders {
@@ -48,7 +44,7 @@ public final class NormalizedCustomerOrders {
             for (int i = 0; i < order.getRows().size(); i++) lines.add(line(i, order.getRows().get(i)));
             draft = new Draft(order.getLocalDate(), order.getCustomerNr(), order.getYourOrderNumber(),
                     order.getEstimatedDelivery(), order.getText(), lines);
-            snapshot = NormalizedSaleDocumentStore.orderSnapshot(order);
+            snapshot = NormalizedSaleDocumentStore.saleSnapshot(order);
         }
 
         public Header header() { return header; }
@@ -92,34 +88,10 @@ public final class NormalizedCustomerOrders {
     /** Assigns the next company order number and saves the document together with all rows. */
     public Header create(Draft draft) throws SQLException {
         requireTransaction();
-        if (draft.customer() == null || draft.customer().isBlank()) throw invalid("Ange ett kundnummer.");
-        var customers = registers.getCustomers(company).stream()
-                .filter(customer -> draft.customer().equals(customer.getNumber())).toList();
-        if (customers.size() != 1) throw invalid("Kundnumret saknas eller är inte unikt i företaget.");
-        var customer = customers.getFirst();
-        var defaults = new NormalizedAccountingReader().companies(connection).stream()
-                .filter(value -> value.getId() == company).findFirst().orElseThrow();
         var order = SSOrder.forPersistence();
         order.setNumber(nextNumber());
-        order.setCustomerNr(customer.getNumber());
-        order.setCustomerName(customer.getName());
-        order.setYourContactPerson(customer.getYourContactPerson());
-        order.setOurContactPerson(customer.getOurContactPerson() == null ? defaults.getContactPerson()
-                : customer.getOurContactPerson());
-        order.setInvoiceAddress(customer.getInvoiceAddress());
-        order.setDeliveryAddress(customer.getDeliveryAddress());
-        order.setPaymentTerm(customer.getPaymentTerm() == null ? defaults.getPaymentTerm() : customer.getPaymentTerm());
-        order.setDeliveryTerm(customer.getDeliveryTerm());
-        order.setDeliveryWay(customer.getDeliveryWay());
-        var currency = customer.getStoredInvoiceCurrency() == null ? defaults.getCurrency() : customer.getStoredInvoiceCurrency();
-        order.setCurrency(currency);
-        order.setCurrencyRate(currency == null ? null : currency.getExchangeRate());
-        order.setDelayInterest(defaults.getDelayInterest());
-        order.setStoredTaxRates(defaults.getTaxRate1(), defaults.getTaxRate2(), defaults.getTaxRate3());
-        order.setDefaultAccounts(defaults.getDefaultAccounts());
-        order.setTaxFree(customer.getTaxFree());
-        order.setEuSaleCommodity(customer.getEuSaleCommodity());
-        order.setEuSaleYhirdPartCommodity(customer.getEuSaleYhirdPartCommodity());
+        var customer = SaleDraftSupport.populateCustomer(connection, company, registers, order, draft.customer());
+        order.setCurrencyRate(order.getCurrency() == null ? null : order.getCurrency().getExchangeRate());
         order.setHideUnitprice(customer.getHideUnitprice());
         applyDraft(order, draft, customer.getDiscount());
         long id = store.addOrder(company, order);
@@ -132,7 +104,7 @@ public final class NormalizedCustomerOrders {
         var saved = store.findOrder(company, expected.header.id()).orElseThrow(NormalizedCustomerOrders::stale);
         var order = saved.document();
         if (header(saved.id(), order).linked()) throw invalid("En fakturakopplad order kan inte redigeras.");
-        if (!expected.snapshot.equals(NormalizedSaleDocumentStore.orderSnapshot(order))) throw stale();
+        if (!expected.snapshot.equals(NormalizedSaleDocumentStore.saleSnapshot(order))) throw stale();
         if (!Objects.equals(draft.customer(), order.getCustomerNr())) throw invalid("Kunden kan inte bytas på en sparad order.");
         if (expected.draft.equals(draft)) return expected.header;
         applyDraft(order, draft, null);
@@ -146,57 +118,7 @@ public final class NormalizedCustomerOrders {
         checkLength(draft.reference(), 1024);
         checkLength(draft.delivery(), 255);
         checkLength(draft.text(), 16384);
-        if (draft.lines().isEmpty()) throw invalid("Lägg till minst en orderrad.");
-        var seen = new HashSet<Integer>();
-        List<SSSaleRow> previous = order.getRows();
-        List<SSSaleRow> updated = new ArrayList<>();
-        List<SSProduct> products = registers.getProducts(company);
-        for (Line input : draft.lines()) {
-            SSSaleRow row = null;
-            if (input.source() != null) {
-                int index = input.source();
-                if (index < 0 || index >= previous.size() || !seen.add(index)) throw stale();
-                row = previous.get(index);
-                if (!Objects.equals(row.getProductNr(), input.article())) row = null;
-            }
-            if (row != null && sameValues(row, input)) {
-                updated.add(row);
-                continue;
-            }
-            String article = input.article();
-            if (row == null) {
-                row = new SSSaleRow();
-                if (article != null && !article.isBlank()) {
-                    var matches = products.stream().filter(p -> article.equals(p.getNumber())).toList();
-                    if (matches.size() != 1 || matches.getFirst().isExpired() || matches.getFirst().isParcel()) {
-                        throw invalid("Välj en unik, aktiv artikel som inte är ett paket.");
-                    }
-                    var product = matches.getFirst();
-                    row.setProductNr(product.getNumber());
-                    row.setUnit(product.getUnit());
-                    row.setTaxCode(product.getTaxCode());
-                    row.setAccountNr(product.getDefaultAccount(SSDefaultAccount.Sales,
-                            order.getDefaultAccount(SSDefaultAccount.Sales)));
-                    row.setProjectNr(product.getProjectNr());
-                    row.setResultUnitNr(product.getResultUnitNr());
-                    row.setDiscount(defaultDiscount);
-                }
-            }
-            if (input.description() == null || input.description().isBlank()) throw invalid("Ange en radbeskrivning.");
-            checkLength(input.description(), 4096);
-            if (row.getQuantity() == null || !sameAmount(input.quantity(), row.getQuantity())) {
-                try {
-                    if (input.quantity() == null || input.quantity().intValueExact() <= 0) throw new ArithmeticException();
-                } catch (ArithmeticException invalid) {
-                    throw invalid("Antalet måste vara ett positivt heltal inom tillåtet intervall.");
-                }
-            }
-            if (!sameAmount(input.price(), row.getUnitprice()) || row.getUnitprice() == null) checkPrice(input.price());
-            row.setDescription(input.description());
-            row.setQuantity(input.quantity());
-            row.setUnitprice(input.price());
-            updated.add(row);
-        }
+        var updated = SaleDraftSupport.rows(order, draft.lines(), registers.getProducts(company), defaultDiscount, true);
         order.setLocalDate(draft.date());
         order.setYourOrderNumber(draft.reference());
         order.setEstimatedDelivery(draft.delivery());
@@ -231,21 +153,6 @@ public final class NormalizedCustomerOrders {
 
     private static Line line(int index, SSSaleRow row) {
         return new Line(index, row.getProductNr(), row.getDescription(), row.getQuantity(), row.getUnitprice());
-    }
-
-    private static boolean sameValues(SSSaleRow row, Line line) {
-        return Objects.equals(row.getDescription(), line.description()) && sameAmount(row.getQuantity(), line.quantity())
-                && sameAmount(row.getUnitprice(), line.price());
-    }
-
-    private static boolean sameAmount(BigDecimal one, BigDecimal two) {
-        return one == null ? two == null : two != null && one.compareTo(two) == 0;
-    }
-
-    private static void checkPrice(BigDecimal price) {
-        if (price == null || price.signum() < 0) throw invalid("Ange ett radpris som är noll eller positivt.");
-        var exact = price.stripTrailingZeros();
-        if (exact.scale() > 30 || (long) exact.precision() - exact.scale() > 70) throw invalid("Radpriset ryms inte.");
     }
 
     private static void checkLength(String value, int limit) {
