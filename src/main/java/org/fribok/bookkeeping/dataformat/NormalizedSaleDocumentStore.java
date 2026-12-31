@@ -221,17 +221,20 @@ public final class NormalizedSaleDocumentStore {
                 }
             }
         }
-        if (!stored.isEmpty()) readChildren(kind, company, stored);
+        if (!stored.isEmpty()) readChildren(kind, company, selectedId, stored);
         return new ArrayList<>(stored.values());
     }
 
-    private void readChildren(Kind kind, int company, Map<Long, ? extends Stored<?>> stored) throws SQLException {
+    private void readChildren(Kind kind, int company, Long selectedId,
+            Map<Long, ? extends Stored<?>> stored) throws SQLException {
         String filter = " JOIN " + kind.table + " p ON p.id=x." + kind.parent
-                + " WHERE p.company_id=(SELECT id FROM company WHERE legacy_id=?)";
+                + " WHERE p.company_id=(SELECT id FROM company WHERE legacy_id=?)"
+                + (selectedId == null ? "" : " AND p.id=?");
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT x.* FROM " + kind.table + "_address x" + filter + " ORDER BY x." + kind.parent
                         + ",x.address_type")) {
             statement.setInt(1, company);
+            if (selectedId != null) statement.setLong(2, selectedId);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
                     Stored<?> value = stored.get(result.getLong(kind.parent));
@@ -254,6 +257,7 @@ public final class NormalizedSaleDocumentStore {
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT x.* FROM " + kind.table + "_default_account x" + filter)) {
             statement.setInt(1, company);
+            if (selectedId != null) statement.setLong(2, selectedId);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
                     Stored<?> value = stored.get(result.getLong(kind.parent));
@@ -268,6 +272,7 @@ public final class NormalizedSaleDocumentStore {
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT x.* FROM " + kind.table + "_row x" + filter + " ORDER BY x." + kind.parent + ",x.row_number")) {
             statement.setInt(1, company);
+            if (selectedId != null) statement.setLong(2, selectedId);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
                     Stored<?> value = stored.get(result.getLong(kind.parent));
@@ -428,6 +433,24 @@ public final class NormalizedSaleDocumentStore {
             values.addAll(Arrays.asList(tender.getLocalExpires(), tender.getOrderNr()));
         }
         return values;
+    }
+
+    /** Exact detached comparison of the persisted header, addresses, accounts and ordered rows. */
+    public static List<Object> orderSnapshot(SSOrder order) {
+        List<Object> snapshot = new ArrayList<>(values(order));
+        snapshot.add(addressValues(order.getInvoiceAddress()));
+        snapshot.add(addressValues(order.getDeliveryAddress()));
+        snapshot.add(Collections.unmodifiableMap(new HashMap<>(order.getDefaultAccounts())));
+        snapshot.add(order.getRows().stream().map(row -> Arrays.asList(row.getProductNr(), row.getDescription(),
+                row.getUnitprice(), row.getQuantity(), row.getUnit() == null ? null : row.getUnit().getName(),
+                row.getDiscount(), row.getTaxCode(), row.getAccountNr(), row.getProjectNr(), row.getResultUnitNr()))
+                .map(Collections::unmodifiableList).toList());
+        return Collections.unmodifiableList(snapshot);
+    }
+
+    private static List<String> addressValues(SSAddress address) {
+        return address == null ? null : Collections.unmodifiableList(Arrays.asList(address.getName(),
+                address.getAddress1(), address.getAddress2(), address.getZipCode(), address.getCity(), address.getCountry()));
     }
 
     private static int bind(PreparedStatement statement, int index, List<?> values) throws SQLException {

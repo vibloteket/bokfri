@@ -32,6 +32,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
+import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders;
+import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders.Draft;
 import org.fribok.bookkeeping.service.backup.BackupService;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
@@ -579,6 +581,45 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             Objects.requireNonNull(expected, "Expected customer profile");
             return compareAndSaveRegister(connection -> new NormalizedCustomerProfileStore(connection, company.id())
                     .delete(expected));
+        }
+
+        /** Default date for a new customer order. */
+        public LocalDate customerOrderDefaultDate() { return LocalDate.now(clock); }
+
+        /** Lists customer orders for this company. Run off EDT. */
+        public List<NormalizedCustomerOrders.Header> customerOrders() throws SQLException {
+            return readSelection(connection -> new NormalizedCustomerOrders(connection, company.id()).list());
+        }
+
+        /** Binds one exact saved order to the active selection for compare-and-save. */
+        public final class CustomerOrderReview {
+            private final NormalizedCustomerOrders.Review review;
+
+            private CustomerOrderReview(NormalizedCustomerOrders.Review review) { this.review = review; }
+
+            public NormalizedCustomerOrders.Header header() { return review.header(); }
+            public Draft draft() { return review.draft(); }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Loads company-scoped order details by SQL identity. Run off EDT. */
+        public Optional<CustomerOrderReview> customerOrder(long id) throws SQLException {
+            return readSelection(connection -> new NormalizedCustomerOrders(connection, company.id())
+                    .read(id).map(CustomerOrderReview::new));
+        }
+
+        /** Assigns the number and creates an order in one guarded transaction. Run off EDT. */
+        public NormalizedCustomerOrders.Header createCustomerOrder(Draft draft) throws SQLException {
+            return writeSelection(true, connection -> new NormalizedCustomerOrders(connection, company.id()).create(draft));
+        }
+
+        /** Saves only the reviewed version under its own company selection. Run off EDT. */
+        public NormalizedCustomerOrders.Header updateCustomerOrder(CustomerOrderReview expected, Draft draft)
+                throws SQLException {
+            Objects.requireNonNull(expected);
+            if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> new NormalizedCustomerOrders(connection, company.id())
+                    .update(expected.review, draft));
         }
 
         /** Lists exact base descriptions for the active company. Run off EDT. */
