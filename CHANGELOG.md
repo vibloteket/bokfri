@@ -14,6 +14,8 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 
 ### Added
 - **Kopiera kundkredit i skyddat format 3-läge**: Granska en lagerneutral obokförd kopia som behåller kopplingen till en entydig bokförd faktura och endast skapas inom återstående fordran (#458).
+- **Hypotetisk momshistorik**: Granska valda sparade täckningspåståenden och möjliga överlapp från ett fryst momsunderlag. Inga påståenden godkänns och ingen bokföring eller periodlåsning utförs (#465).
+- **Verifikationsrättelse via CLI i format 3**: Förhandsgranska eller bokför en länkad återföring med `voucher correct` utan att skriva om originalraderna (#465, #329).
 - **Verifikationsmallar i skyddat format 3-läge**: Granska en mall och lägg till dess konton i ett obokfört utkast utan att skriva över befintliga rader (#462).
 - **Automatkontering i skyddat format 3-läge**: Granska en sparad fördelning och lägg till uttryckliga rader i ett obokfört verifikationsutkast. Resultat med delar av ören avvisas utan avrundning (#462).
 - **Budget i skyddat format 3-läge**: Granska och redigera månadsbudget för valt företag och räkenskapsår utan att skriva i huvudboken (#462).
@@ -45,6 +47,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Kontoborttagning i skyddat format 3-läge**: Granska och ta bort ett oanvänt konto endast i senaste obokförda året; bokföring, momsevidens och referenser i hela databasen blockerar borttagning (#463).
 - **Räkenskapsår i skyddat format 3-läge**: Granska och utöka datumen för det senaste obokförda året utan budget, ingående balans eller momsevidens; välj året på nytt efter ändringen (#463).
 - **Radera oanvänt räkenskapsår i skyddat format 3-läge**: Granska och bekräfta borttagning av senaste obokförda året och dess kontoplan; bokföring, balans, budget, momsevidens eller företagsdokument blockerar (#463).
+- **Borttagning av tomt företag i skyddat format 3-läge**: Granska och ta bort ett företag utan räkenskapsår eller andra företagsposter. Befintliga register, inställningsrader och historik blockerar borttagningen (#463).
 - **Inköp i skyddat format 3-läge**: Skapa en inköpsorder med flera lagerartiklar, ta emot hela ordern eller delar av den och se kvarstående antal per orderrad. Inleveransen bokför ingen faktura.
 - **Leverantörsregister i skyddat format 3-läge**: Skapa en leverantör i valt företag med nummer, namn och frivilliga kontaktuppgifter. Utbetalningsnummer tilldelas automatiskt och leverantörsnummer som redan används i registret eller historiken avvisas (#75).
 - **Periodiska fakturor i skyddat format 3-läge**: Granska en väntande delfaktura och skapa den obokförd med ett valt fakturadatum (#75).

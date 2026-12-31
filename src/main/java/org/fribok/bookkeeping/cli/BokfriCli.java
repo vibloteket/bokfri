@@ -4086,7 +4086,7 @@ public class BokfriCli implements Runnable {
 
     @Command(mixinStandardHelpOptions = true, name = "voucher", description = "Inspect, validate, and create manual vouchers",
             subcommands = {VoucherList.class, VoucherShow.class, VoucherSpreadsheetExport.class,
-                    VoucherSpreadsheetImport.class, VoucherValidate.class, VoucherCreate.class,
+                    VoucherSpreadsheetImport.class, VoucherValidate.class, VoucherCreate.class, VoucherCorrect.class,
                     CliInputSchemas.Voucher.class})
     static class VoucherCommand extends CliCommand implements Runnable {
         @CliMetadata.Spec CliContext spec;
@@ -4277,6 +4277,65 @@ public class BokfriCli implements Runnable {
                 return 0;
             } catch (Exception exception) {
                 throw databaseFailure(exception);
+            }
+        }
+    }
+
+    @Command(mixinStandardHelpOptions = true, name = "correct",
+            description = "Preview or explicitly post a linked reversal of a standalone format 3 voucher")
+    static class VoucherCorrect implements Callable<Integer> {
+        @CliMetadata.ParentCommand VoucherCommand command;
+        @Parameters(index = "0", description = "Original voucher number in the selected year") int number;
+        @Option(names = "--date", required = true, description = "Correction date (YYYY-MM-DD)") String date;
+        @Option(names = "--reason", required = true, description = "Reason stored on the reversal") String reason;
+        @Option(names = "--dry-run", description = "Preview only (default)") boolean dryRun;
+        @Option(names = "--commit", description = "Explicitly post the linked reversal") boolean commit;
+
+        @Override public Integer call() {
+            if (commit && dryRun) throw new CliException("CORRECTION_MODE_CONFLICT", "Choose --commit or --dry-run, not both");
+            if (reason.isBlank()) throw new CliException("CORRECTION_REASON_REQUIRED", "Enter a nonblank correction reason");
+            final java.time.LocalDate postingDate;
+            try {
+                postingDate = java.time.LocalDate.parse(date);
+            } catch (java.time.format.DateTimeParseException invalid) {
+                throw new CliException("CORRECTION_DATE_INVALID", "Expected a date in YYYY-MM-DD format");
+            }
+            BokfriCli root = command.parent;
+            ResolvedContext context = root.resolveContext(true, true);
+            try {
+                org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector.requireOpenable(context.dataDir());
+                var db = context.dataDir().toAbsolutePath().normalize().resolve("db/JFSDB");
+                if (!java.nio.file.Files.isRegularFile(db.resolveSibling("JFSDB.properties"))) {
+                    throw new CliException("DATABASE_NOT_FOUND", "No existing database at " + db);
+                }
+                try (var owner = new org.fribok.bookkeeping.application.NormalizedApplicationOwner(
+                        () -> java.sql.DriverManager.getConnection("jdbc:hsqldb:file:" + db
+                                + ";ifexists=true;shutdown=true", "sa", ""), java.time.Clock.systemUTC())) {
+                    var selection = owner.select(context.companyId(), context.yearId());
+                    long originalId = selection.voucherRegister().byNumber(number).id();
+                    var commands = selection.vouchers();
+                    var preview = commands.previewReversal(originalId, postingDate, reason);
+                    var net = new java.util.TreeMap<Integer, BigDecimal>();
+                    for (var row : preview.draft().rows()) {
+                        var debit = row.debit() == null ? BigDecimal.ZERO : row.debit();
+                        var credit = row.credit() == null ? BigDecimal.ZERO : row.credit();
+                        net.merge(row.account(), debit.subtract(credit), BigDecimal::add);
+                    }
+                    int target = commit ? commands.postReversal(preview) : preview.number();
+                    var result = new LinkedHashMap<String, Object>();
+                    result.put("companyId", context.companyId());
+                    result.put("yearId", context.yearId());
+                    result.put("original", preview.source());
+                    result.put("reversal", preview.draft());
+                    result.put("netDebitByAccount", net);
+                    result.put("number", target);
+                    result.put("posted", commit);
+                    root.output(result, commit ? "Posted linked reversal " + target
+                            : "Reversal preview for voucher " + number + "; use --format json for rows and net effect");
+                    return 0;
+                }
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
             }
         }
     }
