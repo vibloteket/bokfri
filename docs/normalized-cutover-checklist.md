@@ -449,6 +449,11 @@ fail-closed repository boundaries, not a new claim of complete business validati
   SQL ID and active company. Distinguish missing and empty descriptions, and
   reject stale edits. Prices, stock, translations and stored documents remain
   untouched. No schema or normal-startup changes.
+- [x] **Artikelregister** also creates ordinary articles and edits prices and warehouse
+  settings without rewriting documents or stock movements. Numbers are immutable and
+  scoped to a company; numbers still referenced by documents or packages cannot be
+  reused. Changing the stock flag or deleting an article requires an unambiguous
+  number without document, stock or package references. Package composition is unchanged.
 - [x] Cancel the reviewed outstanding quantities of a tracked purchase order after
   explicit confirmation. No delivery, allocation or accounting rows change. The
   closed order stays in receipt history with its remainder marked cancelled. Uses
