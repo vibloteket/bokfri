@@ -2,6 +2,7 @@ package org.fribok.bookkeeping.application;
 
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryApprovals;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader.History;
 import org.fribok.bookkeeping.service.report.FinancialReportService;
@@ -144,7 +145,8 @@ public final class NormalizedFinancialReports implements AutoCloseable {
     }
 
     private record SettlementSources(
-            NormalizedVatSettlementSourceSnapshot accounting, History history) {}
+            NormalizedVatSettlementSourceSnapshot accounting, History history,
+            List<NormalizedVatHistoryApprovals.Approval> approvals) {}
 
     /** Source comparison only; neither value approves posting or locks a source. */
     public enum VatSettlementSourceState {
@@ -262,6 +264,19 @@ public final class NormalizedFinancialReports implements AutoCloseable {
             throw new IllegalArgumentException(
                     "Evidence selection is duplicate or not in this captured review");
         }
+        return inspectVatHistory(review, history, chosen);
+    }
+
+    /** Verified approvals captured with the proposal; not a posting decision. */
+    public VatHistoryScenario inspectApprovedVatHistory(VatSettlementReview review) throws SQLException {
+        var history = capturedVatHistory(review);
+        var approved = new java.util.LinkedHashSet<Long>();
+        review.sources.approvals().forEach(approval -> approved.add(approval.evidenceId()));
+        return inspectVatHistory(review, history, approved);
+    }
+
+    private static VatHistoryScenario inspectVatHistory(VatSettlementReview review, History history,
+            java.util.Set<Long> chosen) {
         var coverage = new java.util.ArrayList<VatSettlementHistory.Period>();
         var known = new java.util.ArrayList<VatSettlementHistory.Period>();
         for (var evidence : history.evidence()) {
@@ -613,6 +628,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                                     .map(u -> u.getNumber())
                                     .toList());
         }
+        var history = sources ? history(connection) : null;
         return new Context(
                 new Scope(
                         selection.company().id(),
@@ -627,7 +643,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                                         connection,
                                         selection.company().id(),
                                         selection.year().id()),
-                                history(connection))
+                                history, NormalizedVatHistoryApprovals.read(connection, history))
                         : null);
     }
 
