@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.fribok.bookkeeping.cli.BokfriCli;
 import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
-import org.fribok.bookkeeping.gui.application.NormalizedDesktop;
 import org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -174,12 +173,7 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         byte[] beforeProperties = Files.readAllBytes(properties);
         byte[] beforeScript = Files.readAllBytes(script);
         try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
-            org.fribok.bookkeeping.Launcher.main(new String[] {"--normalized-desktop", data.toString()});
-            // The launcher enqueues window creation before this EDT barrier.
-            var frame = edt(() -> java.util.Arrays.stream(JFrame.getFrames())
-                    .filter(JFrame.class::isInstance).map(JFrame.class::cast)
-                    .filter(f -> f.isShowing() && f.getContentPane() instanceof NormalizedDocumentWorkspace)
-                    .findFirst().orElseThrow());
+            var frame = launch(data);
             var workspace = edt(() -> (NormalizedDocumentWorkspace) frame.getContentPane());
             try {
                 await(() -> !workspace.isBusy() && ((JTextArea) find(workspace, "workspace-status"))
@@ -194,12 +188,38 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         }
     }
 
+    @Test
+    void explicitDesktopRefusesInterruptedActivationBeforeOpeningTheCatalog(@TempDir Path data) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        extract(data);
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+        var staging = Files.createDirectory(data.resolve(".bokfri-normalized-staging-interrupted"));
+        var script = data.resolve("db/JFSDB.script");
+        byte[] before = Files.readAllBytes(script);
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard(); var host = new Host(data)) {
+            await(() -> !host.workspace.isBusy() && ((JTextArea) find(host.workspace, "workspace-status"))
+                    .getText().contains("ACTIVE_DATABASE_WITH_LEFTOVERS"), "interrupted activation refusal");
+            assertTrue(edt(() -> host.workspace.selection().isEmpty()));
+            assertArrayEquals(before, Files.readAllBytes(script));
+            assertTrue(Files.isDirectory(staging));
+        }
+    }
+
+    private static JFrame launch(Path data) throws Exception {
+        org.fribok.bookkeeping.Launcher.main(new String[] {"--normalized-desktop", data.toString()});
+        // The launcher enqueues window creation before this EDT barrier.
+        return edt(() -> java.util.Arrays.stream(JFrame.getFrames())
+                .filter(JFrame.class::isInstance).map(JFrame.class::cast)
+                .filter(f -> f.isShowing() && f.getContentPane() instanceof NormalizedDocumentWorkspace)
+                .findFirst().orElseThrow());
+    }
+
     private static final class Host implements AutoCloseable {
         private final NormalizedDocumentWorkspace workspace;
         private final JFrame frame;
 
         Host(Path data) throws Exception {
-            frame = edt(() -> NormalizedDesktop.show(data));
+            frame = launch(data);
             workspace = edt(() -> (NormalizedDocumentWorkspace) frame.getContentPane());
         }
 
