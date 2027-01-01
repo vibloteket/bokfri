@@ -75,6 +75,28 @@ class NormalizedMigratedPeriodicShiftTest {
     }
 
     @Test
+    void advancesPendingDatesButCannotCrossAnIssuedInstallment() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            var active = owner.select(71, 11);
+            long id = seed(f, active);
+            var source = active.periodicLifecycle().getFirst();
+            var before = f.snapshot();
+            assertThrows(IllegalArgumentException.class, () -> active.previewMigratedPeriodicShift(source, -28));
+            assertThrows(IllegalArgumentException.class, () -> active.previewMigratedPeriodicShift(source, -3651));
+            assertEquals(before, f.snapshot());
+            var preview = active.previewMigratedPeriodicShift(source, -7);
+            var slot = preview.plan().slots().getFirst();
+            assertEquals(LocalDate.of(2026, 2, 22), slot.after());
+            assertEquals(LocalDate.of(2026, 3, 8), slot.afterDue());
+            active.confirmMigratedPeriodicShift(preview);
+            assertEquals("2026-02-01", f.value("SELECT invoice_date FROM periodic_invoice_instance "
+                    + "WHERE periodic_invoice_id=" + id + " AND row_number=0"));
+            assertEquals(slot.after(), active.pendingPeriodicInvoices(slot.after()).getFirst().scheduledDate());
+        }
+    }
+
+    @Test
     void ambiguousStateAndLateFailureNeverPartiallyMoveInstallments() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture();
                 var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
