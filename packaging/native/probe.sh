@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+jar=(target/*-jar-with-dependencies.jar)
+[[ ${#jar[@]} == 1 && -f $jar ]]
+work=target/native-probe
+mkdir -p "$work"/{home/lib,home/conf,data,config}
+sep=:
+exe=target/native-bin/bokfri
+if [[ $OSTYPE == msys* ]]; then
+    base=$(cygpath -am "$work")
+    export LOCALAPPDATA=$base/data APPDATA=$base/config
+    sep=';'
+    exe+=.exe
+else
+    base=$PWD/$work
+    export XDG_DATA_HOME=$base/data XDG_CONFIG_HOME=$base/config
+fi
+profile=(-Duser.home="$base/home")
+agent=(java "${profile[@]}" -agentlib:native-image-agent=config-merge-dir=target/native-meta,experimental-class-define-support)
+cli=(--config "$base/config/demo.config" --data-dir "$base/data/demo" --format json)
+case ${1:-} in
+trace)
+    mkdir target/native-meta
+    mkdir -p "$work/data/demo"
+    "${agent[@]}" -jar "$jar" --gui-smoke-test
+    javac -cp "$jar" -d "$work" scripts/NativeDesktopTrace.java
+    "${agent[@]}" -cp "$jar$sep$work" NativeDesktopTrace
+    for command in version 'company list' 'company use 0' 'database status' 'voucher schema' \
+            '--company-id 0 --year-id 1 trial-balance'; do
+        read -ra args <<<"$command"
+        "${agent[@]}" -jar "$jar" "${cli[@]}" "${args[@]}" >/dev/null
+    done
+    "${agent[@]}" -jar "$jar" "${cli[@]}" --company-id 0 --year-id 1 balance-sheet --output "$base/demo.pdf"
+    grep -q JasperDocument target/native-meta/predefined-classes-config.json
+    ;;
+gui) "$exe" "${profile[@]}" -Djava.home="$base/home" --gui-smoke-test ;;
+cli)
+    native=("$exe" "${profile[@]}" -Djava.home="$base/home" "${cli[@]}")
+    "${native[@]}" version
+    "${native[@]}" company list | grep -F 'Bokfri Demo AB'
+    "${native[@]}" company use 0
+    "${native[@]}" --company-id 0 --year-id 1 trial-balance | grep -F 'Kundfordringar'
+    ;;
+pdf)
+    java -cp "$jar$sep$(tr -d '\r\n' <target/native-cp.txt)" scripts/NativePdfLocaleTest.java "$jar" "$exe"
+    ;;
+*) exit 2 ;;
+esac

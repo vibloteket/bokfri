@@ -1,0 +1,61 @@
+name: Native experiment
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/8-native-locale]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+        with:
+          distribution: graalvm-community
+          java-version: '25.0.2'
+          cache: maven
+      - name: Assemble demo JAR
+        run: >-
+          mvn -B -ntp -Dmaven.test.skip=true package dependency:build-classpath
+          -Dmdep.includeScope=test -Dmdep.outputFile=target/native-cp.txt
+      - name: Trace platform GUI, CLI and Jasper evaluator
+        timeout-minutes: 3
+        run: |
+          if [[ $RUNNER_OS == Linux ]]; then
+            xvfb-run -a bash packaging/native/probe.sh trace
+          else
+            bash packaging/native/probe.sh trace
+          fi
+      - name: Compile combined image
+        id: compile
+        run: |
+          mkdir target/native-bin
+          time native-image @packaging/native/bokfri.args -H:ConfigurationFileDirectories=target/native-meta \
+            -cp target/*-jar-with-dependencies.jar org.fribok.bookkeeping.Launcher -o target/native-bin/bokfri
+          du -ah target/native-bin
+          echo "Native compilation: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+      - name: Native GUI smoke test
+        timeout-minutes: 2
+        run: |
+          if [[ $RUNNER_OS == Linux ]]; then
+            xvfb-run -a bash packaging/native/probe.sh gui
+          else
+            bash packaging/native/probe.sh gui
+          fi
+      - name: Native CLI smoke test
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: bash packaging/native/probe.sh cli
+      - name: Compare native and JVM balance sheet in both locales
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: bash packaging/native/probe.sh pdf
