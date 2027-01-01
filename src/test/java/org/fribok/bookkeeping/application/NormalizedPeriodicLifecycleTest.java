@@ -30,7 +30,8 @@ class NormalizedPeriodicLifecycleTest {
             id = active.savePeriodicSeries(null, draft(DATE, 2, "Original"));
             var before = active.periodicLifecycle().getFirst();
             var first = active.previewPeriodicInvoice(id, 0, DATE);
-            active.generatePeriodicInvoice(first);
+            assertEquals("Original\r\n ", first.snapshot().details().text());
+            var issued = active.generatePeriodicInvoice(first);
             assertThrows(IllegalArgumentException.class, () -> active.generatePeriodicInvoice(first));
             assertThrows(IllegalArgumentException.class, () -> active.savePeriodicSeries(before, draft(DATE, 1, "Stale")));
             var review = active.periodicLifecycle().getFirst();
@@ -38,11 +39,20 @@ class NormalizedPeriodicLifecycleTest {
             assertThrows(IllegalArgumentException.class, () -> active.finishPeriodicSeries(review, true));
             assertThrows(IllegalArgumentException.class, () -> active.savePeriodicSeries(review, draft(DATE, 1, "Overlap")));
             var date = DATE.plusMonths(1);
+            var beforeInvalid = f.snapshot();
+            var replacement = draft(date, 1, "Replacement");
+            assertThrows(IllegalArgumentException.class, () -> active.savePeriodicSeries(review,
+                    new Draft(replacement.description(), replacement.customer(), replacement.start(),
+                            replacement.count(), replacement.months(), "a".repeat(16385), replacement.lines())));
+            assertEquals(beforeInvalid, f.snapshot());
             var stale = active.previewPeriodicInvoice(id, 1, date);
-            active.savePeriodicSeries(review, draft(date, 1, "Replacement"));
+            active.savePeriodicSeries(review, replacement);
             assertThrows(SQLException.class, () -> active.generatePeriodicInvoice(stale));
             assertEquals("Original", f.value("SELECT description FROM periodic_invoice_instance_row "
                     + "WHERE periodic_invoice_id=" + id + " AND instance_row_number=0"));
+            assertEquals("Original\r\n ", f.value("SELECT invoice_text FROM periodic_invoice_instance "
+                    + "WHERE periodic_invoice_id=" + id + " AND row_number=0"));
+            assertEquals("Original\r\n ", f.value("SELECT invoice_text FROM customer_invoice WHERE id=" + issued.id()));
             var unused = active.savePeriodicSeries(null, draft(date, 1, "Delete me"));
             active.finishPeriodicSeries(active.periodicLifecycle().stream().filter(r -> r.value().id() == unused)
                     .findFirst().orElseThrow(), true);
@@ -55,8 +65,10 @@ class NormalizedPeriodicLifecycleTest {
             var review = active.periodicLifecycle().getFirst();
             assertEquals(id, review.value().id());
             assertEquals("Replacement", review.value().draft().lines().getFirst().text());
+            assertEquals("Replacement\r\n ", review.value().draft().invoiceText());
             var pending = active.pendingPeriodicInvoices(date).getFirst();
             var preview = active.previewPeriodicInvoice(id, pending.ordinal(), date);
+            assertEquals("Replacement\r\n ", preview.snapshot().details().text());
             active.finishPeriodicSeries(review, false);
             assertTrue(active.pendingPeriodicInvoices(date).isEmpty());
             assertThrows(SQLException.class, () -> active.generatePeriodicInvoice(preview));
@@ -140,7 +152,7 @@ class NormalizedPeriodicLifecycleTest {
     }
 
     private static Draft draft(LocalDate date, int count, String description) {
-        return new Draft(description, "C1", date, count, 1,
+        return new Draft(description, "C1", date, count, 1, description + "\r\n ",
                 List.of(new Line(description, BigDecimal.ONE, BigDecimal.TEN, 3010, SSTaxCode.TAXRATE_0)));
     }
 }

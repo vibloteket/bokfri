@@ -76,6 +76,13 @@ final class PeriodicSeriesEditor {
                 : lastIssued == null ? original.start() : lastIssued.plusMonths(original.months())).toString());
         var count = new JTextField(original == null ? "1" : Integer.toString(original.count()));
         var months = new JTextField(original == null ? "1" : Integer.toString(original.months()));
+        var invoiceText = new JTextArea(original == null ? null : original.invoiceText(), 3, 40);
+        String displayedInvoiceText = invoiceText.getText();
+        invoiceText.setLineWrap(true);
+        invoiceText.setWrapStyleWord(true);
+        var omitInvoiceText = new JCheckBox(text("textmissing"), original == null || original.invoiceText() == null);
+        invoiceText.setEnabled(!omitInvoiceText.isSelected());
+        omitInvoiceText.addActionListener(event -> invoiceText.setEnabled(!omitInvoiceText.isSelected()));
         var fields = new JPanel(new GridLayout(5, 2));
         field(fields, "seriesdescription", description);
         field(fields, "seriescustomer", customer);
@@ -101,7 +108,16 @@ final class PeriodicSeriesEditor {
         buttons.add(add);
         buttons.add(remove);
         var form = new JPanel(new BorderLayout(8, 8));
-        form.add(fields, BorderLayout.NORTH);
+        var header = new JPanel(new BorderLayout(4, 4));
+        header.add(fields, BorderLayout.NORTH);
+        var textPanel = new JPanel(new BorderLayout());
+        var label = new JLabel(text("seriesinvoicetext"));
+        label.setLabelFor(invoiceText);
+        textPanel.add(label, BorderLayout.NORTH);
+        textPanel.add(new JScrollPane(invoiceText), BorderLayout.CENTER);
+        textPanel.add(omitInvoiceText, BorderLayout.SOUTH);
+        header.add(textPanel, BorderLayout.CENTER);
+        form.add(header, BorderLayout.NORTH);
         form.add(new JScrollPane(table), BorderLayout.CENTER);
         form.add(buttons, BorderLayout.SOUTH);
         while (JOptionPane.showConfirmDialog(parent, form, text("seriesedit"), JOptionPane.OK_CANCEL_OPTION)
@@ -114,7 +130,10 @@ final class PeriodicSeriesEditor {
                         (SSTaxCode) rows.getValueAt(i, 4)));
                 return Optional.of(new Draft(description.getText(), customer.getText().strip(),
                         LocalDate.parse(start.getText().strip()), Integer.parseInt(count.getText().strip()),
-                        Integer.parseInt(months.getText().strip()), lines));
+                        Integer.parseInt(months.getText().strip()),
+                        omitInvoiceText.isSelected() ? null : original != null && original.invoiceText() != null
+                                && displayedInvoiceText.equals(invoiceText.getText())
+                                ? original.invoiceText() : invoiceText.getText(), lines));
             } catch (IllegalArgumentException | java.time.DateTimeException invalid) {
                 JOptionPane.showMessageDialog(parent, text("seriesinvalid"));
             }
