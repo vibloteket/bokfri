@@ -645,12 +645,48 @@ public class BokfriCli implements Runnable {
     }
 
     @Command(mixinStandardHelpOptions = true, name = "company", description = "Inspect, create, and select companies",
-            subcommands = {CompanyList.class, CompanyUse.class, CompanyCreate.class,
+            subcommands = {CompanyList.class, CompanyUse.class, CompanyCreate.class, CompanyInputVat.class,
                     CliInputSchemas.Company.class})
     static class CompanyCommand extends CliCommand implements Runnable {
         @CliMetadata.Spec CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A company command is required");
+        }
+    }
+
+    @Command(mixinStandardHelpOptions = true, name = "input-vat",
+            description = "Show or preview a change to the format 3 company input VAT account")
+    static class CompanyInputVat implements Callable<Integer> {
+        @CliMetadata.ParentCommand CompanyCommand command;
+        @Option(names = "--account", description = "Proposed input VAT account") Integer account;
+        @Option(names = "--commit", description = "Save the proposed account") boolean commit;
+
+        @Override public Integer call() {
+            if (commit && account == null) {
+                throw new CliException("INPUT_VAT_ACCOUNT_REQUIRED", "Provide --account with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemDefaultZone())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.inputVatDefault();
+                if (account != null && review.accounts().stream().noneMatch(a -> a.number() == account)) {
+                    throw new CliException("INPUT_VAT_ACCOUNT_INVALID", "Account is not eligible in the selected year");
+                }
+                if (commit) selection.saveInputVatDefault(review, account);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("current", review.current());
+                result.put("proposed", account);
+                result.put("committed", commit);
+                result.put("eligibleAccounts", review.accounts().stream().map(a -> a.number()).toList());
+                root.output(result, "Input VAT account: " + review.current()
+                        + (account == null ? "" : " → " + account + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
         }
     }
 
