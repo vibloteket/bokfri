@@ -1,5 +1,16 @@
 package org.fribok.bookkeeping.cli;
 
+import static org.fribok.bookkeeping.cli.CliArguments.DATE;
+import static org.fribok.bookkeeping.cli.CliArguments.FLAG;
+import static org.fribok.bookkeeping.cli.CliArguments.INTEGER;
+import static org.fribok.bookkeeping.cli.CliArguments.Mode.HIDDEN_INHERITED;
+import static org.fribok.bookkeeping.cli.CliArguments.Mode.INHERITED;
+import static org.fribok.bookkeeping.cli.CliArguments.Mode.REQUIRED;
+import static org.fribok.bookkeeping.cli.CliArguments.PATH;
+import static org.fribok.bookkeeping.cli.CliArguments.STRING;
+import static org.fribok.bookkeeping.cli.CliArguments.choices;
+import static org.fribok.bookkeeping.cli.CliCommandTree.command;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -79,9 +90,6 @@ import org.fribok.bookkeeping.service.voucher.VoucherService;
 import org.fribok.bookkeeping.service.voucher.VoucherValidator;
 import org.fribok.bookkeeping.service.voucher.VoucherValidationIssue;
 import org.fribok.bookkeeping.service.voucher.VoucherValidationResult;
-import org.fribok.bookkeeping.cli.CliMetadata.Command;
-import org.fribok.bookkeeping.cli.CliMetadata.Option;
-import org.fribok.bookkeeping.cli.CliMetadata.Parameters;
 import se.swedsoft.bookkeeping.calc.SSOCRNumber;
 import se.swedsoft.bookkeeping.calc.math.SSSaleMath;
 import se.swedsoft.bookkeeping.data.SSAccount;
@@ -173,73 +181,79 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 
 /** Headless command-line interface for Bokfri. */
-@Command(mixinStandardHelpOptions = true, name = "bokfri",
-        description = "Inspect and configure Bokfri without starting the Swing interface.")
 public class BokfriCli implements Runnable {
-    static final List<CliCommandTree.Entry> SUBCOMMANDS = List.of(
-        new CliCommandTree.Entry("version", BokfriCli.VersionCommand.class),
-        new CliCommandTree.Entry("status", BokfriCli.StatusCommand.class),
-        new CliCommandTree.Entry("database", BokfriCli.DatabaseCommand.class),
-        new CliCommandTree.Entry("company", BokfriCli.CompanyCommand.class),
-        new CliCommandTree.Entry("demo", BokfriCli.DemoCommand.class),
-        new CliCommandTree.Entry("account-plan", BokfriCli.AccountPlanCommand.class),
-        new CliCommandTree.Entry("year", BokfriCli.YearCommand.class),
-        new CliCommandTree.Entry("account", BokfriCli.AccountCommand.class),
-        new CliCommandTree.Entry("trial-balance", BokfriCli.TrialBalanceCommand.class),
-        new CliCommandTree.Entry("balance-sheet", BokfriCli.BalanceSheetCommand.class),
-        new CliCommandTree.Entry("income-statement", BokfriCli.IncomeStatementCommand.class),
-        new CliCommandTree.Entry("own-report", OwnReportCommand.class),
-        new CliCommandTree.Entry("general-ledger", BokfriCli.GeneralLedgerCommand.class),
-        new CliCommandTree.Entry("accounts-receivable", BokfriCli.AccountsReceivableCommand.class),
-        new CliCommandTree.Entry("customer-claims", BokfriCli.CustomerClaimsCommand.class),
-        new CliCommandTree.Entry("accounts-payable", BokfriCli.AccountsPayableCommand.class),
-        new CliCommandTree.Entry("supplier-debts", BokfriCli.SupplierDebtsCommand.class),
-        new CliCommandTree.Entry("customer-revenue", BokfriCli.CustomerRevenueCommand.class),
-        new CliCommandTree.Entry("product-revenue", BokfriCli.ProductRevenueCommand.class),
-        new CliCommandTree.Entry("sale-values", BokfriCli.SaleValuesCommand.class),
-        new CliCommandTree.Entry("supplier-revenue", BokfriCli.SupplierRevenueCommand.class),
-        new CliCommandTree.Entry("sales-report", BokfriCli.SalesReportCommand.class),
-        new CliCommandTree.Entry("opening-balance", BokfriCli.OpeningBalanceCommand.class),
-        new CliCommandTree.Entry("backup", BokfriCli.BackupCommand.class),
-        new CliCommandTree.Entry("sie", BokfriCli.SieCommand.class),
-        new CliCommandTree.Entry("customer", BokfriCli.CustomerCommand.class),
-        new CliCommandTree.Entry("product", BokfriCli.ProductCommand.class),
-        new CliCommandTree.Entry("supplier", BokfriCli.SupplierCommand.class),
-        new CliCommandTree.Entry("supplier-invoice", BokfriCli.SupplierInvoiceCommand.class),
-        new CliCommandTree.Entry("supplier-credit-invoice", BokfriCli.SupplierCreditInvoiceCommand.class),
-        new CliCommandTree.Entry("invoice", BokfriCli.InvoiceCommand.class),
-        new CliCommandTree.Entry("credit-invoice", BokfriCli.CreditInvoiceCommand.class),
-        new CliCommandTree.Entry("inpayment", BokfriCli.InpaymentCommand.class),
-        new CliCommandTree.Entry("outpayment", BokfriCli.OutpaymentCommand.class),
-        new CliCommandTree.Entry("vat", BokfriCli.VatCommand.class),
-        new CliCommandTree.Entry("voucher", BokfriCli.VoucherCommand.class),
-        new CliCommandTree.Entry("voucher-template", BokfriCli.VoucherTemplateCommand.class)
-    );
+    static CliCommandTree.Definition<?> definition() {
+        return command("bokfri", "Inspect and configure Bokfri without starting the Swing interface.",
+                BokfriCli::new, BokfriCli::bindArguments,
+                VersionCommand::definition,
+                StatusCommand::definition,
+                DatabaseCommand::definition,
+                CompanyCommand::definition,
+                DemoCommand::definition,
+                AccountPlanCommand::definition,
+                YearCommand::definition,
+                AccountCommand::definition,
+                TrialBalanceCommand::definition,
+                BalanceSheetCommand::definition,
+                IncomeStatementCommand::definition,
+                OwnReportCommand::definition,
+                GeneralLedgerCommand::definition,
+                AccountsReceivableCommand::definition,
+                CustomerClaimsCommand::definition,
+                AccountsPayableCommand::definition,
+                SupplierDebtsCommand::definition,
+                CustomerRevenueCommand::definition,
+                ProductRevenueCommand::definition,
+                SaleValuesCommand::definition,
+                SupplierRevenueCommand::definition,
+                SalesReportCommand::definition,
+                OpeningBalanceCommand::definition,
+                BackupCommand::definition,
+                SieCommand::definition,
+                CustomerCommand::definition,
+                ProductCommand::definition,
+                SupplierCommand::definition,
+                SupplierInvoiceCommand::definition,
+                SupplierCreditInvoiceCommand::definition,
+                InvoiceCommand::definition,
+                CreditInvoiceCommand::definition,
+                InpaymentCommand::definition,
+                OutpaymentCommand::definition,
+                VatCommand::definition,
+                VoucherCommand::definition,
+                VoucherTemplateCommand::definition);
+    }
+
+    void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+        args.option("--config", "configPath", PATH, value -> this.configPath = value,
+                "Override the shared GUI/CLI selection file", HIDDEN_INHERITED);
+        args.option("--data-dir", "dataDir", PATH, value -> this.dataDir = value,
+                "Override the Bokfri data directory", INHERITED);
+        args.option("--company-id", "companyId", INTEGER, value -> this.companyId = value,
+                "Override the company id", INHERITED);
+        args.option("--year-id", "yearId", INTEGER, value -> this.yearId = value,
+                "Override the accounting year id", INHERITED);
+        this.format = OutputFormat.text;
+        args.option("--format", "format", choices(OutputFormat.values()), value -> this.format = value,
+                "Output format: ${COMPLETION-CANDIDATES}", INHERITED);
+        args.option("--verbose", "verbose", FLAG, value -> this.verbose = value,
+                "Print diagnostic details for unexpected errors", INHERITED);
+        this.spec = cliContext;
+    }
+
 
     enum OutputFormat { text, json }
 
-    @Option(names = "--config", scope = CliMetadata.ScopeType.INHERIT, hidden = true,
-            description = "Override the shared GUI/CLI selection file")
     java.nio.file.Path configPath;
 
-    @Option(names = "--data-dir", scope = CliMetadata.ScopeType.INHERIT,
-            description = "Override the Bokfri data directory")
     java.nio.file.Path dataDir;
 
-    @Option(names = "--company-id", scope = CliMetadata.ScopeType.INHERIT,
-            description = "Override the company id")
     Integer companyId;
 
-    @Option(names = "--year-id", scope = CliMetadata.ScopeType.INHERIT,
-            description = "Override the accounting year id")
     Integer yearId;
 
-    @Option(names = "--format", scope = CliMetadata.ScopeType.INHERIT, defaultValue = "text",
-            description = "Output format: ${COMPLETION-CANDIDATES}")
     OutputFormat format;
 
-    @Option(names = "--verbose", scope = CliMetadata.ScopeType.INHERIT,
-            description = "Print diagnostic details for unexpected errors")
     boolean verbose;
 
     @Override
@@ -247,7 +261,6 @@ public class BokfriCli implements Runnable {
         throw new CliSyntaxException(spec, "A command is required");
     }
 
-    @CliMetadata.Spec
     CliContext spec;
 
     File selectionFile() {
@@ -332,12 +345,19 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class CliCommand {
-        @CliMetadata.ParentCommand
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.parent = (BokfriCli) parentCommand;
+        }
+
         BokfriCli parent;
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "version", description = "Print version and build information")
     static class VersionCommand extends CliCommand implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("version", "Print version and build information",
+                    VersionCommand::new, VersionCommand::bindArguments);
+        }
+
         @Override
         public Integer call() {
             Map<String, Object> result = Map.of(
@@ -350,9 +370,12 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "status",
-            description = "Show Bokfri's database and current selection")
     static class StatusCommand extends CliCommand implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("status", "Show Bokfri's database and current selection",
+                    StatusCommand::new, StatusCommand::bindArguments);
+        }
+
         @Override
         public Integer call() {
             ResolvedContext context = parent.resolveContext(false, false);
@@ -454,23 +477,44 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "database", description = "Inspect and migrate the database format",
-            subcommands = {DatabaseStatus.class, DatabaseMigrate.class, DatabaseNormalize.class,
-                    DatabaseRecoverAccountPlans.class, DatabaseRecoverPeriodicInvoices.class})
     static class DatabaseCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("database", "Inspect and migrate the database format",
+                    DatabaseCommand::new, DatabaseCommand::bindArguments,
+                    DatabaseStatus::definition,
+                    DatabaseMigrate::definition,
+                    DatabaseNormalize::definition,
+                    DatabaseRecoverAccountPlans::definition,
+                    DatabaseRecoverPeriodicInvoices::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A database command is required");
         }
     }
 
     abstract static class DatabaseSubcommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand DatabaseCommand command;
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (DatabaseCommand) parentCommand;
+        }
+
+        DatabaseCommand command;
         BokfriCli root() { return command.parent; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "status", description = "Show the database format and migration status")
     static class DatabaseStatus extends DatabaseSubcommand {
+        static CliCommandTree.Definition<?> definition() {
+            return command("status", "Show the database format and migration status",
+                    DatabaseStatus::new, DatabaseStatus::bindArguments);
+        }
+
         @Override public Integer call() {
             BokfriCli root = root();
             java.nio.file.Path data = root.resolveContext(false, false).dataDir();
@@ -496,8 +540,12 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "migrate", description = "Back up and migrate an older database")
     static class DatabaseMigrate extends DatabaseSubcommand {
+        static CliCommandTree.Definition<?> definition() {
+            return command("migrate", "Back up and migrate an older database",
+                    DatabaseMigrate::new, DatabaseMigrate::bindArguments);
+        }
+
         @Override public Integer call() {
             BokfriCli root = root();
             java.nio.file.Path data = root.resolveContext(false, false).dataDir();
@@ -536,9 +584,13 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "normalize",
-            description = "Convert the database to the normalized schema (explicit, one-way)")
     static class DatabaseNormalize extends DatabaseSubcommand {
+        static CliCommandTree.Definition<?> definition() {
+            return command("normalize",
+                    "Convert the database to the normalized schema (explicit, one-way)",
+                            DatabaseNormalize::new, DatabaseNormalize::bindArguments);
+        }
+
         @Override public Integer call() {
             BokfriCli root = root();
             java.nio.file.Path data = root.resolveContext(false, false).dataDir();
@@ -577,16 +629,26 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "recover-account-plans",
-            description = "Offline V18 catalogue recovery from a trusted legacy rollback ZIP (requires --commit)")
     static class DatabaseRecoverAccountPlans extends DatabaseSubcommand {
-        @Option(names = "--trusted-legacy-backup", required = true,
-                description = "Trusted legacy rollback ZIP; requires Java object deserialization")
+        static CliCommandTree.Definition<?> definition() {
+            return command("recover-account-plans",
+                    "Offline V18 catalogue recovery from a trusted legacy rollback ZIP (requires --commit)",
+                            DatabaseRecoverAccountPlans::new, DatabaseRecoverAccountPlans::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--trusted-legacy-backup", "trustedBackup", PATH, value -> this.trustedBackup = value,
+                    "Trusted legacy rollback ZIP; requires Java object deserialization", REQUIRED);
+            args.option("--sha256", "sha256", STRING, value -> this.sha256 = value,
+                    "Expected SHA-256 of the trusted ZIP; integrity is not proof of provenance", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value,
+                    "Confirm offline recovery and database replacement");
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
         java.nio.file.Path trustedBackup;
-        @Option(names = "--sha256", required = true,
-                description = "Expected SHA-256 of the trusted ZIP; integrity is not proof of provenance")
         String sha256;
-        @Option(names = "--commit", description = "Confirm offline recovery and database replacement")
         boolean commit;
 
         @Override public Integer call() {
@@ -612,16 +674,26 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "recover-periodic-invoices",
-            description = "Offline V19 periodic snapshot recovery from a trusted legacy ZIP (requires --commit)")
     static class DatabaseRecoverPeriodicInvoices extends DatabaseSubcommand {
-        @Option(names = "--trusted-legacy-backup", required = true,
-                description = "Trusted legacy rollback ZIP; requires Java object deserialization")
+        static CliCommandTree.Definition<?> definition() {
+            return command("recover-periodic-invoices",
+                    "Offline V19 periodic snapshot recovery from a trusted legacy ZIP (requires --commit)",
+                            DatabaseRecoverPeriodicInvoices::new, DatabaseRecoverPeriodicInvoices::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--trusted-legacy-backup", "trustedBackup", PATH, value -> this.trustedBackup = value,
+                    "Trusted legacy rollback ZIP; requires Java object deserialization", REQUIRED);
+            args.option("--sha256", "sha256", STRING, value -> this.sha256 = value,
+                    "Expected ZIP SHA-256; integrity is not proof of provenance", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value,
+                    "Confirm offline recovery and database replacement");
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
         java.nio.file.Path trustedBackup;
-        @Option(names = "--sha256", required = true,
-                description = "Expected ZIP SHA-256; integrity is not proof of provenance")
         String sha256;
-        @Option(names = "--commit", description = "Confirm offline recovery and database replacement")
         boolean commit;
 
         @Override public Integer call() {
@@ -644,22 +716,46 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "company", description = "Inspect, create, and select companies",
-            subcommands = {CompanyList.class, CompanyUse.class, CompanyCreate.class, CompanyInputVat.class, CompanyVatPeriod.class,
-                    CliInputSchemas.Company.class})
     static class CompanyCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("company", "Inspect, create, and select companies",
+                    CompanyCommand::new, CompanyCommand::bindArguments,
+                    CompanyList::definition,
+                    CompanyUse::definition,
+                    CompanyCreate::definition,
+                    CompanyInputVat::definition,
+                    CompanyVatPeriod::definition,
+                    CliInputSchemas.Company::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A company command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "vat-period",
-            description = "Show or change the format 3 company VAT reporting interval")
     static class CompanyVatPeriod implements Callable<Integer> {
-        @CliMetadata.ParentCommand CompanyCommand command;
-        @Option(names = "--months", description = "Proposed reporting interval: 1, 3 or 12 months") Integer months;
-        @Option(names = "--commit", description = "Save the proposed interval") boolean commit;
+        static CliCommandTree.Definition<?> definition() {
+            return command("vat-period", "Show or change the format 3 company VAT reporting interval",
+                    CompanyVatPeriod::new, CompanyVatPeriod::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CompanyCommand) parentCommand;
+            args.option("--months", "months", INTEGER, value -> this.months = value,
+                    "Proposed reporting interval: 1, 3 or 12 months");
+            args.option("--commit", "commit", FLAG, value -> this.commit = value, "Save the proposed interval");
+        }
+
+        CompanyCommand command;
+        Integer months;
+        boolean commit;
 
         @Override public Integer call() {
             if (commit && months == null) {
@@ -689,12 +785,24 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "input-vat",
-            description = "Show or preview a change to the format 3 company input VAT account")
     static class CompanyInputVat implements Callable<Integer> {
-        @CliMetadata.ParentCommand CompanyCommand command;
-        @Option(names = "--account", description = "Proposed input VAT account") Integer account;
-        @Option(names = "--commit", description = "Save the proposed account") boolean commit;
+        static CliCommandTree.Definition<?> definition() {
+            return command("input-vat",
+                    "Show or preview a change to the format 3 company input VAT account",
+                            CompanyInputVat::new, CompanyInputVat::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CompanyCommand) parentCommand;
+            args.option("--account", "account", INTEGER, value -> this.account = value,
+                    "Proposed input VAT account");
+            args.option("--commit", "commit", FLAG, value -> this.commit = value,
+                    "Save the proposed account");
+        }
+
+        CompanyCommand command;
+        Integer account;
+        boolean commit;
 
         @Override public Integer call() {
             if (commit && account == null) {
@@ -725,10 +833,19 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "use", description = "Select the company shared with the graphical interface")
     static class CompanyUse implements Callable<Integer> {
-        @CliMetadata.ParentCommand CompanyCommand command;
-        @Parameters(index = "0", description = "Company id") int id;
+        static CliCommandTree.Definition<?> definition() {
+            return command("use", "Select the company shared with the graphical interface",
+                    CompanyUse::new, CompanyUse::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CompanyCommand) parentCommand;
+            args.position(0, "id", INTEGER, value -> this.id = value, "Company id");
+        }
+
+        CompanyCommand command;
+        int id;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
@@ -750,10 +867,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create a company from JSON")
     static class CompanyCreate implements Callable<Integer> {
-        @CliMetadata.ParentCommand CompanyCommand command;
-        @Option(names = "--file", required = true) String file;
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create a company from JSON", CompanyCreate::new, CompanyCreate::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CompanyCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value, "", REQUIRED);
+        }
+
+        CompanyCommand command;
+        String file;
 
         @Override public Integer call() {
             BokfriCli root = command.parent;
@@ -802,9 +927,16 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List companies")
     static class CompanyList implements Callable<Integer> {
-        @CliMetadata.ParentCommand CompanyCommand command;
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List companies", CompanyList::new, CompanyList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CompanyCommand) parentCommand;
+        }
+
+        CompanyCommand command;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
@@ -828,19 +960,37 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "demo", description = "Manage the bundled demo company",
-            subcommands = DemoRecreate.class)
     static class DemoCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("demo", "Manage the bundled demo company", DemoCommand::new, DemoCommand::bindArguments,
+                    DemoRecreate::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A demo command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "recreate", description = "Replace the bundled demo company")
     static class DemoRecreate implements Callable<Integer> {
-        @CliMetadata.ParentCommand DemoCommand command;
-        @Option(names = "--commit", description = "Apply the replacement") boolean commit;
+        static CliCommandTree.Definition<?> definition() {
+            return command("recreate", "Replace the bundled demo company",
+                    DemoRecreate::new, DemoRecreate::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (DemoCommand) parentCommand;
+            args.option("--commit", "commit", FLAG, value -> this.commit = value, "Apply the replacement");
+        }
+
+        DemoCommand command;
+        boolean commit;
 
         @Override public Integer call() {
             BokfriCli root = command.parent;
@@ -887,11 +1037,32 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name="account-plan",description="Inspect and exchange account plans",subcommands={AccountPlanList.class,AccountPlanPdf.class,AccountPlanExport.class,AccountPlanImport.class})
-    static class AccountPlanCommand extends CliCommand implements Runnable{@CliMetadata.Spec CliContext spec;public void run(){throw new CliSyntaxException(spec,"An account-plan command is required");}}
-    @Command(mixinStandardHelpOptions = true, name = "list")
+    static class AccountPlanCommand extends CliCommand implements Runnable{
+        static CliCommandTree.Definition<?> definition() {
+            return command("account-plan", "Inspect and exchange account plans",
+                    AccountPlanCommand::new, AccountPlanCommand::bindArguments,
+                    AccountPlanList::definition,
+                    AccountPlanPdf::definition,
+                    AccountPlanExport::definition,
+                    AccountPlanImport::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+        CliContext spec;public void run(){throw new CliSyntaxException(spec,"An account-plan command is required");}}
     static class AccountPlanList implements Callable<Integer> {
-        @CliMetadata.ParentCommand AccountPlanCommand command;
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "", AccountPlanList::new, AccountPlanList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (AccountPlanCommand) parentCommand;
+        }
+
+        AccountPlanCommand command;
 
         @Override public Integer call() {
             BokfriCli root = command.parent;
@@ -917,12 +1088,23 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name="export", description="Export an account plan as Excel XLSX")
     static class AccountPlanExport implements Callable<Integer> {
-        @CliMetadata.ParentCommand AccountPlanCommand command;
-        @Option(names="--id", required=true, description="Account-plan id") int id;
-        @Option(names="--output", required=true) java.nio.file.Path output;
-        @Option(names="--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("export", "Export an account plan as Excel XLSX",
+                    AccountPlanExport::new, AccountPlanExport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (AccountPlanCommand) parentCommand;
+            args.option("--id", "id", INTEGER, value -> this.id = value, "Account-plan id", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        AccountPlanCommand command;
+        int id;
+        java.nio.file.Path output;
+        boolean overwrite;
         public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
@@ -944,11 +1126,22 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name="import", description="Preview or import an Excel XLSX account plan")
     static class AccountPlanImport implements Callable<Integer> {
-        @CliMetadata.ParentCommand AccountPlanCommand command;
-        @Option(names="--file", required=true) java.nio.file.Path file;
-        @Option(names="--apply", description="Store the imported account plan") boolean apply;
+        static CliCommandTree.Definition<?> definition() {
+            return command("import", "Preview or import an Excel XLSX account plan",
+                    AccountPlanImport::new, AccountPlanImport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (AccountPlanCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--apply", "apply", FLAG, value -> this.apply = value,
+                    "Store the imported account plan");
+        }
+
+        AccountPlanCommand command;
+        java.nio.file.Path file;
+        boolean apply;
         public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
@@ -976,11 +1169,21 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name="pdf", description="Generate the selected accounting year's account plan as PDF")
     static class AccountPlanPdf implements Callable<Integer> {
-        @CliMetadata.ParentCommand AccountPlanCommand command;
-        @Option(names="--output",required=true) java.nio.file.Path output;
-        @Option(names="--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("pdf", "Generate the selected accounting year's account plan as PDF",
+                    AccountPlanPdf::new, AccountPlanPdf::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (AccountPlanCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        AccountPlanCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -1009,23 +1212,50 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "year", description = "Inspect, create, and select accounting years",
-            subcommands = {YearList.class, YearUse.class, YearCreate.class, YearPostingLock.class,
-                    CliInputSchemas.Year.class})
     static class YearCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("year", "Inspect, create, and select accounting years",
+                    YearCommand::new, YearCommand::bindArguments,
+                    YearList::definition,
+                    YearUse::definition,
+                    YearCreate::definition,
+                    YearPostingLock::definition,
+                    CliInputSchemas.Year::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A year command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "posting-lock",
-            description = "Show or advance the company-wide format 3 posting lock")
     static class YearPostingLock implements Callable<Integer> {
-        @CliMetadata.ParentCommand YearCommand command;
-        @Option(names = "--through", description = "Inclusive closing date (YYYY-MM-DD)") java.time.LocalDate through;
-        @Option(names = "--actor", description = "Operator name recorded with the lock") String actor;
-        @Option(names = "--commit", description = "Advance the lock; this cannot be undone") boolean commit;
+        static CliCommandTree.Definition<?> definition() {
+            return command("posting-lock",
+                    "Show or advance the company-wide format 3 posting lock",
+                            YearPostingLock::new, YearPostingLock::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (YearCommand) parentCommand;
+            args.option("--through", "through", DATE, value -> this.through = value,
+                    "Inclusive closing date (YYYY-MM-DD)");
+            args.option("--actor", "actor", STRING, value -> this.actor = value,
+                    "Operator name recorded with the lock");
+            args.option("--commit", "commit", FLAG, value -> this.commit = value,
+                    "Advance the lock; this cannot be undone");
+        }
+
+        YearCommand command;
+        java.time.LocalDate through;
+        String actor;
+        boolean commit;
 
         @Override public Integer call() {
             if (commit && (through == null || actor == null || actor.isBlank())) {
@@ -1058,10 +1288,19 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "use", description = "Select the accounting year shared with the graphical interface")
     static class YearUse implements Callable<Integer> {
-        @CliMetadata.ParentCommand YearCommand command;
-        @Parameters(index = "0", description = "Accounting year id") int id;
+        static CliCommandTree.Definition<?> definition() {
+            return command("use", "Select the accounting year shared with the graphical interface",
+                    YearUse::new, YearUse::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (YearCommand) parentCommand;
+            args.position(0, "id", INTEGER, value -> this.id = value, "Accounting year id");
+        }
+
+        YearCommand command;
+        int id;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -1080,10 +1319,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create an accounting year from JSON")
     static class YearCreate implements Callable<Integer> {
-        @CliMetadata.ParentCommand YearCommand command;
-        @Option(names = "--file", required = true) String file;
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create an accounting year from JSON", YearCreate::new, YearCreate::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (YearCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value, "", REQUIRED);
+        }
+
+        YearCommand command;
+        String file;
 
         @Override public Integer call() {
             BokfriCli root = command.parent;
@@ -1115,9 +1362,17 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List accounting years for the selected company")
     static class YearList implements Callable<Integer> {
-        @CliMetadata.ParentCommand YearCommand command;
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List accounting years for the selected company",
+                    YearList::new, YearList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (YearCommand) parentCommand;
+        }
+
+        YearCommand command;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -1148,19 +1403,37 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "account", description = "Inspect accounts",
-            subcommands = {AccountList.class, AccountBalanceCommand.class})
     static class AccountCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("account", "Inspect accounts", AccountCommand::new, AccountCommand::bindArguments,
+                    AccountList::definition,
+                    AccountBalanceCommand::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "An account command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List accounts for the selected year")
     static class AccountList implements Callable<Integer> {
-        @CliMetadata.ParentCommand AccountCommand command;
-        @Option(names = "--filter", description = "Filter by account number or description")
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List accounts for the selected year", AccountList::new, AccountList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (AccountCommand) parentCommand;
+            args.option("--filter", "filter", STRING, value -> this.filter = value,
+                    "Filter by account number or description");
+        }
+
+        AccountCommand command;
         String filter;
 
         @Override public Integer call() {
@@ -1203,11 +1476,22 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "trial-balance", description = "Show account opening, movement, and closing balances")
     static class TrialBalanceCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--from") java.time.LocalDate from;
-        @Option(names = "--to") java.time.LocalDate to;
+        static CliCommandTree.Definition<?> definition() {
+            return command("trial-balance",
+                    "Show account opening, movement, and closing balances",
+                            TrialBalanceCommand::new, TrialBalanceCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value);
+            args.option("--to", "to", DATE, value -> this.to = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
         public Integer call() {
             return withReport(root, (service, context, company, year, runtime) -> {
                 ReportPeriod period = reportPeriod(year, from, to);
@@ -1227,13 +1511,24 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "accounts-receivable",
-            description = "Generate the customer accounts-receivable report")
     static class AccountsReceivableCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--date", required = true) java.time.LocalDate date;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("accounts-receivable",
+                    "Generate the customer accounts-receivable report",
+                            AccountsReceivableCommand::new, AccountsReceivableCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--date", "date", DATE, value -> this.date = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate date;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
@@ -1259,13 +1554,24 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "customer-claims",
-            description = "Generate the outstanding customer-claims report")
     static class CustomerClaimsCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--date", required = true) java.time.LocalDate date;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("customer-claims",
+                    "Generate the outstanding customer-claims report",
+                            CustomerClaimsCommand::new, CustomerClaimsCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--date", "date", DATE, value -> this.date = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate date;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
@@ -1291,13 +1597,24 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "accounts-payable",
-            description = "Generate the supplier accounts-payable report")
     static class AccountsPayableCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--date", required = true) java.time.LocalDate date;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("accounts-payable",
+                    "Generate the supplier accounts-payable report",
+                            AccountsPayableCommand::new, AccountsPayableCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--date", "date", DATE, value -> this.date = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate date;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
@@ -1322,13 +1639,23 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "supplier-debts",
-            description = "Generate the outstanding supplier-debts report")
     static class SupplierDebtsCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--date", required = true) java.time.LocalDate date;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("supplier-debts", "Generate the outstanding supplier-debts report",
+                    SupplierDebtsCommand::new, SupplierDebtsCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--date", "date", DATE, value -> this.date = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate date;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
@@ -1353,14 +1680,25 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "customer-revenue",
-            description = "Generate customer revenue for a period")
     static class CustomerRevenueCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names="--from",required=true) java.time.LocalDate from;
-        @Option(names="--to",required=true) java.time.LocalDate to;
-        @Option(names="--output",required=true) java.nio.file.Path output;
-        @Option(names="--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("customer-revenue", "Generate customer revenue for a period",
+                    CustomerRevenueCommand::new, CustomerRevenueCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        java.nio.file.Path output;
+        boolean overwrite;
 
         public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
@@ -1392,14 +1730,25 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "product-revenue",
-            description = "Generate product revenue for a period")
     static class ProductRevenueCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names="--from",required=true) java.time.LocalDate from;
-        @Option(names="--to",required=true) java.time.LocalDate to;
-        @Option(names="--output",required=true) java.nio.file.Path output;
-        @Option(names="--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("product-revenue", "Generate product revenue for a period",
+                    ProductRevenueCommand::new, ProductRevenueCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        java.nio.file.Path output;
+        boolean overwrite;
         public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
@@ -1430,14 +1779,25 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "sale-values",
-            description = "Generate monthly sales values")
     static class SaleValuesCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names="--from",required=true) java.time.LocalDate from;
-        @Option(names="--to",required=true) java.time.LocalDate to;
-        @Option(names="--output",required=true) java.nio.file.Path output;
-        @Option(names="--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("sale-values", "Generate monthly sales values",
+                    SaleValuesCommand::new, SaleValuesCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
@@ -1466,14 +1826,25 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "supplier-revenue",
-            description = "Generate supplier revenue for a period")
     static class SupplierRevenueCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names="--from",required=true) java.time.LocalDate from;
-        @Option(names="--to",required=true) java.time.LocalDate to;
-        @Option(names="--output",required=true) java.nio.file.Path output;
-        @Option(names="--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("supplier-revenue", "Generate supplier revenue for a period",
+                    SupplierRevenueCommand::new, SupplierRevenueCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        java.nio.file.Path output;
+        boolean overwrite;
 
         public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
@@ -1505,16 +1876,31 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "sales-report",
-            description = "Generate the sales report for a period")
     static class SalesReportCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--from", required = true) java.time.LocalDate from;
-        @Option(names = "--to", required = true) java.time.LocalDate to;
-        @Option(names = "--sort", defaultValue = "Product") SSSaleReportPrinter.SortingMode sorting;
-        @Option(names = "--descending") boolean descending;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("sales-report", "Generate the sales report for a period",
+                    SalesReportCommand::new, SalesReportCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            this.sorting = SSSaleReportPrinter.SortingMode.Product;
+            args.option("--sort", "sorting", choices(SSSaleReportPrinter.SortingMode.values()),
+                    value -> this.sorting = value);
+            args.option("--descending", "descending", FLAG, value -> this.descending = value);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        BokfriCli root;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        SSSaleReportPrinter.SortingMode sorting;
+        boolean descending;
+        java.nio.file.Path output;
+        boolean overwrite;
 
         @Override public Integer call() {
             ResolvedContext context = root.resolveContext(true, true);
@@ -1546,13 +1932,25 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "balance-sheet", description = "Show balance accounts and current result at a date")
     static class BalanceSheetCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--date") java.time.LocalDate date;
-        @Option(names = "--output", description = "Write the GUI balance report as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("balance-sheet",
+                    "Show balance accounts and current result at a date",
+                            BalanceSheetCommand::new, BalanceSheetCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--date", "date", DATE, value -> this.date = value);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the GUI balance report as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        BokfriCli root;
+        java.time.LocalDate date;
         java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
         public Integer call() {
             return withReport(root, (service, context, company, year, runtime) -> {
@@ -1575,14 +1973,27 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "income-statement", description = "Show income, expenses, and result for a period")
     static class IncomeStatementCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--from") java.time.LocalDate from;
-        @Option(names = "--to") java.time.LocalDate to;
-        @Option(names = "--output", description = "Write the GUI income statement as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("income-statement",
+                    "Show income, expenses, and result for a period",
+                            IncomeStatementCommand::new, IncomeStatementCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value);
+            args.option("--to", "to", DATE, value -> this.to = value);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the GUI income statement as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        BokfriCli root;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
         java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
         public Integer call() {
             return withReport(root, (service, context, company, year, runtime) -> {
@@ -1606,15 +2017,29 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "general-ledger", description = "Show transactions and running balance for an account")
     static class GeneralLedgerCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand BokfriCli root;
-        @Option(names = "--account", required = true) int account;
-        @Option(names = "--from") java.time.LocalDate from;
-        @Option(names = "--to") java.time.LocalDate to;
-        @Option(names = "--output", description = "Write the GUI general ledger as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("general-ledger",
+                    "Show transactions and running balance for an account",
+                            GeneralLedgerCommand::new, GeneralLedgerCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (BokfriCli) parentCommand;
+            args.option("--account", "account", INTEGER, value -> this.account = value, "", REQUIRED);
+            args.option("--from", "from", DATE, value -> this.from = value);
+            args.option("--to", "to", DATE, value -> this.to = value);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the GUI general ledger as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        BokfriCli root;
+        int account;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
         java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
         public Integer call() {
             return withReport(root, (service, context, company, year, runtime) -> {
@@ -1643,11 +2068,21 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "balance", description = "Show an account balance at a date")
     static class AccountBalanceCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand AccountCommand command;
-        @Parameters(index = "0") int account;
-        @Option(names = "--date") java.time.LocalDate date;
+        static CliCommandTree.Definition<?> definition() {
+            return command("balance", "Show an account balance at a date",
+                    AccountBalanceCommand::new, AccountBalanceCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (AccountCommand) parentCommand;
+            args.position(0, "account", INTEGER, value -> this.account = value, "");
+            args.option("--date", "date", DATE, value -> this.date = value);
+        }
+
+        AccountCommand command;
+        int account;
+        java.time.LocalDate date;
         public Integer call() {
             BokfriCli root = command.parent;
             return withReport(root, (service, context, company, year, runtime) -> {
@@ -1877,29 +2312,105 @@ public class BokfriCli implements Runnable {
         }).toList();
     }
 
-    @Command(mixinStandardHelpOptions = true, name="opening-balance",description="Inspect and manage opening balances",subcommands={OpeningBalanceShow.class,OpeningBalanceValidate.class,OpeningBalanceSet.class,OpeningBalanceCarryForward.class,CliInputSchemas.OpeningBalance.class})
-    static class OpeningBalanceCommand extends CliCommand implements Runnable{@CliMetadata.Spec CliContext spec;public void run(){throw new CliSyntaxException(spec,"An opening-balance command is required");}}
-    @Command(mixinStandardHelpOptions = true, name="show") static class OpeningBalanceShow implements Callable<Integer>{@CliMetadata.ParentCommand OpeningBalanceCommand command;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());OpeningBalancePlan p=r.openingBalanceService().current(y);Map<String,Object>x=openingBalanceDetails(p);x.put("selection",selectedContext(c,co,y));root.output(x,"Opening balance\nDebit: "+money(p.debitTotal())+"\nCredit: "+money(p.creditTotal()));return 0;}catch(Exception e){throw databaseFailure(e);}}}
-    abstract static class OpeningBalanceFileCommand implements Callable<Integer>{@CliMetadata.ParentCommand OpeningBalanceCommand command;@Option(names="--file",required=true)String file;abstract boolean persist();public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);OpeningBalanceInput in=readOpeningBalanceInput(file);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());Map<Integer,java.math.BigDecimal> values=new LinkedHashMap<>();for(var row:in.getBalances()){if(values.put(row.getAccount(),row.getAmount())!=null)throw new CliException("OPENING_BALANCE_INVALID","Duplicate account: "+row.getAccount());}OpeningBalanceService s=r.openingBalanceService();OpeningBalancePlan p=persist()?s.replace(y,values):s.validate(y,values);Map<String,Object>x=openingBalanceDetails(p);x.put("written",persist());x.put("selection",selectedContext(c,co,y));root.output(x,persist()?"Opening balance updated":"Opening balance is valid; no changes written");return 0;}catch(IllegalArgumentException e){throw new CliException("OPENING_BALANCE_INVALID",e.getMessage(),e);}catch(Exception e){throw databaseFailure(e);}}}
-    @Command(mixinStandardHelpOptions = true, name="validate") static class OpeningBalanceValidate extends OpeningBalanceFileCommand{boolean persist(){return false;}}
-    @Command(mixinStandardHelpOptions = true, name="set") static class OpeningBalanceSet extends OpeningBalanceFileCommand{@Option(names="--dry-run")boolean dryRun;boolean persist(){return !dryRun;}}
-    @Command(mixinStandardHelpOptions = true, name="carry-forward") static class OpeningBalanceCarryForward implements Callable<Integer>{@CliMetadata.ParentCommand OpeningBalanceCommand command;@Option(names="--from-year-id",required=true)int fromYearId;@Option(names="--commit")boolean commit;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear to=r.selectYear(co,c.yearId());SSNewAccountingYear from=r.getYears(co).stream().filter(y->y.getId()==fromYearId).findFirst().orElseThrow(()->new CliException("YEAR_NOT_FOUND","No source year has id "+fromYearId));OpeningBalancePlan p=r.openingBalanceService().carryForward(from,to,commit);Map<String,Object>x=openingBalanceDetails(p);x.put("fromYearId",fromYearId);x.put("toYearId",to.getId());x.put("committed",commit);x.put("selection",selectedContext(c,co,to));String adjustment=p.adjustment()==null?"":"\nAdjusted account "+p.adjustment().account()+" by "+money(p.adjustment().amount())+" to preserve balance";root.output(x,(commit?"Opening balances carried forward":"Carry-forward preview; no changes written")+adjustment);return 0;}catch(IllegalArgumentException e){throw new CliException("OPENING_BALANCE_INVALID",e.getMessage(),e);}catch(Exception e){throw databaseFailure(e);}}}
+    static class OpeningBalanceCommand extends CliCommand implements Runnable{
+        static CliCommandTree.Definition<?> definition() {
+            return command("opening-balance", "Inspect and manage opening balances",
+                    OpeningBalanceCommand::new, OpeningBalanceCommand::bindArguments,
+                    OpeningBalanceShow::definition,
+                    OpeningBalanceValidate::definition,
+                    OpeningBalanceSet::definition,
+                    OpeningBalanceCarryForward::definition,
+                    CliInputSchemas.OpeningBalance::definition);
+        }
 
-    @Command(mixinStandardHelpOptions = true, name = "backup", description = "Create, list, verify, and restore full backups",
-            subcommands = {BackupCreate.class, BackupList.class, BackupVerify.class,
-                    BackupRestore.class})
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+        CliContext spec;public void run(){throw new CliSyntaxException(spec,"An opening-balance command is required");}}
+    static class OpeningBalanceShow implements Callable<Integer>{
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "", OpeningBalanceShow::new, OpeningBalanceShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OpeningBalanceCommand) parentCommand;
+        }
+        OpeningBalanceCommand command;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());OpeningBalancePlan p=r.openingBalanceService().current(y);Map<String,Object>x=openingBalanceDetails(p);x.put("selection",selectedContext(c,co,y));root.output(x,"Opening balance\nDebit: "+money(p.debitTotal())+"\nCredit: "+money(p.creditTotal()));return 0;}catch(Exception e){throw databaseFailure(e);}}}
+    abstract static class OpeningBalanceFileCommand implements Callable<Integer>{
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OpeningBalanceCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value, "", REQUIRED);
+        }
+        OpeningBalanceCommand command;String file;abstract boolean persist();public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);OpeningBalanceInput in=readOpeningBalanceInput(file);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());Map<Integer,java.math.BigDecimal> values=new LinkedHashMap<>();for(var row:in.getBalances()){if(values.put(row.getAccount(),row.getAmount())!=null)throw new CliException("OPENING_BALANCE_INVALID","Duplicate account: "+row.getAccount());}OpeningBalanceService s=r.openingBalanceService();OpeningBalancePlan p=persist()?s.replace(y,values):s.validate(y,values);Map<String,Object>x=openingBalanceDetails(p);x.put("written",persist());x.put("selection",selectedContext(c,co,y));root.output(x,persist()?"Opening balance updated":"Opening balance is valid; no changes written");return 0;}catch(IllegalArgumentException e){throw new CliException("OPENING_BALANCE_INVALID",e.getMessage(),e);}catch(Exception e){throw databaseFailure(e);}}}
+    static class OpeningBalanceValidate extends OpeningBalanceFileCommand{
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "", OpeningBalanceValidate::new, OpeningBalanceValidate::bindArguments);
+        }
+        boolean persist(){return false;}}
+    static class OpeningBalanceSet extends OpeningBalanceFileCommand{
+        static CliCommandTree.Definition<?> definition() {
+            return command("set", "", OpeningBalanceSet::new, OpeningBalanceSet::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value);
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+        boolean dryRun;boolean persist(){return !dryRun;}}
+    static class OpeningBalanceCarryForward implements Callable<Integer>{
+        static CliCommandTree.Definition<?> definition() {
+            return command("carry-forward", "",
+                    OpeningBalanceCarryForward::new, OpeningBalanceCarryForward::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OpeningBalanceCommand) parentCommand;
+            args.option("--from-year-id", "fromYearId", INTEGER, value -> this.fromYearId = value,
+                    "", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value);
+        }
+        OpeningBalanceCommand command;int fromYearId;boolean commit;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear to=r.selectYear(co,c.yearId());SSNewAccountingYear from=r.getYears(co).stream().filter(y->y.getId()==fromYearId).findFirst().orElseThrow(()->new CliException("YEAR_NOT_FOUND","No source year has id "+fromYearId));OpeningBalancePlan p=r.openingBalanceService().carryForward(from,to,commit);Map<String,Object>x=openingBalanceDetails(p);x.put("fromYearId",fromYearId);x.put("toYearId",to.getId());x.put("committed",commit);x.put("selection",selectedContext(c,co,to));String adjustment=p.adjustment()==null?"":"\nAdjusted account "+p.adjustment().account()+" by "+money(p.adjustment().amount())+" to preserve balance";root.output(x,(commit?"Opening balances carried forward":"Carry-forward preview; no changes written")+adjustment);return 0;}catch(IllegalArgumentException e){throw new CliException("OPENING_BALANCE_INVALID",e.getMessage(),e);}catch(Exception e){throw databaseFailure(e);}}}
+
     static class BackupCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("backup", "Create, list, verify, and restore full backups",
+                    BackupCommand::new, BackupCommand::bindArguments,
+                    BackupCreate::definition,
+                    BackupList::definition,
+                    BackupVerify::definition,
+                    BackupRestore::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A backup command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create a full backup archive")
     static class BackupCreate implements Callable<Integer> {
-        @CliMetadata.ParentCommand BackupCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create a full backup archive", BackupCreate::new, BackupCreate::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (BackupCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        BackupCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
@@ -1928,9 +2439,17 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List backups created by this data directory")
     static class BackupList implements Callable<Integer> {
-        @CliMetadata.ParentCommand BackupCommand command;
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List backups created by this data directory",
+                    BackupList::new, BackupList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (BackupCommand) parentCommand;
+        }
+
+        BackupCommand command;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(false, false);
@@ -1947,11 +2466,20 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "verify", description = "Verify a full backup archive")
     static class BackupVerify implements Callable<Integer> {
-        @CliMetadata.ParentCommand BackupCommand command;
-        @Option(names = "--file", required = true) java.nio.file.Path file;
-        @Option(names = "--normalized-only", description = "Accept only format 3 without reading legacy metadata")
+        static CliCommandTree.Definition<?> definition() {
+            return command("verify", "Verify a full backup archive", BackupVerify::new, BackupVerify::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (BackupCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--normalized-only", "normalizedOnly", FLAG, value -> this.normalizedOnly = value,
+                    "Accept only format 3 without reading legacy metadata");
+        }
+
+        BackupCommand command;
+        java.nio.file.Path file;
         boolean normalizedOnly;
         @Override public Integer call() {
             BokfriCli root = command.parent;
@@ -1977,15 +2505,30 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "restore", description = "Preview or restore a full backup to a data directory")
     static class BackupRestore implements Callable<Integer> {
-        @CliMetadata.ParentCommand BackupCommand command;
-        @Option(names = "--file", required = true) java.nio.file.Path file;
-        @Option(names = "--target-data-dir", required = true) java.nio.file.Path targetDataDirectory;
-        @Option(names = "--overwrite", description = "Replace an existing target database") boolean overwrite;
-        @Option(names = "--normalized-only", description = "Accept only format 3 and require a new target directory")
+        static CliCommandTree.Definition<?> definition() {
+            return command("restore", "Preview or restore a full backup to a data directory",
+                    BackupRestore::new, BackupRestore::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (BackupCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--target-data-dir", "targetDataDirectory", PATH,
+                    value -> this.targetDataDirectory = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing target database");
+            args.option("--normalized-only", "normalizedOnly", FLAG, value -> this.normalizedOnly = value,
+                    "Accept only format 3 and require a new target directory");
+            args.option("--commit", "commit", FLAG, value -> this.commit = value, "Perform the restore");
+        }
+
+        BackupCommand command;
+        java.nio.file.Path file;
+        java.nio.file.Path targetDataDirectory;
+        boolean overwrite;
         boolean normalizedOnly;
-        @Option(names = "--commit", description = "Perform the restore") boolean commit;
+        boolean commit;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             if (normalizedOnly && overwrite) {
@@ -2017,25 +2560,49 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "sie", description = "Import and export Swedish SIE files",
-            subcommands = {SieExport.class, SieImport.class})
     static class SieCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("sie", "Import and export Swedish SIE files", SieCommand::new, SieCommand::bindArguments,
+                    SieExport::definition,
+                    SieImport::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A SIE command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "export", description = "Export the selected accounting year")
     static class SieExport implements Callable<Integer> {
-        @CliMetadata.ParentCommand SieCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--type", defaultValue = "4E", description = "SIE type: 1, 2, 3, or 4E")
+        static CliCommandTree.Definition<?> definition() {
+            return command("export", "Export the selected accounting year", SieExport::new, SieExport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SieCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            this.type = "4E";
+            args.option("--type", "type", STRING, value -> this.type = value, "SIE type: 1, 2, 3, or 4E");
+            args.option("--comment", "comment", STRING, value -> this.comment = value,
+                    "Optional SIE comment");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+            args.option("--allow-rounding-adjustments", "allowRoundingAdjustments", FLAG,
+                    value -> this.allowRoundingAdjustments = value,
+                    "Add disclosed SIE-only rounding rows when two-decimal output needs them");
+        }
+
+        SieCommand command;
+        java.nio.file.Path output;
         String type;
-        @Option(names = "--comment", description = "Optional SIE comment") String comment;
-        @Option(names = "--overwrite", description = "Replace an existing output file") boolean overwrite;
-        @Option(names = "--allow-rounding-adjustments",
-                description = "Add disclosed SIE-only rounding rows when two-decimal output needs them")
+        String comment;
+        boolean overwrite;
         boolean allowRoundingAdjustments;
         @Override public Integer call() {
             BokfriCli root = command.parent;
@@ -2082,15 +2649,28 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "import", description = "Preview or import into the selected accounting year")
     static class SieImport implements Callable<Integer> {
-        @CliMetadata.ParentCommand SieCommand command;
-        @Option(names = "--file", required = true) java.nio.file.Path file;
-        @Option(names = "--commit", description = "Apply the import; preview is the default") boolean commit;
-        @Option(names = "--vouchers-only", description = "Import only SIE type 4 vouchers")
+        static CliCommandTree.Definition<?> definition() {
+            return command("import", "Preview or import into the selected accounting year",
+                    SieImport::new, SieImport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SieCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value,
+                    "Apply the import; preview is the default");
+            args.option("--vouchers-only", "vouchersOnly", FLAG, value -> this.vouchersOnly = value,
+                    "Import only SIE type 4 vouchers");
+            args.option("--allow-already-imported", "allowAlreadyImported", FLAG,
+                    value -> this.allowAlreadyImported = value, "Allow a file marked with #FLAGGA 1");
+        }
+
+        SieCommand command;
+        java.nio.file.Path file;
+        boolean commit;
         boolean vouchersOnly;
-        @Option(names = "--allow-already-imported",
-                description = "Allow a file marked with #FLAGGA 1") boolean allowAlreadyImported;
+        boolean allowAlreadyImported;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -2133,23 +2713,46 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "customer", description = "Inspect and create customers",
-            subcommands = {CustomerList.class, CustomerShow.class, CustomerSpreadsheetExport.class,
-                    CustomerSpreadsheetImport.class, CustomerValidate.class, CustomerCreate.class,
-                    CliInputSchemas.Customer.class})
     static class CustomerCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("customer", "Inspect and create customers",
+                    CustomerCommand::new, CustomerCommand::bindArguments,
+                    CustomerList::definition,
+                    CustomerShow::definition,
+                    CustomerSpreadsheetExport::definition,
+                    CustomerSpreadsheetImport::definition,
+                    CustomerValidate::definition,
+                    CustomerCreate::definition,
+                    CliInputSchemas.Customer::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A customer command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List customers")
     static class CustomerList implements Callable<Integer> {
-        @CliMetadata.ParentCommand CustomerCommand command;
-        @Option(names = "--output", description = "Write the GUI customer list as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List customers", CustomerList::new, CustomerList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CustomerCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the GUI customer list as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        CustomerCommand command;
         java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
@@ -2182,12 +2785,21 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "export",
-            description = "Export customers as Excel XLSX")
     static class CustomerSpreadsheetExport implements Callable<Integer> {
-        @CliMetadata.ParentCommand CustomerCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("export", "Export customers as Excel XLSX",
+                    CustomerSpreadsheetExport::new, CustomerSpreadsheetExport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CustomerCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        CustomerCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2212,12 +2824,22 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "import",
-            description = "Preview or import customers from Excel XLSX")
     static class CustomerSpreadsheetImport implements Callable<Integer> {
-        @CliMetadata.ParentCommand CustomerCommand command;
-        @Option(names = "--file", required = true) java.nio.file.Path file;
-        @Option(names = "--apply", description = "Store valid, non-duplicate customers") boolean apply;
+        static CliCommandTree.Definition<?> definition() {
+            return command("import", "Preview or import customers from Excel XLSX",
+                    CustomerSpreadsheetImport::new, CustomerSpreadsheetImport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CustomerCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--apply", "apply", FLAG, value -> this.apply = value,
+                    "Store valid, non-duplicate customers");
+        }
+
+        CustomerCommand command;
+        java.nio.file.Path file;
+        boolean apply;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2256,10 +2878,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show", description = "Show one customer by number")
     static class CustomerShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand CustomerCommand command;
-        @Parameters(index = "0") String number;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "Show one customer by number", CustomerShow::new, CustomerShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CustomerCommand) parentCommand;
+            args.position(0, "number", STRING, value -> this.number = value, "");
+        }
+
+        CustomerCommand command;
+        String number;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2280,8 +2910,13 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class CustomerOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand CustomerCommand command;
-        @Option(names = "--file", required = true, description = "Customer JSON file, or - for stdin")
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CustomerCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value,
+                    "Customer JSON file, or - for stdin", REQUIRED);
+        }
+
+        CustomerCommand command;
         String file;
 
         abstract boolean persist();
@@ -2318,35 +2953,70 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "validate", description = "Validate customer JSON without writing")
     static class CustomerValidate extends CustomerOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "Validate customer JSON without writing",
+                    CustomerValidate::new, CustomerValidate::bindArguments);
+        }
+
         @Override boolean persist() { return false; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create a customer from JSON")
     static class CustomerCreate extends CustomerOperation {
-        @Option(names = "--dry-run", description = "Validate and preview without writing")
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create a customer from JSON", CustomerCreate::new, CustomerCreate::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value,
+                    "Validate and preview without writing");
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
         boolean dryRun;
         @Override boolean persist() { return !dryRun; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "product", description = "Inspect and create products",
-            subcommands = {ProductList.class, ProductShow.class, ProductSpreadsheetExport.class,
-                    ProductSpreadsheetImport.class, ProductValidate.class, ProductCreate.class,
-                    CliInputSchemas.Product.class})
     static class ProductCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("product", "Inspect and create products", ProductCommand::new, ProductCommand::bindArguments,
+                    ProductList::definition,
+                    ProductShow::definition,
+                    ProductSpreadsheetExport::definition,
+                    ProductSpreadsheetImport::definition,
+                    ProductValidate::definition,
+                    ProductCreate::definition,
+                    CliInputSchemas.Product::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A product command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List products")
     static class ProductList implements Callable<Integer> {
-        @CliMetadata.ParentCommand ProductCommand command;
-        @Option(names = "--output", description = "Write the product list as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List products", ProductList::new, ProductList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (ProductCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the product list as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        ProductCommand command;
         java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2378,12 +3048,21 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "export",
-            description = "Export products as Excel XLSX")
     static class ProductSpreadsheetExport implements Callable<Integer> {
-        @CliMetadata.ParentCommand ProductCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("export", "Export products as Excel XLSX",
+                    ProductSpreadsheetExport::new, ProductSpreadsheetExport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (ProductCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        ProductCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -2411,12 +3090,22 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "import",
-            description = "Preview or import products from Excel XLSX")
     static class ProductSpreadsheetImport implements Callable<Integer> {
-        @CliMetadata.ParentCommand ProductCommand command;
-        @Option(names = "--file", required = true) java.nio.file.Path file;
-        @Option(names = "--apply", description = "Store valid, non-duplicate products") boolean apply;
+        static CliCommandTree.Definition<?> definition() {
+            return command("import", "Preview or import products from Excel XLSX",
+                    ProductSpreadsheetImport::new, ProductSpreadsheetImport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (ProductCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--apply", "apply", FLAG, value -> this.apply = value,
+                    "Store valid, non-duplicate products");
+        }
+
+        ProductCommand command;
+        java.nio.file.Path file;
+        boolean apply;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -2462,10 +3151,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show", description = "Show one product by number")
     static class ProductShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand ProductCommand command;
-        @Parameters(index = "0") String number;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "Show one product by number", ProductShow::new, ProductShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (ProductCommand) parentCommand;
+            args.position(0, "number", STRING, value -> this.number = value, "");
+        }
+
+        ProductCommand command;
+        String number;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2486,8 +3183,13 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class ProductOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand ProductCommand command;
-        @Option(names = "--file", required = true, description = "Product JSON file, or - for stdin")
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (ProductCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value,
+                    "Product JSON file, or - for stdin", REQUIRED);
+        }
+
+        ProductCommand command;
         String file;
 
         abstract boolean persist();
@@ -2525,35 +3227,71 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "validate", description = "Validate product JSON without writing")
     static class ProductValidate extends ProductOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "Validate product JSON without writing",
+                    ProductValidate::new, ProductValidate::bindArguments);
+        }
+
         @Override boolean persist() { return false; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create a product from JSON")
     static class ProductCreate extends ProductOperation {
-        @Option(names = "--dry-run", description = "Validate and preview without writing")
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create a product from JSON", ProductCreate::new, ProductCreate::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value,
+                    "Validate and preview without writing");
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
         boolean dryRun;
         @Override boolean persist() { return !dryRun; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "supplier", description = "Inspect and create suppliers",
-            subcommands = {SupplierList.class, SupplierShow.class, SupplierSpreadsheetExport.class,
-                    SupplierSpreadsheetImport.class, SupplierValidate.class, SupplierCreate.class,
-                    CliInputSchemas.Supplier.class})
     static class SupplierCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("supplier", "Inspect and create suppliers",
+                    SupplierCommand::new, SupplierCommand::bindArguments,
+                    SupplierList::definition,
+                    SupplierShow::definition,
+                    SupplierSpreadsheetExport::definition,
+                    SupplierSpreadsheetImport::definition,
+                    SupplierValidate::definition,
+                    SupplierCreate::definition,
+                    CliInputSchemas.Supplier::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A supplier command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List suppliers")
     static class SupplierList implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCommand command;
-        @Option(names = "--output", description = "Write the supplier list as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List suppliers", SupplierList::new, SupplierList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the supplier list as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        SupplierCommand command;
         java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2584,12 +3322,21 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "export",
-            description = "Export suppliers as Excel XLSX")
     static class SupplierSpreadsheetExport implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("export", "Export suppliers as Excel XLSX",
+                    SupplierSpreadsheetExport::new, SupplierSpreadsheetExport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        SupplierCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2615,12 +3362,22 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "import",
-            description = "Preview or import suppliers from Excel XLSX")
     static class SupplierSpreadsheetImport implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCommand command;
-        @Option(names = "--file", required = true) java.nio.file.Path file;
-        @Option(names = "--apply", description = "Store valid, non-duplicate suppliers") boolean apply;
+        static CliCommandTree.Definition<?> definition() {
+            return command("import", "Preview or import suppliers from Excel XLSX",
+                    SupplierSpreadsheetImport::new, SupplierSpreadsheetImport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--apply", "apply", FLAG, value -> this.apply = value,
+                    "Store valid, non-duplicate suppliers");
+        }
+
+        SupplierCommand command;
+        java.nio.file.Path file;
+        boolean apply;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2665,10 +3422,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show", description = "Show one supplier by number")
     static class SupplierShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCommand command;
-        @Parameters(index = "0") String number;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "Show one supplier by number", SupplierShow::new, SupplierShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCommand) parentCommand;
+            args.position(0, "number", STRING, value -> this.number = value, "");
+        }
+
+        SupplierCommand command;
+        String number;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -2687,8 +3452,13 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class SupplierOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCommand command;
-        @Option(names = "--file", required = true, description = "Supplier JSON file, or - for stdin")
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value,
+                    "Supplier JSON file, or - for stdin", REQUIRED);
+        }
+
+        SupplierCommand command;
         String file;
         abstract boolean persist();
         @Override public Integer call() {
@@ -2717,34 +3487,114 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "validate", description = "Validate supplier JSON without writing")
     static class SupplierValidate extends SupplierOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "Validate supplier JSON without writing",
+                    SupplierValidate::new, SupplierValidate::bindArguments);
+        }
+
         @Override boolean persist() { return false; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create a supplier from JSON")
     static class SupplierCreate extends SupplierOperation {
-        @Option(names = "--dry-run") boolean dryRun;
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create a supplier from JSON", SupplierCreate::new, SupplierCreate::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value);
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        boolean dryRun;
         @Override boolean persist() { return !dryRun; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name="supplier-invoice",description="Inspect, create, and book supplier invoices",subcommands={SupplierInvoiceList.class,SupplierInvoiceShow.class,SupplierInvoiceJournal.class,SupplierInvoiceValidate.class,SupplierInvoiceCreate.class,CliInputSchemas.SupplierInvoice.class})
-    static class SupplierInvoiceCommand extends CliCommand implements Runnable {@CliMetadata.Spec CliContext spec;public void run(){throw new CliSyntaxException(spec,"A supplier-invoice command is required");}}
-    @Command(mixinStandardHelpOptions = true, name="list") static class SupplierInvoiceList implements Callable<Integer>{@CliMetadata.ParentCommand SupplierInvoiceCommand command;@Option(names="--output")java.nio.file.Path output;@Option(names="--overwrite")boolean overwrite;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,false);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);List<SSSupplierInvoice> items=r.getSupplierInvoices().stream().sorted(Comparator.comparing(SSSupplierInvoice::getNumber,Comparator.nullsLast(Integer::compareTo))).toList();List<Map<String,Object>> x=items.stream().map(i->supplierInvoiceDetails(i,r)).toList();Map<String,Object> result=new LinkedHashMap<>();result.put("selection",selectedCompanyContext(c,co));result.put("count",x.size());result.put("supplierInvoices",x);if(output!=null)addPdf(result,exportPdf(r.isNormalized()
+    static class SupplierInvoiceCommand extends CliCommand implements Runnable {
+        static CliCommandTree.Definition<?> definition() {
+            return command("supplier-invoice",
+                    "Inspect, create, and book supplier invoices",
+                            SupplierInvoiceCommand::new, SupplierInvoiceCommand::bindArguments,
+                    SupplierInvoiceList::definition,
+                    SupplierInvoiceShow::definition,
+                    SupplierInvoiceJournal::definition,
+                    SupplierInvoiceValidate::definition,
+                    SupplierInvoiceCreate::definition,
+                    CliInputSchemas.SupplierInvoice::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+        CliContext spec;public void run(){throw new CliSyntaxException(spec,"A supplier-invoice command is required");}}
+    static class SupplierInvoiceList implements Callable<Integer>{
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "", SupplierInvoiceList::new, SupplierInvoiceList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierInvoiceCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+        SupplierInvoiceCommand command;java.nio.file.Path output;boolean overwrite;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,false);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);List<SSSupplierInvoice> items=r.getSupplierInvoices().stream().sorted(Comparator.comparing(SSSupplierInvoice::getNumber,Comparator.nullsLast(Integer::compareTo))).toList();List<Map<String,Object>> x=items.stream().map(i->supplierInvoiceDetails(i,r)).toList();Map<String,Object> result=new LinkedHashMap<>();result.put("selection",selectedCompanyContext(c,co));result.put("count",x.size());result.put("supplierInvoices",x);if(output!=null)addPdf(result,exportPdf(r.isNormalized()
                         ? new SSSupplierInvoiceListPrinter(r.currentCompany(), items)
                         : new SSSupplierInvoiceListPrinter(new java.util.ArrayList<>(items)),output,overwrite));root.output(result,table(x,"No supplier invoices found",right("Number","number"),left("Date","date"),left("Supplier","supplierName"),right("Total","total")));return 0;}catch(Exception e){throw databaseFailure(e);}}}
-    @Command(mixinStandardHelpOptions = true, name="show") static class SupplierInvoiceShow implements Callable<Integer>{@CliMetadata.ParentCommand SupplierInvoiceCommand command;@Parameters(index="0")int number;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,false);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);SSSupplierInvoice i=r.findSupplierInvoice(number).orElseThrow(()->new CliException("SUPPLIER_INVOICE_NOT_FOUND","No supplier invoice has number "+number));Map<String,Object>x=supplierInvoiceDetails(i,r);x.put("selection",selectedCompanyContext(c,co));root.output(x,"Supplier invoice "+number+"\nSupplier: "+i.getSupplierName()+"\nTotal: "+x.get("total"));return 0;}catch(Exception e){throw databaseFailure(e);}}}
-    abstract static class SupplierInvoiceOperation implements Callable<Integer>{@CliMetadata.ParentCommand SupplierInvoiceCommand command;@Option(names="--file",required=true)String file;abstract boolean persist();public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);SupplierInvoiceInput input=readSupplierInvoiceInput(file);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());if(!r.isNormalized())r.database().init(false);SSSupplierInvoice i=toSupplierInvoice(input,r);var v=SupplierInvoiceValidator.validate(i);if(!v.valid())throw supplierInvoiceValidationFailure(v);Map<String,Object>x=supplierInvoiceDetails(i,r);x.put("number",r.nextSupplierInvoiceNumber());x.put("dryRun",!persist());x.put("created",persist());x.put("selection",selectedContext(c,co,y));if(persist()){r.addSupplierInvoice(i);x.put("number",i.getNumber());}root.output(x,persist()?"Created supplier invoice "+i.getNumber():"Supplier invoice is valid; no changes written");return 0;}catch(Exception e){throw databaseFailure(e);}}}
-    @Command(mixinStandardHelpOptions = true, name="validate") static class SupplierInvoiceValidate extends SupplierInvoiceOperation{boolean persist(){return false;}}
-    @Command(mixinStandardHelpOptions = true, name="create") static class SupplierInvoiceCreate extends SupplierInvoiceOperation{@Option(names="--dry-run")boolean dryRun;boolean persist(){return !dryRun;}}
-    @Command(mixinStandardHelpOptions = true, name = "journal")
+    static class SupplierInvoiceShow implements Callable<Integer>{
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "", SupplierInvoiceShow::new, SupplierInvoiceShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierInvoiceCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "");
+        }
+        SupplierInvoiceCommand command;int number;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,false);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);SSSupplierInvoice i=r.findSupplierInvoice(number).orElseThrow(()->new CliException("SUPPLIER_INVOICE_NOT_FOUND","No supplier invoice has number "+number));Map<String,Object>x=supplierInvoiceDetails(i,r);x.put("selection",selectedCompanyContext(c,co));root.output(x,"Supplier invoice "+number+"\nSupplier: "+i.getSupplierName()+"\nTotal: "+x.get("total"));return 0;}catch(Exception e){throw databaseFailure(e);}}}
+    abstract static class SupplierInvoiceOperation implements Callable<Integer>{
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierInvoiceCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value, "", REQUIRED);
+        }
+        SupplierInvoiceCommand command;String file;abstract boolean persist();public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);SupplierInvoiceInput input=readSupplierInvoiceInput(file);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());if(!r.isNormalized())r.database().init(false);SSSupplierInvoice i=toSupplierInvoice(input,r);var v=SupplierInvoiceValidator.validate(i);if(!v.valid())throw supplierInvoiceValidationFailure(v);Map<String,Object>x=supplierInvoiceDetails(i,r);x.put("number",r.nextSupplierInvoiceNumber());x.put("dryRun",!persist());x.put("created",persist());x.put("selection",selectedContext(c,co,y));if(persist()){r.addSupplierInvoice(i);x.put("number",i.getNumber());}root.output(x,persist()?"Created supplier invoice "+i.getNumber():"Supplier invoice is valid; no changes written");return 0;}catch(Exception e){throw databaseFailure(e);}}}
+    static class SupplierInvoiceValidate extends SupplierInvoiceOperation{
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "", SupplierInvoiceValidate::new, SupplierInvoiceValidate::bindArguments);
+        }
+        boolean persist(){return false;}}
+    static class SupplierInvoiceCreate extends SupplierInvoiceOperation{
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "", SupplierInvoiceCreate::new, SupplierInvoiceCreate::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value);
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+        boolean dryRun;boolean persist(){return !dryRun;}}
     static class SupplierInvoiceJournal implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierInvoiceCommand command;
-        @Option(names = "--from", required = true) java.time.LocalDate from;
-        @Option(names = "--to", required = true) java.time.LocalDate to;
-        @Option(names = "--commit") boolean commit;
-        @Option(names = "--output") java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("journal", "", SupplierInvoiceJournal::new, SupplierInvoiceJournal::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierInvoiceCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value);
+            args.option("--output", "output", PATH, value -> this.output = value);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        SupplierInvoiceCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        boolean commit;
+        java.nio.file.Path output;
+        boolean overwrite;
         public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -2794,33 +3644,69 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "supplier-credit-invoice", description = "Credit booked supplier invoices",
-            subcommands = {SupplierCreditInvoiceList.class, SupplierCreditInvoiceShow.class,
-                    SupplierCreditInvoiceValidate.class, SupplierCreditInvoiceCreate.class,
-                    SupplierCreditInvoiceJournal.class, CliInputSchemas.SupplierCreditInvoice.class})
     static class SupplierCreditInvoiceCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("supplier-credit-invoice",
+                    "Credit booked supplier invoices",
+                            SupplierCreditInvoiceCommand::new, SupplierCreditInvoiceCommand::bindArguments,
+                    SupplierCreditInvoiceList::definition,
+                    SupplierCreditInvoiceShow::definition,
+                    SupplierCreditInvoiceValidate::definition,
+                    SupplierCreditInvoiceCreate::definition,
+                    SupplierCreditInvoiceJournal::definition,
+                    CliInputSchemas.SupplierCreditInvoice::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         public void run() { throw new CliSyntaxException(spec,
                 "A supplier-credit-invoice command is required"); }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list")
     static class SupplierCreditInvoiceList implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCreditInvoiceCommand command;
-        @Option(names="--output") java.nio.file.Path output; @Option(names="--overwrite") boolean overwrite; public Integer call() { BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,false);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);List<SSSupplierCreditInvoice> items=r.getSupplierCreditInvoices().stream().sorted(Comparator.comparing(SSSupplierCreditInvoice::getNumber,Comparator.nullsLast(Integer::compareTo))).toList();List<Map<String,Object>> rows=items.stream().map(i->supplierCreditInvoiceDetails(i,r)).toList();Map<String,Object> result=new LinkedHashMap<>();result.put("selection",selectedCompanyContext(c,co));result.put("supplierCreditInvoices",rows);result.put("count",rows.size());if(output!=null)addPdf(result,exportPdf(r.isNormalized()
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "", SupplierCreditInvoiceList::new, SupplierCreditInvoiceList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCreditInvoiceCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        SupplierCreditInvoiceCommand command;
+        java.nio.file.Path output; boolean overwrite; public Integer call() { BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,false);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);List<SSSupplierCreditInvoice> items=r.getSupplierCreditInvoices().stream().sorted(Comparator.comparing(SSSupplierCreditInvoice::getNumber,Comparator.nullsLast(Integer::compareTo))).toList();List<Map<String,Object>> rows=items.stream().map(i->supplierCreditInvoiceDetails(i,r)).toList();Map<String,Object> result=new LinkedHashMap<>();result.put("selection",selectedCompanyContext(c,co));result.put("supplierCreditInvoices",rows);result.put("count",rows.size());if(output!=null)addPdf(result,exportPdf(r.isNormalized()
                         ? new SSSupplierCreditInvoiceListPrinter(r.currentCompany(), items)
                         : new SSSupplierCreditInvoiceListPrinter(new java.util.ArrayList<>(items)),output,overwrite));root.output(result,table(rows,"No supplier credit invoices found",right("Number","number"),left("Date","date"),left("Supplier","supplierName"),right("Total","total")));return 0;}catch(Exception e){throw databaseFailure(e);} }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show")
     static class SupplierCreditInvoiceShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCreditInvoiceCommand command; @Parameters(index="0") int number;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "", SupplierCreditInvoiceShow::new, SupplierCreditInvoiceShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCreditInvoiceCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "");
+        }
+
+        SupplierCreditInvoiceCommand command; int number;
         public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,false);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);SSSupplierCreditInvoice invoice=r.getSupplierCreditInvoices().stream().filter(i->i.getNumber()!=null&&i.getNumber()==number).findFirst().orElseThrow(()->new CliException("SUPPLIER_CREDIT_INVOICE_NOT_FOUND","No supplier credit invoice has number "+number));Map<String,Object>x=supplierCreditInvoiceDetails(invoice,r);x.put("selection",selectedCompanyContext(c,co));root.output(x,"Supplier credit invoice "+number);return 0;}catch(Exception e){throw databaseFailure(e);} }
     }
 
     abstract static class SupplierCreditInvoiceOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCreditInvoiceCommand command;
-        @Option(names = "--file", required = true) String file;
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCreditInvoiceCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value, "", REQUIRED);
+        }
+
+        SupplierCreditInvoiceCommand command;
+        String file;
         abstract boolean persist();
         public Integer call() {
             BokfriCli root = command.parent;
@@ -2902,17 +3788,45 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name="validate") static class SupplierCreditInvoiceValidate extends SupplierCreditInvoiceOperation {boolean persist(){return false;}}
-    @Command(mixinStandardHelpOptions = true, name="create") static class SupplierCreditInvoiceCreate extends SupplierCreditInvoiceOperation {@Option(names="--dry-run")boolean dryRun;boolean persist(){return !dryRun;}}
+    static class SupplierCreditInvoiceValidate extends SupplierCreditInvoiceOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "",
+                    SupplierCreditInvoiceValidate::new, SupplierCreditInvoiceValidate::bindArguments);
+        }
+        boolean persist(){return false;}}
+    static class SupplierCreditInvoiceCreate extends SupplierCreditInvoiceOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "", SupplierCreditInvoiceCreate::new, SupplierCreditInvoiceCreate::bindArguments);
+        }
 
-    @Command(mixinStandardHelpOptions = true, name = "journal")
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value);
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+        boolean dryRun;boolean persist(){return !dryRun;}}
+
     static class SupplierCreditInvoiceJournal implements Callable<Integer> {
-        @CliMetadata.ParentCommand SupplierCreditInvoiceCommand command;
-        @Option(names = "--from", required = true) java.time.LocalDate from;
-        @Option(names = "--to", required = true) java.time.LocalDate to;
-        @Option(names = "--commit") boolean commit;
-        @Option(names = "--output") java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("journal", "",
+                    SupplierCreditInvoiceJournal::new, SupplierCreditInvoiceJournal::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (SupplierCreditInvoiceCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value);
+            args.option("--output", "output", PATH, value -> this.output = value);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        SupplierCreditInvoiceCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        boolean commit;
+        java.nio.file.Path output;
+        boolean overwrite;
         public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -2967,25 +3881,53 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "invoice", description = "Inspect and create customer invoices",
-            subcommands = {InvoiceList.class, InvoiceShow.class, InvoicePdf.class,
-                    InvoiceReminder.class, InvoiceDeliveryNote.class, InvoicePickingList.class, InvoiceJournal.class,
-                    InvoiceValidate.class, InvoiceCreate.class, CliInputSchemas.Invoice.class})
     static class InvoiceCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("invoice", "Inspect and create customer invoices",
+                    InvoiceCommand::new, InvoiceCommand::bindArguments,
+                    InvoiceList::definition,
+                    InvoiceShow::definition,
+                    InvoicePdf::definition,
+                    InvoiceReminder::definition,
+                    InvoiceDeliveryNote::definition,
+                    InvoicePickingList::definition,
+                    InvoiceJournal::definition,
+                    InvoiceValidate::definition,
+                    InvoiceCreate::definition,
+                    CliInputSchemas.Invoice::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "An invoice command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List customer invoices")
     static class InvoiceList implements Callable<Integer> {
-        @CliMetadata.ParentCommand InvoiceCommand command;
-        @Option(names = "--from") java.time.LocalDate from;
-        @Option(names = "--to") java.time.LocalDate to;
-        @Option(names = "--output", description = "Write the invoice list as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List customer invoices", InvoiceList::new, InvoiceList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InvoiceCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value);
+            args.option("--to", "to", DATE, value -> this.to = value);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the invoice list as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        InvoiceCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
         java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -3034,10 +3976,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show", description = "Show one customer invoice by number")
     static class InvoiceShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand InvoiceCommand command;
-        @Parameters(index = "0") int number;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "Show one customer invoice by number", InvoiceShow::new, InvoiceShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InvoiceCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "");
+        }
+
+        InvoiceCommand command;
+        int number;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -3065,16 +4015,29 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "journal", description = "Preview or commit an invoice journal for a period")
     static class InvoiceJournal implements Callable<Integer> {
-        @CliMetadata.ParentCommand InvoiceCommand command;
-        @Option(names = "--from", required = true) java.time.LocalDate from;
-        @Option(names = "--to", required = true) java.time.LocalDate to;
-        @Option(names = "--commit", description = "Persist the voucher and mark invoices entered")
+        static CliCommandTree.Definition<?> definition() {
+            return command("journal", "Preview or commit an invoice journal for a period",
+                    InvoiceJournal::new, InvoiceJournal::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InvoiceCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value,
+                    "Persist the voucher and mark invoices entered");
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the invoice journal as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        InvoiceCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
         boolean commit;
-        @Option(names = "--output", description = "Write the invoice journal as PDF")
         java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
 
         @Override public Integer call() {
@@ -3143,19 +4106,31 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "pdf", description = "Generate a PDF for an existing invoice")
     static class InvoicePdf implements Callable<Integer> {
-        @CliMetadata.ParentCommand InvoiceCommand command;
-        @Parameters(index = "0", description = "Invoice number") int number;
-        @Option(names = "--output", required = true, description = "Destination PDF file")
+        static CliCommandTree.Definition<?> definition() {
+            return command("pdf", "Generate a PDF for an existing invoice", InvoicePdf::new, InvoicePdf::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InvoiceCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "Invoice number");
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Destination PDF file", REQUIRED);
+            this.language = "sv-SE";
+            args.option("--language", "language", STRING, value -> this.language = value, "Invoice language");
+            args.option("--ocr", "ocr", FLAG, value -> this.ocr = value, "Generate the OCR invoice variant");
+            args.option("--ocr-background", "ocrBackground", FLAG, value -> this.ocrBackground = value,
+                    "Include the OCR form background");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        InvoiceCommand command;
+        int number;
         java.nio.file.Path output;
-        @Option(names = "--language", defaultValue = "sv-SE", description = "Invoice language")
         String language;
-        @Option(names = "--ocr", description = "Generate the OCR invoice variant")
         boolean ocr;
-        @Option(names = "--ocr-background", description = "Include the OCR form background")
         boolean ocrBackground;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
 
         @Override public Integer call() {
@@ -3200,15 +4175,28 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "reminder",
-            description = "Generate a payment reminder for an outstanding invoice")
     static class InvoiceReminder implements Callable<Integer> {
-        @CliMetadata.ParentCommand InvoiceCommand command;
-        @Parameters(index = "0") int number;
-        @Option(names = "--date", required = true) java.time.LocalDate date;
-        @Option(names = "--language", defaultValue = "sv-SE") String language;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("reminder", "Generate a payment reminder for an outstanding invoice",
+                    InvoiceReminder::new, InvoiceReminder::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InvoiceCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "");
+            args.option("--date", "date", DATE, value -> this.date = value, "", REQUIRED);
+            this.language = "sv-SE";
+            args.option("--language", "language", STRING, value -> this.language = value);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        InvoiceCommand command;
+        int number;
+        java.time.LocalDate date;
+        String language;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -3254,11 +4242,20 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class InvoiceSalesDocument implements Callable<Integer> {
-        @CliMetadata.ParentCommand InvoiceCommand command;
-        @Parameters(index = "0", description = "Invoice number") int number;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--language", defaultValue = "sv-SE") String language;
-        @Option(names = "--overwrite") boolean overwrite;
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InvoiceCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "Invoice number");
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            this.language = "sv-SE";
+            args.option("--language", "language", STRING, value -> this.language = value);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        InvoiceCommand command;
+        int number;
+        java.nio.file.Path output;
+        String language;
+        boolean overwrite;
 
         abstract SSPrinter printer(SSOrder order, java.util.Locale locale);
         abstract SSPrinter printer(SSOrder order, java.util.Locale locale, BokfriRuntime runtime)
@@ -3291,10 +4288,19 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "delivery-note",
-            description = "Generate a delivery note from an invoice")
     static class InvoiceDeliveryNote extends InvoiceSalesDocument {
-        @Option(names = "--hide-unit-price", description = "Use the delivery-note layout without prices")
+        static CliCommandTree.Definition<?> definition() {
+            return command("delivery-note", "Generate a delivery note from an invoice",
+                    InvoiceDeliveryNote::new, InvoiceDeliveryNote::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--hide-unit-price", "hideUnitPrice", FLAG, value -> this.hideUnitPrice = value,
+                    "Use the delivery-note layout without prices");
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
         boolean hideUnitPrice;
         @Override SSPrinter printer(SSOrder order, java.util.Locale locale) {
             order.setHideUnitprice(hideUnitPrice);
@@ -3309,9 +4315,12 @@ public class BokfriCli implements Runnable {
         @Override String documentName() { return "delivery note"; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "picking-list",
-            description = "Generate a picking list from an invoice")
     static class InvoicePickingList extends InvoiceSalesDocument {
+        static CliCommandTree.Definition<?> definition() {
+            return command("picking-list", "Generate a picking list from an invoice",
+                    InvoicePickingList::new, InvoicePickingList::bindArguments);
+        }
+
         @Override SSPrinter printer(SSOrder order, java.util.Locale locale) {
             return new SSPickingslipPrinter(order, locale);
         }
@@ -3323,8 +4332,13 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class InvoiceOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand InvoiceCommand command;
-        @Option(names = "--file", required = true, description = "Invoice JSON file, or - for stdin")
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InvoiceCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value,
+                    "Invoice JSON file, or - for stdin", REQUIRED);
+        }
+
+        InvoiceCommand command;
         String file;
 
         abstract boolean persist();
@@ -3366,30 +4380,68 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "validate", description = "Validate invoice JSON without writing")
     static class InvoiceValidate extends InvoiceOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "Validate invoice JSON without writing",
+                    InvoiceValidate::new, InvoiceValidate::bindArguments);
+        }
+
         @Override boolean persist() { return false; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create an unbooked customer invoice from JSON")
     static class InvoiceCreate extends InvoiceOperation {
-        @Option(names = "--dry-run", description = "Validate and preview without writing")
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create an unbooked customer invoice from JSON",
+                    InvoiceCreate::new, InvoiceCreate::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value,
+                    "Validate and preview without writing");
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
         boolean dryRun;
         @Override boolean persist() { return !dryRun; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "credit-invoice", description = "Credit booked customer invoices",
-            subcommands = {CreditInvoiceList.class, CreditInvoiceShow.class, CreditInvoicePdf.class,
-                    CreditInvoiceValidate.class, CreditInvoiceCreate.class, CreditInvoiceJournal.class,
-                    CliInputSchemas.CreditInvoice.class})
     static class CreditInvoiceCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("credit-invoice", "Credit booked customer invoices",
+                    CreditInvoiceCommand::new, CreditInvoiceCommand::bindArguments,
+                    CreditInvoiceList::definition,
+                    CreditInvoiceShow::definition,
+                    CreditInvoicePdf::definition,
+                    CreditInvoiceValidate::definition,
+                    CreditInvoiceCreate::definition,
+                    CreditInvoiceJournal::definition,
+                    CliInputSchemas.CreditInvoice::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() { throw new CliSyntaxException(spec, "A credit-invoice command is required"); }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list") static class CreditInvoiceList implements Callable<Integer> {
-        @CliMetadata.ParentCommand CreditInvoiceCommand command;
-        @Option(names="--output") java.nio.file.Path output; @Option(names="--overwrite") boolean overwrite; public Integer call() { BokfriCli root=command.parent; ResolvedContext c=root.resolveContext(true,false); try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);List<SSCreditInvoice> items=r.getCreditInvoices().stream().sorted(java.util.Comparator.comparing(SSCreditInvoice::getNumber,java.util.Comparator.nullsLast(Integer::compareTo))).toList();List<Map<String,Object>> rows=items.stream().map(i->{try{return creditInvoiceDetails(i,r);}catch(java.sql.SQLException e){throw new RuntimeException(e);}}).toList();Map<String,Object> result=new LinkedHashMap<>();result.put("selection",selectedCompanyContext(c,co));result.put("creditInvoices",rows);result.put("count",rows.size());if (output != null) {
+    static class CreditInvoiceList implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "", CreditInvoiceList::new, CreditInvoiceList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CreditInvoiceCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        CreditInvoiceCommand command;
+        java.nio.file.Path output; boolean overwrite; public Integer call() { BokfriCli root=command.parent; ResolvedContext c=root.resolveContext(true,false); try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());if(!r.isNormalized())r.database().init(false);List<SSCreditInvoice> items=r.getCreditInvoices().stream().sorted(java.util.Comparator.comparing(SSCreditInvoice::getNumber,java.util.Comparator.nullsLast(Integer::compareTo))).toList();List<Map<String,Object>> rows=items.stream().map(i->{try{return creditInvoiceDetails(i,r);}catch(java.sql.SQLException e){throw new RuntimeException(e);}}).toList();Map<String,Object> result=new LinkedHashMap<>();result.put("selection",selectedCompanyContext(c,co));result.put("creditInvoices",rows);result.put("count",rows.size());if (output != null) {
                     SSCreditInvoiceListPrinter printer = r.isNormalized()
                             ? new SSCreditInvoiceListPrinter(co, items)
                             : new SSCreditInvoiceListPrinter(new java.util.ArrayList<>(items));
@@ -3397,10 +4449,18 @@ public class BokfriCli implements Runnable {
                 }root.output(result,table(rows,"No credit invoices found",right("Number","number"),left("Date","date"),left("Customer","customerName"),right("Total","total")));return 0;}catch(Exception e){throw databaseFailure(e);}}
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show")
     static class CreditInvoiceShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand CreditInvoiceCommand command;
-        @Parameters(index = "0") int number;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "", CreditInvoiceShow::new, CreditInvoiceShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CreditInvoiceCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "");
+        }
+
+        CreditInvoiceCommand command;
+        int number;
 
         public Integer call() {
             BokfriCli root = command.parent;
@@ -3424,16 +4484,28 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "pdf",
-            description = "Generate a PDF for an existing credit invoice")
     static class CreditInvoicePdf implements Callable<Integer> {
-        @CliMetadata.ParentCommand CreditInvoiceCommand command;
-        @Parameters(index = "0", description = "Credit invoice number") int number;
-        @Option(names = "--output", required = true, description = "Destination PDF file")
+        static CliCommandTree.Definition<?> definition() {
+            return command("pdf", "Generate a PDF for an existing credit invoice",
+                    CreditInvoicePdf::new, CreditInvoicePdf::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CreditInvoiceCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "Credit invoice number");
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Destination PDF file", REQUIRED);
+            this.language = "sv-SE";
+            args.option("--language", "language", STRING, value -> this.language = value,
+                    "Document language");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        CreditInvoiceCommand command;
+        int number;
         java.nio.file.Path output;
-        @Option(names = "--language", defaultValue = "sv-SE", description = "Document language")
         String language;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
 
         public Integer call() {
@@ -3465,8 +4537,13 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class CreditInvoiceOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand CreditInvoiceCommand command;
-        @Option(names = "--file", required = true) String file;
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CreditInvoiceCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value, "", REQUIRED);
+        }
+
+        CreditInvoiceCommand command;
+        String file;
         abstract boolean persist();
         public Integer call() {
             BokfriCli root = command.parent;
@@ -3540,17 +4617,45 @@ public class BokfriCli implements Runnable {
             }
         }
     }
-    @Command(mixinStandardHelpOptions = true, name="validate") static class CreditInvoiceValidate extends CreditInvoiceOperation {boolean persist(){return false;}}
-    @Command(mixinStandardHelpOptions = true, name="create") static class CreditInvoiceCreate extends CreditInvoiceOperation {@Option(names="--dry-run")boolean dryRun;boolean persist(){return !dryRun;}}
+    static class CreditInvoiceValidate extends CreditInvoiceOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "", CreditInvoiceValidate::new, CreditInvoiceValidate::bindArguments);
+        }
+        boolean persist(){return false;}}
+    static class CreditInvoiceCreate extends CreditInvoiceOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "", CreditInvoiceCreate::new, CreditInvoiceCreate::bindArguments);
+        }
 
-    @Command(mixinStandardHelpOptions = true, name = "journal", description = "Preview or commit a credit-invoice journal")
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value);
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+        boolean dryRun;boolean persist(){return !dryRun;}}
+
     static class CreditInvoiceJournal implements Callable<Integer> {
-        @CliMetadata.ParentCommand CreditInvoiceCommand command;
-        @Option(names = "--from", required = true) java.time.LocalDate from;
-        @Option(names = "--to", required = true) java.time.LocalDate to;
-        @Option(names = "--commit") boolean commit;
-        @Option(names = "--output", description = "Write the credit-invoice journal as PDF") java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("journal", "Preview or commit a credit-invoice journal",
+                    CreditInvoiceJournal::new, CreditInvoiceJournal::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CreditInvoiceCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the credit-invoice journal as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        CreditInvoiceCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        boolean commit;
+        java.nio.file.Path output;
+        boolean overwrite;
 
         @Override public Integer call() {
             BokfriCli root = command.parent;
@@ -3608,20 +4713,41 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "inpayment", description = "Inspect, create, and book customer inpayments",
-            subcommands = {InpaymentList.class, InpaymentShow.class, InpaymentJournal.class,
-                    InpaymentPdfList.class, InpaymentValidate.class, InpaymentCreate.class,
-                    CliInputSchemas.Inpayment.class})
     static class InpaymentCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("inpayment", "Inspect, create, and book customer inpayments",
+                    InpaymentCommand::new, InpaymentCommand::bindArguments,
+                    InpaymentList::definition,
+                    InpaymentShow::definition,
+                    InpaymentJournal::definition,
+                    InpaymentPdfList::definition,
+                    InpaymentValidate::definition,
+                    InpaymentCreate::definition,
+                    CliInputSchemas.Inpayment::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "An inpayment command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List customer inpayments")
     static class InpaymentList implements Callable<Integer> {
-        @CliMetadata.ParentCommand InpaymentCommand command;
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List customer inpayments", InpaymentList::new, InpaymentList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InpaymentCommand) parentCommand;
+        }
+
+        InpaymentCommand command;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -3643,12 +4769,21 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "pdf-list",
-            description = "Generate the customer inpayment list as PDF")
     static class InpaymentPdfList implements Callable<Integer> {
-        @CliMetadata.ParentCommand InpaymentCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("pdf-list", "Generate the customer inpayment list as PDF",
+                    InpaymentPdfList::new, InpaymentPdfList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InpaymentCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        InpaymentCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -3674,10 +4809,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show", description = "Show one customer inpayment")
     static class InpaymentShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand InpaymentCommand command;
-        @Parameters(index = "0") int number;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "Show one customer inpayment", InpaymentShow::new, InpaymentShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InpaymentCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "");
+        }
+
+        InpaymentCommand command;
+        int number;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -3702,8 +4845,13 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class InpaymentOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand InpaymentCommand command;
-        @Option(names = "--file", required = true, description = "Inpayment JSON file, or - for stdin")
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InpaymentCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value,
+                    "Inpayment JSON file, or - for stdin", REQUIRED);
+        }
+
+        InpaymentCommand command;
         String file;
         abstract boolean persist();
 
@@ -3745,26 +4893,53 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "validate", description = "Validate inpayment JSON without writing")
     static class InpaymentValidate extends InpaymentOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "Validate inpayment JSON without writing",
+                    InpaymentValidate::new, InpaymentValidate::bindArguments);
+        }
+
         @Override boolean persist() { return false; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create an unbooked customer inpayment")
     static class InpaymentCreate extends InpaymentOperation {
-        @Option(names = "--dry-run") boolean dryRun;
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create an unbooked customer inpayment",
+                    InpaymentCreate::new, InpaymentCreate::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value);
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        boolean dryRun;
         @Override boolean persist() { return !dryRun; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "journal", description = "Preview or commit an inpayment journal")
     static class InpaymentJournal implements Callable<Integer> {
-        @CliMetadata.ParentCommand InpaymentCommand command;
-        @Option(names = "--from", required = true) java.time.LocalDate from;
-        @Option(names = "--to", required = true) java.time.LocalDate to;
-        @Option(names = "--commit") boolean commit;
-        @Option(names = "--output", description = "Write the inpayment journal as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("journal", "Preview or commit an inpayment journal",
+                    InpaymentJournal::new, InpaymentJournal::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (InpaymentCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the inpayment journal as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        InpaymentCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        boolean commit;
         java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -3833,20 +5008,41 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "outpayment", description = "Inspect, create, and book supplier outpayments",
-            subcommands = {OutpaymentList.class, OutpaymentShow.class, OutpaymentJournal.class,
-                    OutpaymentPdfList.class, OutpaymentValidate.class, OutpaymentCreate.class,
-                    CliInputSchemas.Outpayment.class})
     static class OutpaymentCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("outpayment", "Inspect, create, and book supplier outpayments",
+                    OutpaymentCommand::new, OutpaymentCommand::bindArguments,
+                    OutpaymentList::definition,
+                    OutpaymentShow::definition,
+                    OutpaymentJournal::definition,
+                    OutpaymentPdfList::definition,
+                    OutpaymentValidate::definition,
+                    OutpaymentCreate::definition,
+                    CliInputSchemas.Outpayment::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "An outpayment command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List supplier outpayments")
     static class OutpaymentList implements Callable<Integer> {
-        @CliMetadata.ParentCommand OutpaymentCommand command;
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List supplier outpayments", OutpaymentList::new, OutpaymentList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OutpaymentCommand) parentCommand;
+        }
+
+        OutpaymentCommand command;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -3868,12 +5064,21 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "pdf-list",
-            description = "Generate the supplier outpayment list as PDF")
     static class OutpaymentPdfList implements Callable<Integer> {
-        @CliMetadata.ParentCommand OutpaymentCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("pdf-list", "Generate the supplier outpayment list as PDF",
+                    OutpaymentPdfList::new, OutpaymentPdfList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OutpaymentCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        OutpaymentCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -3898,10 +5103,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show", description = "Show one supplier outpayment")
     static class OutpaymentShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand OutpaymentCommand command;
-        @Parameters(index = "0") int number;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "Show one supplier outpayment", OutpaymentShow::new, OutpaymentShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OutpaymentCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "");
+        }
+
+        OutpaymentCommand command;
+        int number;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -3926,8 +5139,13 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class OutpaymentOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand OutpaymentCommand command;
-        @Option(names = "--file", required = true, description = "Outpayment JSON file, or - for stdin")
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OutpaymentCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value,
+                    "Outpayment JSON file, or - for stdin", REQUIRED);
+        }
+
+        OutpaymentCommand command;
         String file;
         abstract boolean persist();
 
@@ -3964,25 +5182,52 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "validate", description = "Validate outpayment JSON without writing")
     static class OutpaymentValidate extends OutpaymentOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "Validate outpayment JSON without writing",
+                    OutpaymentValidate::new, OutpaymentValidate::bindArguments);
+        }
+
         @Override boolean persist() { return false; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create an unbooked supplier outpayment")
     static class OutpaymentCreate extends OutpaymentOperation {
-        @Option(names = "--dry-run") boolean dryRun;
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create an unbooked supplier outpayment",
+                    OutpaymentCreate::new, OutpaymentCreate::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value);
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        boolean dryRun;
         @Override boolean persist() { return !dryRun; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "journal", description = "Preview or commit an outpayment journal")
     static class OutpaymentJournal implements Callable<Integer> {
-        @CliMetadata.ParentCommand OutpaymentCommand command;
-        @Option(names = "--from", required = true) java.time.LocalDate from;
-        @Option(names = "--to", required = true) java.time.LocalDate to;
-        @Option(names = "--commit") boolean commit;
-        @Option(names = "--output") java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("journal", "Preview or commit an outpayment journal",
+                    OutpaymentJournal::new, OutpaymentJournal::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OutpaymentCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--commit", "commit", FLAG, value -> this.commit = value);
+            args.option("--output", "output", PATH, value -> this.output = value);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        OutpaymentCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        boolean commit;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -4051,30 +5296,59 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "vat", description = "Calculate and settle VAT",
-            subcommands = {VatReportCommand.class, VatControlCommand.class, VatSettle.class})
     static class VatCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("vat", "Calculate and settle VAT", VatCommand::new, VatCommand::bindArguments,
+                    VatReportCommand::definition,
+                    VatControlCommand::definition,
+                    VatSettle::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         public void run() {
             throw new CliSyntaxException(spec, "A VAT command is required");
         }
     }
 
     abstract static class VatPeriodCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand VatCommand command;
-        @Option(names = "--from", required = true) java.time.LocalDate from;
-        @Option(names = "--to", required = true) java.time.LocalDate to;
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VatCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+        }
+
+        VatCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
         BokfriCli root() { return command.parent; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "report", description = "Calculate VAT for a period or the selected accounting year")
     static class VatReportCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand VatCommand command;
-        @Option(names = "--from") java.time.LocalDate from;
-        @Option(names = "--to") java.time.LocalDate to;
-        @Option(names = "--output", description = "Write the VAT report as PDF")
+        static CliCommandTree.Definition<?> definition() {
+            return command("report", "Calculate VAT for a period or the selected accounting year",
+                    VatReportCommand::new, VatReportCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VatCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value);
+            args.option("--to", "to", DATE, value -> this.to = value);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the VAT report as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        VatCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
         java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
 
         public Integer call() {
@@ -4121,15 +5395,28 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "control",
-            description = "Generate the VAT control report")
     static class VatControlCommand implements Callable<Integer> {
-        @CliMetadata.ParentCommand VatCommand command;
-        @Option(names="--from") java.time.LocalDate from;
-        @Option(names="--to") java.time.LocalDate to;
-        @Option(names="--start-voucher",defaultValue="1") int startVoucher;
-        @Option(names="--output",required=true) java.nio.file.Path output;
-        @Option(names="--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("control", "Generate the VAT control report",
+                    VatControlCommand::new, VatControlCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VatCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value);
+            args.option("--to", "to", DATE, value -> this.to = value);
+            this.startVoucher = 1;
+            args.option("--start-voucher", "startVoucher", INTEGER, value -> this.startVoucher = value);
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        VatCommand command;
+        java.time.LocalDate from;
+        java.time.LocalDate to;
+        int startVoucher;
+        java.nio.file.Path output;
+        boolean overwrite;
         public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -4168,12 +5455,26 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "settle")
     static class VatSettle extends VatPeriodCommand {
-        @Option(names = "--commit") boolean commit;
-        @Option(names = "--reviewed", description = "Use the guarded format 3 settlement workflow") boolean reviewed;
-        @Option(names = "--review-id", description = "Exact review ID from an earlier guarded preview") String reviewId;
-        @Option(names = "--actor", description = "Posting operator") String actor;
+        static CliCommandTree.Definition<?> definition() {
+            return command("settle", "", VatSettle::new, VatSettle::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--commit", "commit", FLAG, value -> this.commit = value);
+            args.option("--reviewed", "reviewed", FLAG, value -> this.reviewed = value,
+                    "Use the guarded format 3 settlement workflow");
+            args.option("--review-id", "reviewId", STRING, value -> this.reviewId = value,
+                    "Exact review ID from an earlier guarded preview");
+            args.option("--actor", "actor", STRING, value -> this.actor = value, "Posting operator");
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        boolean commit;
+        boolean reviewed;
+        String reviewId;
+        String actor;
         public Integer call() {
             BokfriCli root = root();
             ResolvedContext c = root.resolveContext(true, true);
@@ -4229,29 +5530,56 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "voucher", description = "Inspect, validate, and create manual vouchers",
-            subcommands = {VoucherList.class, VoucherShow.class, VoucherSpreadsheetExport.class,
-                    VoucherSpreadsheetImport.class, VoucherValidate.class, VoucherCreate.class, VoucherCorrect.class,
-                    CliInputSchemas.Voucher.class})
     static class VoucherCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("voucher", "Inspect, validate, and create manual vouchers",
+                    VoucherCommand::new, VoucherCommand::bindArguments,
+                    VoucherList::definition,
+                    VoucherShow::definition,
+                    VoucherSpreadsheetExport::definition,
+                    VoucherSpreadsheetImport::definition,
+                    VoucherValidate::definition,
+                    VoucherCreate::definition,
+                    VoucherCorrect::definition,
+                    CliInputSchemas.Voucher::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A voucher command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "list", description = "List vouchers in the selected accounting year")
     static class VoucherList implements Callable<Integer> {
-        @CliMetadata.ParentCommand VoucherCommand command;
-        @Option(names = "--from", description = "Only vouchers on or after this date")
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List vouchers in the selected accounting year",
+                    VoucherList::new, VoucherList::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VoucherCommand) parentCommand;
+            args.option("--from", "from", DATE, value -> this.from = value,
+                    "Only vouchers on or after this date");
+            args.option("--to", "to", DATE, value -> this.to = value, "Only vouchers on or before this date");
+            args.option("--limit", "limit", INTEGER, value -> this.limit = value,
+                    "Maximum results; by default all are returned");
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the GUI voucher list as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        VoucherCommand command;
         java.time.LocalDate from;
-        @Option(names = "--to", description = "Only vouchers on or before this date")
         java.time.LocalDate to;
-        @Option(names = "--limit", description = "Maximum results; by default all are returned")
         Integer limit;
-        @Option(names = "--output", description = "Write the GUI voucher list as PDF")
         java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
 
         @Override public Integer call() {
@@ -4296,12 +5624,21 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "export",
-            description = "Export vouchers as Excel XLSX")
     static class VoucherSpreadsheetExport implements Callable<Integer> {
-        @CliMetadata.ParentCommand VoucherCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("export", "Export vouchers as Excel XLSX",
+                    VoucherSpreadsheetExport::new, VoucherSpreadsheetExport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VoucherCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        VoucherCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -4326,12 +5663,22 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "import",
-            description = "Preview or import vouchers from Excel XLSX")
     static class VoucherSpreadsheetImport implements Callable<Integer> {
-        @CliMetadata.ParentCommand VoucherCommand command;
-        @Option(names = "--file", required = true) java.nio.file.Path file;
-        @Option(names = "--apply", description = "Store valid, non-duplicate vouchers") boolean apply;
+        static CliCommandTree.Definition<?> definition() {
+            return command("import", "Preview or import vouchers from Excel XLSX",
+                    VoucherSpreadsheetImport::new, VoucherSpreadsheetImport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VoucherCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--apply", "apply", FLAG, value -> this.apply = value,
+                    "Store valid, non-duplicate vouchers");
+        }
+
+        VoucherCommand command;
+        java.nio.file.Path file;
+        boolean apply;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
@@ -4385,14 +5732,23 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "show", description = "Show one voucher by number")
     static class VoucherShow implements Callable<Integer> {
-        @CliMetadata.ParentCommand VoucherCommand command;
-        @Parameters(index = "0", description = "Voucher number")
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "Show one voucher by number", VoucherShow::new, VoucherShow::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VoucherCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "Voucher number");
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Write the GUI voucher as PDF");
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value,
+                    "Replace an existing output file");
+        }
+
+        VoucherCommand command;
         int number;
-        @Option(names = "--output", description = "Write the GUI voucher as PDF")
         java.nio.file.Path output;
-        @Option(names = "--overwrite", description = "Replace an existing output file")
         boolean overwrite;
 
         @Override public Integer call() {
@@ -4426,15 +5782,31 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "correct",
-            description = "Preview or explicitly post a linked reversal of a standalone format 3 voucher")
     static class VoucherCorrect implements Callable<Integer> {
-        @CliMetadata.ParentCommand VoucherCommand command;
-        @Parameters(index = "0", description = "Original voucher number in the selected year") int number;
-        @Option(names = "--date", required = true, description = "Correction date (YYYY-MM-DD)") String date;
-        @Option(names = "--reason", required = true, description = "Reason stored on the reversal") String reason;
-        @Option(names = "--dry-run", description = "Preview only (default)") boolean dryRun;
-        @Option(names = "--commit", description = "Explicitly post the linked reversal") boolean commit;
+        static CliCommandTree.Definition<?> definition() {
+            return command("correct",
+                    "Preview or explicitly post a linked reversal of a standalone format 3 voucher",
+                            VoucherCorrect::new, VoucherCorrect::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VoucherCommand) parentCommand;
+            args.position(0, "number", INTEGER, value -> this.number = value, "Original voucher number in the selected year");
+            args.option("--date", "date", STRING, value -> this.date = value,
+                    "Correction date (YYYY-MM-DD)", REQUIRED);
+            args.option("--reason", "reason", STRING, value -> this.reason = value,
+                    "Reason stored on the reversal", REQUIRED);
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value, "Preview only (default)");
+            args.option("--commit", "commit", FLAG, value -> this.commit = value,
+                    "Explicitly post the linked reversal");
+        }
+
+        VoucherCommand command;
+        int number;
+        String date;
+        String reason;
+        boolean dryRun;
+        boolean commit;
 
         @Override public Integer call() {
             if (commit && dryRun) throw new CliException("CORRECTION_MODE_CONFLICT", "Choose --commit or --dry-run, not both");
@@ -4480,8 +5852,13 @@ public class BokfriCli implements Runnable {
     }
 
     abstract static class VoucherOperation implements Callable<Integer> {
-        @CliMetadata.ParentCommand VoucherCommand command;
-        @Option(names = "--file", required = true, description = "Voucher JSON file, or - for stdin")
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VoucherCommand) parentCommand;
+            args.option("--file", "file", STRING, value -> this.file = value,
+                    "Voucher JSON file, or - for stdin", REQUIRED);
+        }
+
+        VoucherCommand command;
         String file;
 
         abstract boolean persist();
@@ -4516,35 +5893,68 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "validate", description = "Validate a voucher JSON file without writing")
     static class VoucherValidate extends VoucherOperation {
+        static CliCommandTree.Definition<?> definition() {
+            return command("validate", "Validate a voucher JSON file without writing",
+                    VoucherValidate::new, VoucherValidate::bindArguments);
+        }
+
         @Override boolean persist() { return false; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create a validated manual voucher")
     static class VoucherCreate extends VoucherOperation {
-        @Option(names = "--dry-run", description = "Validate and preview without writing")
+        static CliCommandTree.Definition<?> definition() {
+            return command("create", "Create a validated manual voucher",
+                    VoucherCreate::new, VoucherCreate::bindArguments);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value,
+                    "Validate and preview without writing");
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
         boolean dryRun;
         @Override boolean persist() { return !dryRun; }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "voucher-template",
-            description = "Exchange voucher templates",
-            subcommands = {VoucherTemplateExport.class, VoucherTemplateImport.class})
     static class VoucherTemplateCommand extends CliCommand implements Runnable {
-        @CliMetadata.Spec CliContext spec;
+        static CliCommandTree.Definition<?> definition() {
+            return command("voucher-template", "Exchange voucher templates",
+                    VoucherTemplateCommand::new, VoucherTemplateCommand::bindArguments,
+                    VoucherTemplateExport::definition,
+                    VoucherTemplateImport::definition);
+        }
+
+        @Override
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.spec = cliContext;
+            super.bindArguments(args, parentCommand, cliContext);
+        }
+
+        CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec,
                     "A voucher-template command is required");
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "export",
-            description = "Export voucher templates as Excel XLSX")
     static class VoucherTemplateExport implements Callable<Integer> {
-        @CliMetadata.ParentCommand VoucherTemplateCommand command;
-        @Option(names = "--output", required = true) java.nio.file.Path output;
-        @Option(names = "--overwrite") boolean overwrite;
+        static CliCommandTree.Definition<?> definition() {
+            return command("export", "Export voucher templates as Excel XLSX",
+                    VoucherTemplateExport::new, VoucherTemplateExport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VoucherTemplateCommand) parentCommand;
+            args.option("--output", "output", PATH, value -> this.output = value, "", REQUIRED);
+            args.option("--overwrite", "overwrite", FLAG, value -> this.overwrite = value);
+        }
+
+        VoucherTemplateCommand command;
+        java.nio.file.Path output;
+        boolean overwrite;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
@@ -4566,12 +5976,22 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "import",
-            description = "Preview or import voucher templates from Excel XLSX")
     static class VoucherTemplateImport implements Callable<Integer> {
-        @CliMetadata.ParentCommand VoucherTemplateCommand command;
-        @Option(names = "--file", required = true) java.nio.file.Path file;
-        @Option(names = "--apply", description = "Store non-duplicate voucher templates") boolean apply;
+        static CliCommandTree.Definition<?> definition() {
+            return command("import", "Preview or import voucher templates from Excel XLSX",
+                    VoucherTemplateImport::new, VoucherTemplateImport::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (VoucherTemplateCommand) parentCommand;
+            args.option("--file", "file", PATH, value -> this.file = value, "", REQUIRED);
+            args.option("--apply", "apply", FLAG, value -> this.apply = value,
+                    "Store non-duplicate voucher templates");
+        }
+
+        VoucherTemplateCommand command;
+        java.nio.file.Path file;
+        boolean apply;
         @Override public Integer call() {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, false);
