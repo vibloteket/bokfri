@@ -719,6 +719,7 @@ selection calls and legacy-only overloads; they are **not** 203 proven defects o
 under `src/main/java/se/swedsoft/bookkeeping/`, counting matching files, not lines.
 
 ### G3 — End-to-end parity and backup/restore
+See the [source, parity and recovery evidence matrix](normalized-parity-matrix.md) for exact fixture scope and a reproducible test selection.
 
 - [x] Capture the own-report figures and company, dimension and last-voucher headers
   in one caller-owned read transaction. Render the detached snapshot after closing
