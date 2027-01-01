@@ -67,6 +67,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton vatPeriod = new JButton(text("vatperiod"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
+    private final JButton paymentDetails = new JButton(text("paymentdetails"));
     private final JButton standardText = new JButton(SSBundle.getBundle().getString("companyframe.pages.standardtexts"));
     private final JButton yearEndLock = new JButton(text("yearendlock"));
     private final JButton postingLock = new JButton(text("postinglock"));
@@ -232,6 +233,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         var actions = new JPanel();
         actions.add(createInvoice);
         actions.add(companyContact);
+        actions.add(paymentDetails);
+        paymentDetails.setName("workspace-company-payment-details");
+        paymentDetails.addActionListener(event -> editCompanyPaymentDetails());
         actions.add(standardText);
         standardText.setName("workspace-standard-text");
         standardText.addActionListener(event -> editStandardText());
@@ -766,6 +770,37 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyPaymentDetails() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "paymentdetailsfailed", lease::companyPaymentDetails, review -> {
+            var current = review.details();
+            String[] keys = {"bank", "bankaccount", "plusaccount", "iban", "swiftcode"};
+            String[] values = {current.bank(), current.bankgiro(), current.plusgiro(), current.iban(), current.bic()};
+            var fields = new JPanel(new GridLayout(keys.length, 2));
+            var inputs = new javax.swing.JTextField[keys.length];
+            for (int i = 0; i < keys.length; i++) {
+                var label = new JLabel(SSBundle.getBundle().getString("companypanel.bank." + keys[i]));
+                inputs[i] = new javax.swing.JTextField(values[i], 26);
+                label.setLabelFor(inputs[i]);
+                fields.add(label);
+                fields.add(inputs[i]);
+            }
+            if (javax.swing.JOptionPane.showConfirmDialog(this, fields, paymentDetails.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            for (int i = 0; i < values.length; i++) {
+                if (!Objects.toString(values[i], "").equals(inputs[i].getText())) values[i] = inputs[i].getText();
+            }
+            var next = new Selection.CompanyPaymentDetails(values[0], values[1], values[2], values[3], values[4]);
+            if (next.equals(current)) return;
+            settingsTask(lease, "paymentdetailsfailed", () -> {
+                lease.saveCompanyPaymentDetails(review, next);
+                return next;
+            }, saved -> status.setText(text("paymentdetailssaved")));
+        });
+    }
+
     private void editStandardText() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1114,6 +1149,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reload.setEnabled(active);
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
+        paymentDetails.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
         vatPeriod.setEnabled(companyContact.isEnabled());

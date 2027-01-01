@@ -1204,6 +1204,58 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Payment instructions for the selected company, not historical document snapshots. */
+        public record CompanyPaymentDetails(String bank, String bankgiro, String plusgiro, String iban, String bic) {}
+
+        public final class PaymentDetailsReview {
+            private final CompanyPaymentDetails details;
+            private PaymentDetailsReview(CompanyPaymentDetails details) { this.details = details; }
+            public CompanyPaymentDetails details() { return details; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PaymentDetailsReview companyPaymentDetails() throws SQLException {
+            return readSelection(connection -> new PaymentDetailsReview(readPaymentDetails(connection)));
+        }
+
+        public void saveCompanyPaymentDetails(PaymentDetailsReview review, CompanyPaymentDetails input) throws SQLException {
+            if (review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(input);
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                var expected = review.details();
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET bank=?, bank_account_number=?, plus_account_number=?, iban=?, swift_bic=?
+                        WHERE legacy_id=? AND bank IS NOT DISTINCT FROM CAST(? AS VARCHAR(255)) AND bank_account_number IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND plus_account_number IS NOT DISTINCT FROM CAST(? AS VARCHAR(255)) AND iban IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND swift_bic IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        """)) {
+                    String[] oldValues = {expected.bank(), expected.bankgiro(), expected.plusgiro(), expected.iban(), expected.bic()};
+                    String[] newValues = {input.bank(), input.bankgiro(), input.plusgiro(), input.iban(), input.bic()};
+                    for (int i = 0; i < oldValues.length; i++) {
+                        update.setString(i + 1, Objects.equals(oldValues[i], newValues[i]) ? oldValues[i] : companyText(newValues[i], 255));
+                        update.setString(i + 7, oldValues[i]);
+                    }
+                    update.setInt(6, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Payment details changed; reload them before saving");
+                }
+                return null;
+            });
+        }
+
+        private CompanyPaymentDetails readPaymentDetails(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT bank, bank_account_number, plus_account_number, iban, swift_bic FROM company WHERE legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected company no longer exists");
+                    return new CompanyPaymentDetails(rows.getString(1), rows.getString(2), rows.getString(3),
+                            rows.getString(4), rows.getString(5));
+                }
+            }
+        }
+
         /** Detached defaults, not text already copied onto documents. */
         public final class StandardTextReview {
             private final java.util.Map<se.swedsoft.bookkeeping.data.SSStandardText, String> texts;
