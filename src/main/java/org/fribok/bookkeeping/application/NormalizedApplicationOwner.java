@@ -1024,9 +1024,9 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
 
         /** Editable contact settings; legal identity, tax and financial defaults are untouched. */
         public record CompanyContact(String person, String phone, String email, String website,
-                CompanyPostalAddress postalAddress) {}
+                CompanyPostalAddress postalAddress, CompanyPostalAddress deliveryAddress) {}
 
-        /** Postal address only; the separately stored delivery address is not editable here. */
+        /** Address fields used by the separately stored postal and delivery addresses. */
         public record CompanyPostalAddress(String name, String line1, String line2, String postalCode,
                 String city, String country) {}
 
@@ -1046,7 +1046,8 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             Objects.requireNonNull(input);
             var draft = new CompanyContact(companyText(input.person(), 255), companyText(input.phone(), 255),
                     companyText(input.email(), 1024), companyText(input.website(), 4096),
-                    normalizePostalAddress(input.postalAddress()));
+                    normalizePostalAddress(input.postalAddress()),
+                    normalizePostalAddress(input.deliveryAddress()));
             writeSelection(true, connection -> {
                 yearAccounting(connection, this, company.id());
                 if (!expected.contact().equals(readCompanyContact(connection))) {
@@ -1063,7 +1064,10 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
                 }
                 if (!Objects.equals(expected.contact().postalAddress(), input.postalAddress())) {
-                    savePostalAddress(connection, draft.postalAddress());
+                    saveCompanyAddress(connection, "postal", draft.postalAddress());
+                }
+                if (!Objects.equals(expected.contact().deliveryAddress(), input.deliveryAddress())) {
+                    saveCompanyAddress(connection, "delivery", draft.deliveryAddress());
                 }
                 return null;
             });
@@ -1078,29 +1082,31 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return normalized.equals(new CompanyPostalAddress(null, null, null, null, null, null)) ? null : normalized;
         }
 
-        private void savePostalAddress(Connection connection, CompanyPostalAddress address) throws SQLException {
+        private void saveCompanyAddress(Connection connection, String type, CompanyPostalAddress address) throws SQLException {
             if (address == null) {
                 try (var delete = connection.prepareStatement("""
-                        DELETE FROM company_address WHERE address_type='postal'
+                        DELETE FROM company_address WHERE address_type=?
                         AND company_id=(SELECT id FROM company WHERE legacy_id=?)
                         """)) {
-                    delete.setInt(1, company.id());
+                    delete.setString(1, type);
+                    delete.setInt(2, company.id());
                     delete.executeUpdate();
                 }
                 return;
             }
             try (var merge = connection.prepareStatement("""
-                    MERGE INTO company_address a USING (SELECT id FROM company WHERE legacy_id=?) c
-                    ON a.company_id=c.id AND a.address_type='postal'
+                    MERGE INTO company_address a USING (SELECT id, CAST(? AS VARCHAR(16)) AS kind FROM company WHERE legacy_id=?) c
+                    ON a.company_id=c.id AND a.address_type=c.kind
                     WHEN MATCHED THEN UPDATE SET name=?, address_line_1=?, address_line_2=?, postal_code=?, city=?, country=?
                     WHEN NOT MATCHED THEN INSERT (company_id,address_type,name,address_line_1,address_line_2,postal_code,city,country)
-                    VALUES (c.id,'postal',?,?,?,?,?,?)
+                    VALUES (c.id,c.kind,?,?,?,?,?,?)
                     """)) {
-                merge.setInt(1, company.id());
+                merge.setString(1, type);
+                merge.setInt(2, company.id());
                 String[] fields = {address.name(), address.line1(), address.line2(), address.postalCode(), address.city(), address.country()};
                 for (int i = 0; i < fields.length; i++) {
-                    merge.setString(i + 2, fields[i]);
-                    merge.setString(i + 8, fields[i]);
+                    merge.setString(i + 3, fields[i]);
+                    merge.setString(i + 9, fields[i]);
                 }
                 if (merge.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
             }
@@ -1137,8 +1143,10 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         private CompanyContact readCompanyContact(Connection connection) throws SQLException {
             try (var query = connection.prepareStatement("""
                     SELECT c.contact_person,c.phone,c.email,c.web_address,a.company_id,a.name,
-                           a.address_line_1,a.address_line_2,a.postal_code,a.city,a.country
+                           a.address_line_1,a.address_line_2,a.postal_code,a.city,a.country,
+                           d.company_id,d.name,d.address_line_1,d.address_line_2,d.postal_code,d.city,d.country
                     FROM company c LEFT JOIN company_address a ON a.company_id=c.id AND a.address_type='postal'
+                    LEFT JOIN company_address d ON d.company_id=c.id AND d.address_type='delivery'
                     WHERE c.legacy_id=?
                     """)) {
                 query.setInt(1, company.id());
@@ -1146,7 +1154,9 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     if (!rows.next()) throw new SQLException("Selected company no longer exists");
                     var address = rows.getObject(5) == null ? null : new CompanyPostalAddress(rows.getString(6),
                             rows.getString(7), rows.getString(8), rows.getString(9), rows.getString(10), rows.getString(11));
-                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4), address);
+                    var delivery = rows.getObject(12) == null ? null : new CompanyPostalAddress(rows.getString(13),
+                            rows.getString(14), rows.getString(15), rows.getString(16), rows.getString(17), rows.getString(18));
+                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4), address, delivery);
                 }
             }
         }

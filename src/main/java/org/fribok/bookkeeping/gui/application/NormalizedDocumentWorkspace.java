@@ -663,12 +663,17 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     if (!available() || !lease.isActive()) return;
                     var current = reviewed.contact();
                     var address = current.postalAddress();
+                    var delivery = current.deliveryAddress();
                     String[] keys = {"contactperson", "contactphone", "contactemail", "contactwebsite",
-                        "postalname", "postalline1", "postalline2", "postalcode", "postalcity", "postalcountry"};
+                        "postalname", "postalline1", "postalline2", "postalcode", "postalcity", "postalcountry",
+                        "deliveryname", "deliveryline1", "deliveryline2", "deliverycode", "deliverycity", "deliverycountry"};
                     String[] values = {current.person(), current.phone(), current.email(), current.website(),
                         address == null ? null : address.name(), address == null ? null : address.line1(),
                         address == null ? null : address.line2(), address == null ? null : address.postalCode(),
-                        address == null ? null : address.city(), address == null ? null : address.country()};
+                        address == null ? null : address.city(), address == null ? null : address.country(),
+                        delivery == null ? null : delivery.name(), delivery == null ? null : delivery.line1(),
+                        delivery == null ? null : delivery.line2(), delivery == null ? null : delivery.postalCode(),
+                        delivery == null ? null : delivery.city(), delivery == null ? null : delivery.country()};
                     var fields = new JPanel(new GridLayout(keys.length, 2));
                     var inputs = new javax.swing.JTextField[keys.length];
                     for (int i = 0; i < inputs.length; i++) {
@@ -681,13 +686,18 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     if (javax.swing.JOptionPane.showConfirmDialog(NormalizedDocumentWorkspace.this, fields,
                             text("contactedit"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
                             || selected != lease || !available()) return;
-                    boolean addressChanged = java.util.stream.IntStream.range(4, inputs.length)
+                    boolean addressChanged = java.util.stream.IntStream.range(4, 10)
                             .anyMatch(i -> !java.util.Objects.toString(values[i], "").equals(inputs[i].getText()));
                     var postal = addressChanged ? new Selection.CompanyPostalAddress(inputs[4].getText(),
                             inputs[5].getText(), inputs[6].getText(), inputs[7].getText(), inputs[8].getText(),
                             inputs[9].getText()) : address;
+                    boolean deliveryChanged = java.util.stream.IntStream.range(10, inputs.length)
+                            .anyMatch(i -> !Objects.toString(values[i], "").equals(inputs[i].getText()));
+                    var nextDelivery = deliveryChanged ? new Selection.CompanyPostalAddress(inputs[10].getText(),
+                            inputs[11].getText(), inputs[12].getText(), inputs[13].getText(), inputs[14].getText(),
+                            inputs[15].getText()) : delivery;
                     var proposal = new Selection.CompanyContact(inputs[0].getText(), inputs[1].getText(),
-                            inputs[2].getText(), inputs[3].getText(), postal);
+                            inputs[2].getText(), inputs[3].getText(), postal, nextDelivery);
                     saveCompanyContact(lease, reviewed, proposal);
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();
