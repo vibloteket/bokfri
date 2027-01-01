@@ -38,6 +38,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryKin
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryApprovals;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryWriter;
 import org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period;
@@ -191,6 +192,24 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 }
                 review.used = true;
                 return new NormalizedVatHistoryWriter(clock).record(connection, draft);
+            });
+        }
+
+        /** Lists verified approvals independently of recorded claims. */
+        public List<NormalizedVatHistoryApprovals.Approval> vatEvidenceApprovals() throws SQLException {
+            return readSelection(connection -> NormalizedVatHistoryApprovals.read(connection, readVatEvidence(connection)));
+        }
+
+        /** Approves one expressly selected claim from a fresh review, without posting VAT. */
+        public NormalizedVatHistoryApprovals.Approval approveVatEvidence(VatEvidenceReview review,
+                long evidenceId, String actor) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("VAT evidence review belongs to another selection");
+            }
+            return writeSelection(true, connection -> {
+                if (review.used) throw new IllegalArgumentException("VAT evidence review was already used");
+                review.used = true;
+                return NormalizedVatHistoryApprovals.approve(connection, review.history(), evidenceId, actor, clock);
             });
         }
 

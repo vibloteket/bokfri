@@ -13,6 +13,44 @@ import org.junit.jupiter.api.io.TempDir;
 
 class NormalizedVatEvidenceRecordingTest {
     @Test
+    void explicitApprovalSurvivesReopenAndRejectsChangedClaims(@TempDir Path temp) throws Exception {
+        var url = "jdbc:hsqldb:file:" + temp.resolve("approval");
+        var clock = NormalizedApplicationOwnerTest.CLOCK;
+        var period = new Period(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+        long id;
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url);
+                var owner = new NormalizedApplicationOwner(fixture::open, clock)) {
+            var selection = owner.select(71, 11);
+            var stale = selection.reviewVatEvidence();
+            id = selection.recordVatEvidence(selection.reviewVatEvidence(), "Recorder", "Archive", List.of(period), List.of()).id();
+            assertTrue(selection.vatEvidenceApprovals().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> selection.approveVatEvidence(stale, id, "Reviewer"));
+            var before = fixture.snapshot();
+            var reviewed = selection.reviewVatEvidence();
+            var approval = selection.approveVatEvidence(reviewed, id, "Reviewer");
+            assertEquals(List.of(approval), selection.vatEvidenceApprovals());
+            assertThrows(IllegalArgumentException.class, () -> selection.approveVatEvidence(reviewed, id, "Reviewer"));
+            assertThrows(IllegalArgumentException.class, () -> selection.approveVatEvidence(selection.reviewVatEvidence(), id, "Reviewer"));
+            var after = fixture.snapshot();
+            after.put("VAT_HISTORY_APPROVAL", before.get("VAT_HISTORY_APPROVAL"));
+            assertEquals(before, after);
+            var other = owner.select(72, 12);
+            assertTrue(other.vatEvidenceApprovals().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> other.approveVatEvidence(other.reviewVatEvidence(), id, "Reviewer"));
+        }
+        try (var owner = new NormalizedApplicationOwner(
+                () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""), clock)) {
+            var selection = owner.select(71, 11);
+            assertEquals("Reviewer", selection.vatEvidenceApprovals().getFirst().actor());
+            try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "");
+                    var sql = db.createStatement()) {
+                assertEquals(1, sql.executeUpdate("UPDATE vat_history_evidence SET evidence_reference='Changed' WHERE id=" + id));
+            }
+            assertThrows(SQLException.class, selection::vatEvidenceApprovals);
+        }
+    }
+
+    @Test
     void recordsClaimsOnlyWithFreshScopedReviewAndRollsBackLateFailure(@TempDir Path temp) throws Exception {
         var period = new Period(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
         var url = "jdbc:hsqldb:file:" + temp.resolve("evidence");
