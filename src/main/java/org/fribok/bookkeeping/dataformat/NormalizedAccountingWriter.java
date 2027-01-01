@@ -361,7 +361,7 @@ public final class NormalizedAccountingWriter {
         }
     }
 
-    /** Updates a voucher's header and replaces its rows. */
+    /** Refuses in-place edits to a posted voucher. */
     public void updateVoucher(Connection connection, int yearLegacyId, SSVoucher voucher)
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
@@ -372,25 +372,10 @@ public final class NormalizedAccountingWriter {
         requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         requireNoCorrectionLinks(connection, voucherId);
-        try (PreparedStatement statement = connection.prepareStatement(
-                "UPDATE voucher SET voucher_date=?,description=? WHERE id=?")) {
-            statement.setObject(1, voucher.getLocalDate());
-            statement.setString(2, voucher.getDescription());
-            statement.setLong(3, voucherId);
-            statement.executeUpdate();
-        }
-        try (PreparedStatement statement = connection.prepareStatement(
-                "DELETE FROM voucher_row WHERE voucher_id=?")) {
-            statement.setLong(1, voucherId);
-            statement.executeUpdate();
-        }
-        int rowNumber = 0;
-        for (SSVoucherRow row : voucher.getRows()) {
-            addVoucherRow(connection, voucherId, yearId, rowNumber++, row);
-        }
+        throw immutableVoucher();
     }
 
-    /** Deletes the voucher identified by year and number, including its rows. */
+    /** Refuses deletion of a posted voucher. */
     public void deleteVoucher(Connection connection, int yearLegacyId, int number)
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
@@ -401,16 +386,11 @@ public final class NormalizedAccountingWriter {
         requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         requireNoCorrectionLinks(connection, voucherId);
-        try (PreparedStatement statement = connection.prepareStatement(
-                "DELETE FROM voucher_row WHERE voucher_id=?")) {
-            statement.setLong(1, voucherId);
-            statement.executeUpdate();
-        }
-        try (PreparedStatement statement = connection.prepareStatement(
-                "DELETE FROM voucher WHERE id=?")) {
-            statement.setLong(1, voucherId);
-            statement.executeUpdate();
-        }
+        throw immutableVoucher();
+    }
+
+    private static SQLException immutableVoucher() {
+        return new SQLException("Posted vouchers cannot be edited or deleted; post a linked correction instead");
     }
 
     private static void requireNoCorrectionLinks(Connection connection, long voucherId) throws SQLException {

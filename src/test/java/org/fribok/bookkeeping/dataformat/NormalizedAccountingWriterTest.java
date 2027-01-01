@@ -79,15 +79,15 @@ class NormalizedAccountingWriterTest {
             voucher.setDescription("Uppdaterad");
             voucher.getRows().clear();
             voucher.addVoucherRow(new SSVoucherRow(sales, null, new BigDecimal("50.00")));
-            writer.updateVoucher(connection, 11, voucher);
+            assertThatThrownBy(() -> writer.updateVoucher(connection, 11, voucher))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("Posted vouchers");
+            assertThatThrownBy(() -> writer.deleteVoucher(connection, 11, 1))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("Posted vouchers");
             connection.commit();
             read = reader.vouchers(connection, 11).get(0);
-            assertThat(read.getDescription()).isEqualTo("Uppdaterad");
-            assertThat(read.getRows()).hasSize(1);
-
-            writer.deleteVoucher(connection, 11, 1);
-            connection.commit();
-            assertThat(reader.vouchers(connection, 11)).isEmpty();
+            assertThat(read.getDescription()).isEqualTo("Test");
+            assertThat(read.getRows()).hasSize(2);
+            assertThat(read.getRows().getFirst().getDebet()).isEqualByComparingTo("100.00");
 
             company.setName("Uppdaterat AB");
             writer.updateCompany(connection, company);

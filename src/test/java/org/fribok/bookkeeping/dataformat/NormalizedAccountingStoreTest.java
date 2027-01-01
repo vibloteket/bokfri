@@ -52,9 +52,10 @@ class NormalizedAccountingStoreTest {
             assertThat(store.getVouchers()).hasSize(1);
             assertThat(store.getAccounts()).hasSize(1);
 
-            store.deleteVoucher(voucher);
+            assertThatThrownBy(() -> store.deleteVoucher(voucher))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("Posted vouchers");
             store.commit();
-            assertThat(store.getVouchers()).isEmpty();
+            assertThat(store.getVouchers()).hasSize(1);
 
             store.deleteCompany(company);
             store.commit();
