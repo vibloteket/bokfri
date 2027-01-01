@@ -255,6 +255,16 @@ public final class NormalizedAccountingWriter {
             }
         }
         requireNoPaymentJournalLinks(connection, "accounting_year_id", yearId);
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM voucher WHERE accounting_year_id=?
+                AND (corrects_voucher_id IS NOT NULL OR corrected_by_voucher_id IS NOT NULL)
+                FETCH FIRST 1 ROWS ONLY
+                """)) {
+            query.setLong(1, yearId);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("Cannot replace an accounting year containing linked corrections");
+            }
+        }
         for (String table : List.of("voucher_row", "voucher", "budget_entry", "opening_balance", "account")) {
             try (var delete = connection.prepareStatement("DELETE FROM " + table + " WHERE accounting_year_id=?")) {
                 delete.setLong(1, yearId);

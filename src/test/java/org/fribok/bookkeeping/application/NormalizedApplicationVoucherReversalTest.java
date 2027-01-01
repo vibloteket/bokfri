@@ -77,6 +77,12 @@ class NormalizedApplicationVoucherReversalTest {
                     assertTrue(assertThrows(SQLException.class, () -> writer.deleteVoucher(sql, 11, number))
                             .getMessage().contains("Linked correction"));
                 }
+                var replacement = new se.swedsoft.bookkeeping.data.SSNewAccountingYear();
+                replacement.setId(11);
+                replacement.setLocalFrom(LocalDate.of(2026, 1, 1));
+                replacement.setLocalTo(LocalDate.of(2026, 12, 31));
+                assertTrue(assertThrows(SQLException.class, () -> writer.replaceAccountingYear(sql, replacement))
+                        .getMessage().contains("containing linked corrections"));
                 sql.rollback();
             }
             assertEquals(before, f.snapshot());
