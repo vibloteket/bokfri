@@ -159,6 +159,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return reports;
         }
 
+        /** Posts a separately confirmed, exact VAT review in the selected year. */
+        public int postVatSettlement(NormalizedFinancialReports.VatSettlementReview review, String actor)
+                throws SQLException {
+            return writeSelection(true, connection -> reports.postVatSettlement(connection, review, actor));
+        }
+
         /** Frozen recorded evidence for this selection; not accepted VAT history. */
         public final class VatEvidenceReview {
             private final NormalizedVatHistoryReader.History history;

@@ -73,14 +73,14 @@ class NormalizedCompanyDeletionTest {
             var matcher = create.matcher(migration.sql());
             while (matcher.find()) tables.add(matcher.group(1).toUpperCase(java.util.Locale.ROOT));
         }
-        assertThat(tables).hasSize(108);
+        assertThat(tables).hasSize(109);
         return tables;
     }
 
     /** Minimal rows for both owners, excluding locks that would prohibit deletion. */
     private void seed(Connection connection, List<String> tables, int owner) throws Exception {
         for (String table : tables) {
-            if (table.equals("POSTING_PERIOD_LOCK")) continue;
+            if (table.equals("POSTING_PERIOD_LOCK") || table.equals("VAT_SETTLEMENT_POSTING")) continue;
             if (table.equals("STOCK_CORRECTION")) {
                 try (var insert = connection.prepareStatement(
                         "INSERT INTO stock_correction(correction_id,company_id,outdelivery_id) VALUES (?,?,?)")) {

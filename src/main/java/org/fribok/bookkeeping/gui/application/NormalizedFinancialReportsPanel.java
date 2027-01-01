@@ -102,6 +102,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private final JButton load = new JButton(text("load"));
     private final JButton generate = new JButton(text("generate"));
     private final JButton recheckSources = new JButton(text("checksources"));
+    private final JButton postVat = new JButton(text("vatpost"));
     private final JButton approveEvidence = new JButton(text("vatevidenceapprove"));
     private final JButton recordEvidence = new JButton(text("vatevidencerecord"));
     private final JButton historyScenario = new JButton(text("vathistoryscenario"));
@@ -184,6 +185,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         load.setName("financial-report-load");
         generate.setName("financial-report-generate");
         recheckSources.setName("financial-report-check-sources");
+        postVat.setName("financial-report-post-vat");
         approveEvidence.setName("financial-report-approve-evidence");
         recordEvidence.setName("financial-report-record-evidence");
         historyScenario.setName("financial-report-history-scenario");
@@ -233,6 +235,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         actions.add(historyScenario);
         actions.add(recordEvidence);
         actions.add(approveEvidence);
+        actions.add(postVat);
         actions.add(export);
         actions.add(exportOwnLayout);
         ownTitleActions.add(loadOwnTitle);
@@ -277,6 +280,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         load.addActionListener(e -> load());
         generate.addActionListener(e -> generate());
         recheckSources.addActionListener(e -> checkSources());
+        postVat.addActionListener(e -> postVat());
         approveEvidence.addActionListener(e -> approveEvidence());
         recordEvidence.addActionListener(e -> recordEvidence());
         historyScenario.addActionListener(e -> historyScenario());
@@ -871,6 +875,31 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                 + scope.maximumVoucher();
     }
 
+    private void postVat() {
+        if (!available() || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW || sourceReview == null) return;
+        var lease = selection;
+        var review = sourceReview;
+        var proposal = review.preview();
+        var actor = new JTextField(24);
+        actor.setName("vat-post-actor");
+        var message = new Object[] {text("vatpostwarning"),
+                proposal.scope().companyName() + " / " + proposal.scope().year(),
+                proposal.report().from() + " – " + proposal.report().to(),
+                text("vatevidenceactor"), actor};
+        if (JOptionPane.showConfirmDialog(this, message, text("vatpost"), JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
+                || !available() || selection != lease || sourceReview != review) return;
+        String postedBy = actor.getText();
+        if (postedBy.isBlank()) {
+            status.setText(text("vatpostinvalid"));
+            return;
+        }
+        run(() -> lease.postVatSettlement(review, postedBy), number -> {
+            clear();
+            status.setText(text("vatposted") + " " + number);
+        }, false);
+    }
+
     private void approveEvidence() {
         if (!available() || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW || sourceReview == null) return;
         var lease = selection;
@@ -1182,6 +1211,8 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                         && selected == Kind.VAT_SETTLEMENT_PREVIEW
                         && sourceReview != null
                         && displayedSnapshot != null);
+        postVat.setVisible(selected == Kind.VAT_SETTLEMENT_PREVIEW);
+        postVat.setEnabled(enabled && selected == Kind.VAT_SETTLEMENT_PREVIEW && sourceReview != null);
         approveEvidence.setVisible(selected == Kind.VAT_SETTLEMENT_PREVIEW);
         approveEvidence.setEnabled(enabled && selected == Kind.VAT_SETTLEMENT_PREVIEW && sourceReview != null);
         recordEvidence.setVisible(selected == Kind.VAT_SETTLEMENT_PREVIEW);

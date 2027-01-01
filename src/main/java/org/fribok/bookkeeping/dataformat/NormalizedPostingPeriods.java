@@ -41,7 +41,7 @@ public final class NormalizedPostingPeriods {
         }
     }
 
-    static void requireOpen(Connection sql, long year, LocalDate... dates) throws SQLException {
+    public static void requireOpen(Connection sql, long year, LocalDate... dates) throws SQLException {
         Long company = null;
         try (var query = sql.prepareStatement("SELECT company_id FROM accounting_year WHERE id=?")) {
             query.setLong(1, year);
@@ -54,6 +54,25 @@ public final class NormalizedPostingPeriods {
         if (through == null) return;
         for (var date : dates) {
             if (date == null || !date.isAfter(through)) throw new SQLException("Posting period locked through " + through);
+        }
+    }
+
+    /** Refuses changes to ledger dates already covered by a posted VAT settlement. */
+    static void requireUnsettled(Connection sql, long year, LocalDate... dates) throws SQLException {
+        try (var tables = sql.getMetaData().getTables(null, "PUBLIC", "VAT_SETTLEMENT_POSTING", null)) {
+            if (!tables.next()) return;
+        }
+        try (var query = sql.prepareStatement("""
+                SELECT 1 FROM vat_settlement_posting WHERE accounting_year_id=?
+                AND (CAST(? AS DATE) IS NULL OR (period_first<=? AND period_last>=?)) FETCH FIRST 1 ROWS ONLY
+                """)) {
+            query.setLong(1, year);
+            for (var date : dates) {
+                for (int i = 2; i <= 4; i++) query.setObject(i, date, java.sql.Types.DATE);
+                try (var rows = query.executeQuery()) {
+                    if (rows.next()) throw new SQLException("Voucher date belongs to a posted VAT settlement period");
+                }
+            }
         }
     }
 
