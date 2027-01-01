@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Uttrycklig start i format 3**: `--normalized-desktop <datakatalog>` öppnar den skyddade arbetsytan för en befintlig normaliserad databas. Ordinarie start och standardformat är oförändrade (#466).
 - **Betalningsrättelse i skyddat format 3-läge**: Granska och återför en hel uttryckligen länkad betalningsjournal inom samma räkenskapsår. Motjournalen återställer fakturornas saldo utan att skriva om ursprungliga betalnings- eller verifikationsrader eller skicka någon banköverföring (#459).
 - **Räntefakturautkast i skyddat format 3-läge**: Granska dröjsmålsränta för en entydig, helt slutbetald kundfaktura och skapa ett obokfört utkast utan lagerpåverkan (#458).
 - **Granskade utkastreferenser**: Fyra textfält på obokförda, omarkerat utskrivna kundfakturor och krediter kan granskas och ändras i skyddat GUI utan att belopp, lager eller kopplingar skrivs om. Användaren bekräftar att dokumentet inte har utfärdats (#458).
