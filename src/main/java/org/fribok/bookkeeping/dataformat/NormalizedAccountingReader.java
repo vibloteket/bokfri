@@ -19,6 +19,22 @@ import java.util.Objects;
 /** Reads the accounting core from a normalized catalog into the existing domain objects. */
 public final class NormalizedAccountingReader {
 
+    /** Returns the next positive voucher number without loading any voucher rows. */
+    public int nextVoucherNumber(Connection connection, int yearLegacyId) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                SELECT MAX(v.number) FROM accounting_year y
+                LEFT JOIN voucher v ON v.accounting_year_id=y.id WHERE y.legacy_id=? GROUP BY y.id
+                """)) {
+            query.setInt(1, yearLegacyId);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) throw new SQLException("Selected accounting year no longer exists");
+                int last = row.getInt(1);
+                if (last == Integer.MAX_VALUE) throw new SQLException("Voucher numbers exhausted in selected year");
+                return Math.max(0, last) + 1;
+            }
+        }
+    }
+
     public List<SSNewCompany> companies(Connection connection) throws SQLException {
         Objects.requireNonNull(connection, "connection");
         List<SSNewCompany> companies = new ArrayList<>();

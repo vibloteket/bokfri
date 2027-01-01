@@ -717,16 +717,8 @@ public final class NormalizedManualVoucherCommands implements AutoCloseable {
     }
 
     private int nextNumber(Connection connection) throws SQLException {
-        try (var query =
-                connection.prepareStatement(
-                        "SELECT MAX(number) FROM voucher WHERE accounting_year_id=(SELECT id FROM"
-                                + " accounting_year WHERE legacy_id=?)")) {
-            query.setInt(1, selection.year().id());
-            try (var row = query.executeQuery()) {
-                row.next();
-                return Math.addExact(Math.max(0, row.getInt(1)), 1);
-            }
-        }
+        return new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader()
+                .nextVoucherNumber(connection, selection.year().id());
     }
 
     private List<List<Object>> snapshot(Connection connection) throws SQLException {
