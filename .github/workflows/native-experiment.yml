@@ -41,6 +41,7 @@ jobs:
         id: compile
         run: |
           mkdir target/native-bin
+          export MSYS2_ARG_CONV_EXCL="*"
           time native-image @packaging/native/bokfri.args -H:ConfigurationFileDirectories=target/native-meta \
             -cp target/*-jar-with-dependencies.jar org.fribok.bookkeeping.Launcher -o target/native-bin/bokfri
           du -ah target/native-bin

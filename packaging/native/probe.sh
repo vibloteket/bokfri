@@ -6,7 +6,8 @@ work=target/native-probe
 mkdir -p "$work"/{home/lib,home/conf,data,config}
 sep=:
 exe=target/native-bin/bokfri
-if [[ $OSTYPE == msys* ]]; then
+if [[ ${RUNNER_OS:-} == Windows || $OSTYPE == msys* ]]; then
+    export MSYS2_ARG_CONV_EXCL="*"
     base=$(cygpath -am "$work")
     export LOCALAPPDATA=$base/data APPDATA=$base/config
     sep=';'
@@ -24,7 +25,7 @@ trace)
     mkdir -p "$work/data/demo"
     "${agent[@]}" -jar "$jar" --gui-smoke-test
     javac -cp "$jar" -d "$work" scripts/NativeDesktopTrace.java
-    "${agent[@]}" -cp "$jar$sep$work" NativeDesktopTrace
+    "${agent[@]}" -cp "$work$sep$jar" NativeDesktopTrace
     for command in version 'company list' 'company use 0' 'database status' 'voucher schema' \
             '--company-id 0 --year-id 1 trial-balance'; do
         read -ra args <<<"$command"
