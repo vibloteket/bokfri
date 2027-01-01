@@ -4303,14 +4303,8 @@ public class BokfriCli implements Runnable {
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
             try {
-                org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector.requireOpenable(context.dataDir());
-                var db = context.dataDir().toAbsolutePath().normalize().resolve("db/JFSDB");
-                if (!java.nio.file.Files.isRegularFile(db.resolveSibling("JFSDB.properties"))) {
-                    throw new CliException("DATABASE_NOT_FOUND", "No existing database at " + db);
-                }
-                try (var owner = new org.fribok.bookkeeping.application.NormalizedApplicationOwner(
-                        () -> java.sql.DriverManager.getConnection("jdbc:hsqldb:file:" + db
-                                + ";ifexists=true;shutdown=true", "sa", ""), java.time.Clock.systemUTC())) {
+                try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                        .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
                     var selection = owner.select(context.companyId(), context.yearId());
                     long originalId = selection.voucherRegister().byNumber(number).id();
                     var commands = selection.vouchers();
