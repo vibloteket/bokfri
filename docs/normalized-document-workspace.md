@@ -129,8 +129,9 @@ serialization retirement. G1–G4 and #75's technical definition of done remain 
 
 The seventh opt-in workspace tab supports explicit initial balances for an empty selected
 year only: active balance accounts, signed cent-exact amounts, balanced preview and separate
-atomic confirmation. Any existing balance or journal blocks insertion; there is no
-replacement, carry-forward, rounding, year-setting change or inferred balancing account.
+atomic confirmation. Any existing balance or journal blocks insertion. A separate
+preliminary carry-forward action previews balances and any rounding adjustment from the
+immediately preceding year without closing it; it never replaces existing balances.
 Owner-bound single-use previews, stale-input checks, rollback and shared uncertain-commit
 blocking apply. See [normalized-initial-opening-balances.md](normalized-initial-opening-balances.md)
 for the workflow and boundaries. Format-3 normal startup stays guarded and format-2
