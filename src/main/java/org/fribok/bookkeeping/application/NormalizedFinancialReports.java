@@ -635,28 +635,8 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                                         new SQLException(
                                                 "Selected year changed or no longer belongs to"
                                                         + " company"));
-        if (year.getLocalFrom() == null
-                || year.getLocalTo() == null
-                || year.getLocalTo().isBefore(year.getLocalFrom())
-                || year.getAccountPlan() == null) {
-            throw new SQLException(
-                    "Known year bounds and account plan required for financial reports");
-        }
-        var accounts = store.getAccounts(year);
-        year.getAccountPlan().setAccounts(accounts);
-        var byNumber = new LinkedHashMap<Integer, SSAccount>();
-        for (var a : accounts) byNumber.put(a.getNumber(), a);
-        var opening = new LinkedHashMap<SSAccount, BigDecimal>();
-        for (var entry : store.getOpeningBalances(year).entrySet()) {
-            var account = byNumber.get(entry.getKey());
-            if (account == null || entry.getValue() == null) {
-                throw new SQLException("Opening balance missing its selected-year account/value");
-            }
-            opening.put(account, entry.getValue());
-        }
-        year.setInBalance(opening);
-        var vouchers = store.getVouchers(year);
-        year.setVouchers(vouchers); // Even an empty list must never fall back to SSDB.
+        hydrateAccountingYear(store, year);
+        var vouchers = year.getVouchers();
         Integer maximum =
                 vouchers.stream()
                         .map(v -> v.getNumber())
@@ -698,6 +678,62 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                                         selection.year().id()),
                                 history, NormalizedVatHistoryApprovals.read(connection, history))
                         : null);
+    }
+
+    private static void hydrateAccountingYear(NormalizedAccountingStore store, SSNewAccountingYear year)
+            throws SQLException {
+        if (year.getLocalFrom() == null
+                || year.getLocalTo() == null
+                || year.getLocalTo().isBefore(year.getLocalFrom())
+                || year.getAccountPlan() == null) {
+            throw new SQLException(
+                    "Known year bounds and account plan required for financial reports");
+        }
+        var accounts = store.getAccounts(year);
+        year.getAccountPlan().setAccounts(accounts);
+        var byNumber = new LinkedHashMap<Integer, SSAccount>();
+        for (var a : accounts) byNumber.put(a.getNumber(), a);
+        var opening = new LinkedHashMap<SSAccount, BigDecimal>();
+        for (var entry : store.getOpeningBalances(year).entrySet()) {
+            var account = byNumber.get(entry.getKey());
+            if (account == null || entry.getValue() == null) {
+                throw new SQLException("Opening balance missing its selected-year account/value");
+            }
+            opening.put(account, entry.getValue());
+        }
+        year.setInBalance(opening);
+        var vouchers = store.getVouchers(year);
+        year.setVouchers(vouchers); // Even an empty list must never fall back to SSDB.
+    }
+
+    public record OpeningDifference(int account, BigDecimal previousClosing, BigDecimal opening) {}
+
+    /** Compares the selected year's stored opening balances with its adjacent predecessor. */
+    public Optional<List<OpeningDifference>> openingDifferences() throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            var reader = new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader();
+            var years = reader.years(connection, selection.company().id());
+            var year = years.stream().filter(y -> y.getId() == selection.year().id()).findFirst().orElseThrow();
+            if (year.getLocalFrom() == null) return Optional.empty();
+            var adjacent = years.stream().filter(y -> !y.getId().equals(year.getId())
+                    && y.getLocalFrom() != null && y.getLocalTo() != null
+                    && !y.getLocalFrom().isAfter(y.getLocalTo())
+                    && y.getLocalTo().equals(year.getLocalFrom().minusDays(1))).toList();
+            if (adjacent.size() != 1) return Optional.empty();
+            var previous = adjacent.getFirst();
+            hydrateAccountingYear(new NormalizedAccountingStore(connection, clock), previous);
+            var closing = new java.util.TreeMap<Integer, BigDecimal>();
+            se.swedsoft.bookkeeping.calc.SSBalanceCalculator.getOutBalance(previous,
+                    previous.getVouchers(), previous.getAccountPlan().getAccounts())
+                    .forEach((account, amount) -> closing.put(account.getNumber(), amount));
+            var opening = reader.openingBalances(connection, year.getId());
+            var numbers = new java.util.TreeSet<>(closing.keySet());
+            numbers.addAll(opening.keySet());
+            return Optional.of(numbers.stream().map(number -> new OpeningDifference(number,
+                    closing.getOrDefault(number, BigDecimal.ZERO), opening.getOrDefault(number, BigDecimal.ZERO)))
+                    .filter(row -> row.previousClosing().compareTo(row.opening()) != 0).toList());
+        });
     }
 
     private <T> T read(Read<T> work) throws SQLException {
