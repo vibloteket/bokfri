@@ -100,6 +100,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private final JTextField from = new JTextField();
     private final JTextField to = new JTextField();
     private final JButton load = new JButton(text("load"));
+    private final JButton suggestVatDates = new JButton(text("vatsuggest"));
     private final JButton generate = new JButton(text("generate"));
     private final JButton recheckSources = new JButton(text("checksources"));
     private final JButton approveEvidence = new JButton(text("vatevidenceapprove"));
@@ -182,6 +183,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         from.setName("financial-report-from");
         to.setName("financial-report-to");
         load.setName("financial-report-load");
+        suggestVatDates.setName("financial-report-suggest-vat-dates");
         generate.setName("financial-report-generate");
         recheckSources.setName("financial-report-check-sources");
         approveEvidence.setName("financial-report-approve-evidence");
@@ -229,6 +231,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         JPanel actions = new JPanel();
         actions.add(load);
         actions.add(generate);
+        actions.add(suggestVatDates);
         actions.add(recheckSources);
         actions.add(historyScenario);
         actions.add(recordEvidence);
@@ -275,6 +278,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         from.getDocument().addDocumentListener(edits);
         to.getDocument().addDocumentListener(edits);
         load.addActionListener(e -> load());
+        suggestVatDates.addActionListener(e -> suggestVatDates());
         generate.addActionListener(e -> generate());
         recheckSources.addActionListener(e -> checkSources());
         approveEvidence.addActionListener(e -> approveEvidence());
@@ -369,6 +373,24 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         clearOwnTitle();
         if (!closed && !busy) status.setText(text("instructions"));
         controls();
+    }
+
+    private static boolean isVat(Kind kind) {
+        return kind == Kind.VAT || kind == Kind.VAT_DECLARATION || kind == Kind.VAT_SETTLEMENT_PREVIEW;
+    }
+
+    private void suggestVatDates() {
+        if (!available() || !isVat(selectedKind())) return;
+        run(selection::suggestVatDates, suggestion -> {
+            if (suggestion.isEmpty()) {
+                status.setText(text("vatsuggestnone"));
+                return;
+            }
+            var dates = suggestion.orElseThrow();
+            from.setText(dates.from().toString());
+            to.setText(dates.to().toString());
+            status.setText(text("instructions"));
+        }, false);
     }
 
     private void load() {
@@ -1174,6 +1196,8 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         boolean enabled = available();
         Kind selected = selectedKind();
         kind.setEnabled(enabled);
+        suggestVatDates.setVisible(isVat(selected));
+        suggestVatDates.setEnabled(enabled && isVat(selected));
         export.setEnabled(enabled && displayedSnapshot != null);
         exportOwnLayout.setVisible(selected == Kind.OWN);
         exportOwnLayout.setEnabled(enabled && selected == Kind.OWN && ownLayoutSnapshot != null);
