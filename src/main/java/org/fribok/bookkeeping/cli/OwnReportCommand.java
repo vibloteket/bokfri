@@ -71,7 +71,8 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         @Override public Integer call() {
             var root = command.parent;
             var selection = root.resolveContext(true, false);
-            try (var connection = open(selection.dataDir())) {
+            try (var catalog = open(selection.dataDir())) {
+                var connection = catalog.connection();
                 var context = companyContext(connection, selection);
                 var reports = new NormalizedOwnReportStore(connection).list(selection.companyId());
                 var rows = reports.stream().map(report -> {
@@ -120,31 +121,20 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
             if (to.isBefore(from)) {
                 throw new CliException("REPORT_INVALID", "An ordered date interval is required");
             }
-            Map<String, Object> context;
-            NormalizedOwnReportCalculation.Figures figures;
-            NormalizedOwnReportPdf.Snapshot pdf = null;
-            try (var connection = open(selection.dataDir())) {
-                context = companyContext(connection, selection);
-                var year = new NormalizedAccountingReader().years(connection, selection.companyId()).stream()
-                        .filter(candidate -> Objects.equals(candidate.getId(), selection.yearId()))
-                        .findFirst().orElseThrow(() -> new CliException("YEAR_NOT_FOUND",
-                                "The selected year does not belong to the selected company"));
-                context.put("yearFrom", year.getLocalFrom());
-                context.put("yearTo", year.getLocalTo());
-                if (output == null) {
-                    figures = new NormalizedOwnReportCalculation(connection)
-                            .calculate(selection.companyId(), selection.yearId(), id, from, to)
-                            .orElseThrow(this::missingReport);
-                } else {
-                    pdf = NormalizedOwnReportPdf.capture(connection, selection.companyId(), selection.yearId(),
-                            id, from, to).orElseThrow(this::missingReport);
-                    figures = pdf.figures();
+            ReportResult report;
+            try {
+                // Keep the documented V18+ reader for catalogs that are not on the current schema.
+                try (var catalog = open(selection.dataDir())) {
+                    report = catalog.currentSchema() ? null : readCompatible(catalog.connection(), selection);
                 }
+                if (report == null) report = readCurrent(selection);
             } catch (IOException | SQLException | CliException exception) {
                 throw BokfriCli.databaseFailure(exception);
             }
+            var figures = report.figures();
+            var pdf = report.pdf();
             var result = new LinkedHashMap<String, Object>();
-            result.put("selection", context);
+            result.put("selection", report.context());
             result.put("report", figures);
             String suffix = "";
             if (pdf != null) {
@@ -172,6 +162,52 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
                                     right("Account", "account"), right("Budget", "budget"),
                                     right("Actual", "actual"), right("Deviation", "deviation")) + suffix);
             return 0;
+        }
+
+        private record ReportResult(Map<String, Object> context, NormalizedOwnReportCalculation.Figures figures,
+                                    NormalizedOwnReportPdf.Snapshot pdf) {}
+
+        private ReportResult readCurrent(BokfriCli.ResolvedContext selection) throws SQLException {
+            try (var owner = NormalizedFileApplication.openExisting(selection.dataDir(), Clock.systemUTC())) {
+                var lease = owner.select(selection.companyId(), selection.yearId());
+                var context = selection.asMap();
+                context.put("companyName", lease.company().name());
+                context.put("yearFrom", lease.year().from());
+                context.put("yearTo", lease.year().to());
+                if (output == null) {
+                    var figures = lease.reports().ownReportFigures(id, from, to).orElseThrow(this::missingReport);
+                    return new ReportResult(context, figures, null);
+                }
+                var pdf = lease.reports().ownReport(id, from, to).orElseThrow(this::missingReport);
+                return new ReportResult(context, pdf.figures(), pdf);
+            } catch (org.fribok.bookkeeping.application.NormalizedApplicationOwner.SelectionNotFoundException failure) {
+                if (failure.companyMissing()) {
+                    throw new CliException("COMPANY_NOT_FOUND", "No company has ID " + selection.companyId(), failure);
+                }
+                throw yearNotFound();
+            }
+        }
+
+        private ReportResult readCompatible(Connection connection, BokfriCli.ResolvedContext selection) throws SQLException {
+            var context = companyContext(connection, selection);
+            var year = new NormalizedAccountingReader().years(connection, selection.companyId()).stream()
+                    .filter(candidate -> Objects.equals(candidate.getId(), selection.yearId()))
+                    .findFirst().orElseThrow(this::yearNotFound);
+            context.put("yearFrom", year.getLocalFrom());
+            context.put("yearTo", year.getLocalTo());
+            if (output == null) {
+                var figures = new NormalizedOwnReportCalculation(connection)
+                        .calculate(selection.companyId(), selection.yearId(), id, from, to)
+                        .orElseThrow(this::missingReport);
+                return new ReportResult(context, figures, null);
+            }
+            var pdf = NormalizedOwnReportPdf.capture(connection, selection.companyId(), selection.yearId(), id, from, to)
+                    .orElseThrow(this::missingReport);
+            return new ReportResult(context, pdf.figures(), pdf);
+        }
+
+        private CliException yearNotFound() {
+            return new CliException("YEAR_NOT_FOUND", "The selected year does not belong to the selected company");
         }
 
         private CliException missingReport() {
@@ -213,7 +249,11 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         return result;
     }
 
-    private static Connection open(Path data) throws IOException, SQLException {
+    private record Catalog(Connection connection, boolean currentSchema) implements AutoCloseable {
+        @Override public void close() throws SQLException { connection.close(); }
+    }
+
+    private static Catalog open(Path data) throws IOException, SQLException {
         Connection connection;
         try {
             connection = NormalizedFileApplication.connectExisting(data);
@@ -231,12 +271,12 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
                 throw new CliException("NORMALIZED_STORAGE_REQUIRED",
                         "Own reports require database format 3; found " + format);
             }
-            var installed = new SchemaMigrationRunner(Clock.systemUTC())
-                    .validateInstalled(connection, NormalizedSchemaMigrations.load());
+            var migrations = NormalizedSchemaMigrations.load();
+            var installed = new SchemaMigrationRunner(Clock.systemUTC()).validateInstalled(connection, migrations);
             if (!installed.contains(18)) {
                 throw new CliException("NORMALIZED_SCHEMA_REQUIRED", "Own reports require schema version 18 or later");
             }
-            return connection;
+            return new Catalog(connection, installed.size() == migrations.size());
         } catch (IOException | SQLException | RuntimeException exception) {
             try {
                 connection.close();

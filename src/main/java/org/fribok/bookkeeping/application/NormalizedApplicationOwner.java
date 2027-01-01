@@ -2934,6 +2934,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    /** Distinguishes a missing company from a missing or foreign accounting year. */
+    public static final class SelectionNotFoundException extends SQLException {
+        private final boolean companyMissing;
+
+        private SelectionNotFoundException(boolean companyMissing, String message) {
+            super(message);
+            this.companyMissing = companyMissing;
+        }
+
+        public boolean companyMissing() { return companyMissing; }
+    }
+
     /**
      * Validates both identities before replacing the current lease. Failed selection keeps the old
      * lease usable. Previously accepted writes finish on their original identities; replacement
@@ -2947,14 +2959,14 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                             .filter(value -> value.id() == companyId)
                             .findFirst()
                             .orElseThrow(
-                                    () -> new SQLException("Selected company no longer exists"));
+                                    () -> new SelectionNotFoundException(true, "Selected company no longer exists"));
             var year =
                     company.years().stream()
                             .filter(value -> value.id() == yearId)
                             .findFirst()
                             .orElseThrow(
                                     () ->
-                                            new SQLException(
+                                            new SelectionNotFoundException(false,
                                                     "Selected year does not belong to company"));
             synchronized (state) {
                 requireAvailable();
