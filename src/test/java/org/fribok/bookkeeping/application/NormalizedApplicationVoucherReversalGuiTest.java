@@ -58,6 +58,50 @@ class NormalizedApplicationVoucherReversalGuiTest {
     }
 
     @Test
+    void confirmedVatPostingInvalidatesLoadedVoucherRegister() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var from = NormalizedApplicationVatSettlementPreviewTest.FROM;
+        var to = NormalizedApplicationVatSettlementPreviewTest.TO;
+        try (var f = new Fixture(); var host = new Host(f, true)) {
+            var lease = edt(() -> host.workspace.selection().orElseThrow());
+            var coverage = new org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period(from, to);
+            var claim = lease.recordVatEvidence(lease.reviewVatEvidence(), "Recorder", "Archive",
+                    java.util.List.of(coverage), java.util.List.of());
+            lease.approveVatEvidence(lease.reviewVatEvidence(), claim.id(), "Reviewer");
+            var refresh = (JButton) find(host.frame, "voucher-register-refresh");
+            var list = (JTable) find(host.frame, "voucher-register-list");
+            var post = (JButton) find(host.frame, "financial-report-post-vat");
+            edt(() -> { refresh.doClick(); return null; });
+            await(() -> list.getRowCount() == 1 && refresh.isEnabled());
+            edt(() -> {
+                ((JComboBox<?>) find(host.frame, "financial-report-kind")).setSelectedIndex(7);
+                ((JTextField) find(host.frame, "financial-report-from")).setText(from.toString());
+                ((JTextField) find(host.frame, "financial-report-to")).setText(to.toString());
+                ((JButton) find(host.frame, "financial-report-generate")).doClick();
+                return null;
+            });
+            await(post::isEnabled);
+            edt(() -> {
+                var timer = new Timer(25, event -> {
+                    for (var window : Window.getWindows()) {
+                        if (!(window instanceof JDialog dialog) || !dialog.isShowing()) continue;
+                        if (!(find(dialog, "vat-post-actor") instanceof JTextField actor)) continue;
+                        actor.setText("Operator");
+                        ((JOptionPane) dialog.getContentPane().getComponent(0)).setValue(JOptionPane.OK_OPTION);
+                    }
+                });
+                timer.start();
+                try { post.doClick(); } finally { timer.stop(); }
+                return null;
+            });
+            await(() -> list.getRowCount() == 0 && refresh.isEnabled());
+            assertSame(lease, edt(() -> host.workspace.selection().orElseThrow()));
+            edt(() -> { refresh.doClick(); return null; });
+            await(() -> list.getRowCount() == 2 && refresh.isEnabled());
+        }
+    }
+
+    @Test
     void editsInvalidateConfirmationAndMalformedIdentityNeverOpensSql() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         try (var f = new Fixture();
@@ -277,8 +321,17 @@ class NormalizedApplicationVoucherReversalGuiTest {
         final long id;
 
         Host(Fixture f) throws Exception {
+            this(f, false);
+        }
+
+        Host(Fixture f, boolean vat) throws Exception {
             owner = f.owner();
-            id = NormalizedApplicationVoucherReversalTest.source(f, owner);
+            if (vat) {
+                NormalizedApplicationVatSettlementPreviewTest.prepared(f, owner);
+                id = owner.select(71, 11).voucherRegister().byNumber(1).id();
+            } else {
+                id = NormalizedApplicationVoucherReversalTest.source(f, owner);
+            }
             frame = edt(JFrame::new);
             workspace =
                     edt(
