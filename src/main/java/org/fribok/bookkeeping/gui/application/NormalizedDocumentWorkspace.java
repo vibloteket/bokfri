@@ -67,6 +67,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton vatPeriod = new JButton(text("vatperiod"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
+    private final JButton standardText = new JButton(SSBundle.getBundle().getString("companyframe.pages.standardtexts"));
     private final JButton postingLock = new JButton(text("postinglock"));
     private final JButton yearDates = new JButton(text("yeardates"));
     private final JButton deleteYear = new JButton(text("yeardelete"));
@@ -230,6 +231,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         var actions = new JPanel();
         actions.add(createInvoice);
         actions.add(companyContact);
+        actions.add(standardText);
+        standardText.setName("workspace-standard-text");
+        standardText.addActionListener(event -> editStandardText());
         actions.add(inputVatDefault);
         inputVatDefault.setName("workspace-input-vat-default");
         inputVatDefault.addActionListener(event -> editInputVatDefault());
@@ -758,6 +762,31 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editStandardText() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "standardtextfailed", lease::standardTexts, review -> {
+            var kinds = se.swedsoft.bookkeeping.data.SSStandardText.values();
+            var labels = java.util.Arrays.stream(kinds).map(kind -> SSBundle.getBundle()
+                    .getString("companypanel.standardtext." + (kind.ordinal() + 1))).toArray(String[]::new);
+            var picker = new JComboBox<>(labels);
+            var editor = new JTextArea(8, 40);
+            editor.setLineWrap(true);
+            editor.setWrapStyleWord(true);
+            Runnable load = () -> editor.setText(review.texts().get(kinds[picker.getSelectedIndex()]));
+            picker.addActionListener(event -> load.run());
+            load.run();
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {picker, new javax.swing.JScrollPane(editor)},
+                    standardText.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            var kind = kinds[picker.getSelectedIndex()];
+            var value = editor.getText();
+            if (Objects.toString(review.texts().get(kind), "").equals(value)) return;
+            settingsTask(lease, "standardtextfailed", () -> { lease.saveStandardText(review, kind, value); return kind; },
+                    saved -> status.setText(text("standardtextsaved")));
+        });
+    }
+
     private void editVatPeriod() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1049,6 +1078,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reload.setEnabled(active);
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
+        standardText.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
         vatPeriod.setEnabled(companyContact.isEnabled());
         yearDates.setEnabled(active && selected != null && selected.isActive());
