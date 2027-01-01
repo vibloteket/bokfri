@@ -2546,7 +2546,8 @@ class BokfriCliTest {
         JsonNode previewJson = new ObjectMapper().readTree(preview.stdout());
         assertThat(previewJson.path("committed").asBoolean()).isFalse();
         assertThat(new java.math.BigDecimal(previewJson.path("debitTotal").asText()))
-                .isEqualByComparingTo(new java.math.BigDecimal(previewJson.path("creditTotal").asText()));
+                .isEqualByComparingTo(new java.math.BigDecimal(previewJson.path("creditTotal").asText()))
+                .isGreaterThanOrEqualTo(new BigDecimal("1250.00"));
         // The fixture can contain its own unbooked invoices in the period.
         assertThat(previewJson.path("invoiceCount").asInt()).isGreaterThanOrEqualTo(1);
         assertThat(previewJson.path("invoiceNumbers").toString())
@@ -2558,6 +2559,11 @@ class BokfriCliTest {
         JsonNode committedJson = new ObjectMapper().readTree(committed.stdout());
         assertThat(committedJson.path("committed").asBoolean()).isTrue();
         assertThat(committedJson.path("voucherNumber").asInt()).isPositive();
+        var ledgerVoucher = checkedJson(context, "voucher", "show", committedJson.required("voucherNumber").asText());
+        for (String field : List.of("debitTotal", "creditTotal")) {
+            assertThat(committedJson.required(field)).isEqualTo(previewJson.required(field));
+            assertThat(committedJson.required(field)).isEqualTo(ledgerVoucher.required(field));
+        }
 
         Result shown = execute(concat(context, "invoice", "show",
                 Integer.toString(invoiceNumber)));
