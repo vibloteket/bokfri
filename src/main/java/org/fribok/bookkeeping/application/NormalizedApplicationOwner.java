@@ -1108,6 +1108,55 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Company VAT reporting interval; null or a historical value may be read but not assigned. */
+        public final class VatPeriodReview {
+            private final Integer months;
+            private VatPeriodReview(Integer months) { this.months = months; }
+            public Integer months() { return months; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public VatPeriodReview vatPeriod() throws SQLException {
+            return readSelection(connection -> new VatPeriodReview(readVatPeriod(connection)));
+        }
+
+        private Integer readVatPeriod(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT c.vat_period FROM company c JOIN accounting_year y ON y.company_id=c.id
+                    WHERE c.legacy_id=? AND y.legacy_id=? AND y.starts_on=? AND y.ends_on=?
+                    """)) {
+                query.setInt(1, company.id());
+                query.setInt(2, year.id());
+                query.setObject(3, year.from());
+                query.setObject(4, year.to());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected accounting year changed");
+                    return rows.getObject(1, Integer.class);
+                }
+            }
+        }
+
+        /** Saves only the VAT reporting interval after revalidating the selected company and year. */
+        public void saveVatPeriod(VatPeriodReview review, int months) throws SQLException {
+            if (review == null || review.selection() != this || !List.of(1, 3, 12).contains(months)) {
+                throw new IllegalArgumentException("Ogiltig momsperiod eller ändrat företagsval.");
+            }
+            writeSelection(true, connection -> {
+                if (!Objects.equals(review.months(), readVatPeriod(connection))) {
+                    throw new IllegalArgumentException("Momsperioden har ändrats. Läs in den igen.");
+                }
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET vat_period=? WHERE legacy_id=? AND vat_period IS NOT DISTINCT FROM CAST(? AS INTEGER)
+                        """)) {
+                    update.setInt(1, months);
+                    update.setInt(2, company.id());
+                    update.setObject(3, review.months(), java.sql.Types.INTEGER);
+                    if (update.executeUpdate() != 1) throw new SQLException("VAT reporting interval changed");
+                }
+                return null;
+            });
+        }
+
         /** The input VAT default and eligible accounts in the selected year. */
         public final class InputVatDefaultReview {
             private final Integer current;
