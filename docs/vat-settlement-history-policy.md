@@ -135,12 +135,16 @@ fails these reads; ordinary preview, VAT reports and frozen PDF export do not re
 `NormalizedApplicationVatSettlementSourceReviewTest` checks isolation, changes to both period
 lists and attribution, malformed positions, rollback-only reads, selection and uncertainty fences.
 
-## Format-3 CLI posting guard
+## Reviewed format-3 CLI posting
 
-`vat settle` still previews in format 3, but `--commit` cannot route a nonempty
-settlement to the generic voucher writer. The CLI reports
-`VAT_SETTLEMENT_APPROVAL_REQUIRED` and leaves the ledger unchanged. Format-2
-posting is unchanged. This guard is not an approval or settlement implementation.
+After approving the applicable evidence, run `vat settle --reviewed --from YYYY-MM-DD
+--to YYYY-MM-DD` for the selected company and year. Review the proposed voucher rows and
+history findings. To post, repeat the same command with `--commit --actor NAME --review-id ID`,
+using the ID from the preview. The ID detects changed sources; it does not approve evidence
+or grant permission to post. A changed review requires a new preview and confirmation.
+
+Without `--reviewed`, the compatibility preview is unchanged and format-3 posting remains
+blocked with `VAT_SETTLEMENT_APPROVAL_REQUIRED`. Format-2 posting is unchanged.
 
 ## Posting in the explicit format-3 desktop
 
@@ -154,7 +158,7 @@ coverage, overlaps, locked dates and unresolved diagnostics. The voucher and att
 receipt commit together, or neither does. Settled dates are protected from later voucher writes;
 there is no automatic reopening or generic reversal of the settlement voucher. If the commit outcome
 is unknown, stop and inspect the reopened catalog rather than retrying. No evidence or settlements are
-inferred at migration, and CLI `vat settle --commit` still cannot post in format 3.
+inferred at migration. Both desktop and the reviewed CLI use the same posting operation.
 
 The separate company-wide lock can be reviewed with `year posting-lock --through YYYY-MM-DD` and
 advanced with `--commit --actor NAME` on an explicit company and year. The boundary is inclusive and
