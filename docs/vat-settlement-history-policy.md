@@ -136,6 +136,13 @@ fails these reads; ordinary preview, VAT reports and frozen PDF export do not re
 `NormalizedApplicationVatSettlementSourceReviewTest` checks isolation, changes to both period
 lists and attribution, malformed positions, rollback-only reads, selection and uncertainty fences.
 
+## Format-3 CLI posting guard
+
+`vat settle` still previews in format 3, but `--commit` cannot route a nonempty
+settlement to the generic voucher writer. The CLI reports
+`VAT_SETTLEMENT_APPROVAL_REQUIRED` and leaves the ledger unchanged. Format-2
+posting is unchanged. This guard is not an approval or settlement implementation.
+
 ## Verification
 
 `VatSettlementHistoryTest` covers unknown history, full/partial/adjacent coverage, one-day and edge
