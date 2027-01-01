@@ -14,8 +14,13 @@ import se.swedsoft.bookkeeping.data.common.SSTaxCode;
 /** Maintains manual periodic invoice templates, without rewriting issued installments. */
 public final class NormalizedPeriodicLifecycle {
     public record Line(String text, BigDecimal quantity, BigDecimal price, int account, SSTaxCode vat) {}
-    public record Draft(String description, String customer, LocalDate start, int count, int months, List<Line> lines) {
+    public record Draft(String description, String customer, LocalDate start, int count, int months, String invoiceText, List<Line> lines) {
         public Draft { lines = List.copyOf(lines); }
+
+        /** Creates a draft with no invoice text. */
+        public Draft(String description, String customer, LocalDate start, int count, int months, List<Line> lines) {
+            this(description, customer, start, count, months, null, lines);
+        }
     }
     public record Review(long id, Integer number, boolean managed, boolean closed, int issued,
             LocalDate lastIssuedSlot, int nextSlot, Draft draft, List<List<Object>> snapshot) {
@@ -39,7 +44,7 @@ public final class NormalizedPeriodicLifecycle {
                 SELECT p.id,p.number,p.managed,p.closed,p.description,p.template_customer_number,p.start_date,
                        p.count,p.period_months,
                        (SELECT COUNT(*) FROM periodic_invoice_instance i WHERE i.periodic_invoice_id=p.id AND i.added),
-                       (SELECT MAX(i.invoice_date) FROM periodic_invoice_instance i WHERE i.periodic_invoice_id=p.id AND i.added)
+                       (SELECT MAX(i.invoice_date) FROM periodic_invoice_instance i WHERE i.periodic_invoice_id=p.id AND i.added), p.template_invoice_text
                 FROM periodic_invoice p JOIN company c ON c.id=p.company_id WHERE c.legacy_id=? ORDER BY p.id
                 """)) {
             query.setInt(1, company);
@@ -48,7 +53,7 @@ public final class NormalizedPeriodicLifecycle {
                     long id = rows.getLong(1);
                     boolean managed = rows.getBoolean(3);
                     var draft = new Draft(rows.getString(5), rows.getString(6), rows.getObject(7, LocalDate.class),
-                            rows.getInt(8), rows.getInt(9), managed ? lines(id) : List.of());
+                            rows.getInt(8), rows.getInt(9), rows.getString(12), managed ? lines(id) : List.of());
                     result.add(new Review(id, rows.getObject(2, Integer.class), managed, rows.getBoolean(4),
                             rows.getInt(10), rows.getObject(11, LocalDate.class), nextSlot(id), draft, snapshot(id)));
                 }
@@ -121,7 +126,7 @@ public final class NormalizedPeriodicLifecycle {
                   template_tax_rate_3=?,template_payment_term_name=?,template_currency_code=?,template_currency_rate=?,
                   template_tax_free=?,template_eu_sale_commodity=?,template_eu_sale_third_party_commodity=?,
                   template_our_contact_person=?,template_customer_contact_person=?,template_delay_interest=?,
-                  template_delivery_term_name=?,template_delivery_way_name=? WHERE id=?
+                  template_delivery_term_name=?,template_delivery_way_name=?,template_invoice_text=? WHERE id=?
                 """, draft.description(), draft.customer(), customer.getName(), draft.start(), draft.count(), draft.months(),
                 draft.start(), defaults.getTaxRate1(), defaults.getTaxRate2(), defaults.getTaxRate3(),
                 payment == null ? null : payment.getName(), currency == null ? null : currency.getName(), rate,
@@ -129,7 +134,7 @@ public final class NormalizedPeriodicLifecycle {
                 customer.getOurContactPerson() == null ? defaults.getContactPerson() : customer.getOurContactPerson(),
                 customer.getYourContactPerson(), defaults.getDelayInterest(),
                 customer.getDeliveryTerm() == null ? null : customer.getDeliveryTerm().getName(),
-                customer.getDeliveryWay() == null ? null : customer.getDeliveryWay().getName(), id);
+                customer.getDeliveryWay() == null ? null : customer.getDeliveryWay().getName(), draft.invoiceText(), id);
         execute("DELETE FROM periodic_invoice_address WHERE periodic_invoice_id=? AND invoice_index=-1", id);
         execute("DELETE FROM periodic_invoice_default_account WHERE periodic_invoice_id=? AND invoice_index=-1", id);
         writeAddress(id, -1, "invoice", customer.getInvoiceAddress());
@@ -147,12 +152,12 @@ public final class NormalizedPeriodicLifecycle {
             var date = draft.start().plusMonths((long) i * draft.months());
             execute("""
                     INSERT INTO periodic_invoice_instance(periodic_invoice_id,row_number,invoice_number,invoice_date,
-                      customer_number,customer_name,our_contact_person,customer_contact_person,delay_interest,currency_code,
+                      customer_number,customer_name,our_contact_person,customer_contact_person,invoice_text,delay_interest,currency_code,
                       currency_rate,payment_term_name,delivery_term_name,delivery_way_name,tax_free,tax_rate_1,tax_rate_2,
                       tax_rate_3,eu_sale_commodity,eu_sale_third_party_commodity,printed,invoice_type,entered,reminder_count,
                       interest_invoiced,stock_influencing,added)
                     SELECT id,?,?,?,template_customer_number,template_customer_name,template_our_contact_person,
-                      template_customer_contact_person,template_delay_interest,template_currency_code,template_currency_rate,
+                      template_customer_contact_person,template_invoice_text,template_delay_interest,template_currency_code,template_currency_rate,
                       template_payment_term_name,template_delivery_term_name,template_delivery_way_name,template_tax_free,
                       template_tax_rate_1,template_tax_rate_2,template_tax_rate_3,template_eu_sale_commodity,
                       template_eu_sale_third_party_commodity,FALSE,'NORMAL',FALSE,0,FALSE,FALSE,FALSE
@@ -232,6 +237,9 @@ public final class NormalizedPeriodicLifecycle {
                 || draft.count() < 1 || draft.count() > 120 || draft.months() < 1 || draft.months() > 120
                 || draft.start().plusMonths((long) (draft.count() - 1) * draft.months()).getYear() > 9999
                 || draft.lines().isEmpty()) throw invalid("Ange seriebeskrivning, datum, 1–120 delar, intervall och fakturarader.");
+        if (draft.invoiceText() != null && draft.invoiceText().length() > 16384) {
+            throw invalid("Fakturatexten är för lång.");
+        }
         var customers = new NormalizedRegisterStore(sql).getCustomers(company).stream()
                 .filter(c -> Objects.equals(c.getNumber(), draft.customer())).toList();
         if (draft.customer() == null || draft.customer().isBlank() || customers.size() != 1
