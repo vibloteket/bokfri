@@ -27,11 +27,10 @@ trace)
     "${agent[@]}" -jar "$jar" --gui-smoke-test
     javac -cp "$jar" -d "$work" scripts/NativeDesktopTrace.java
     "${agent[@]}" -cp "$work$sep$jar" NativeDesktopTrace
-    javac -cp "$classpath" -d "$work" scripts/CliSmokeTest.java scripts/PdfGallery.java
+    javac -cp "$classpath" -d "$work" scripts/CliSmokeTest.java scripts/PdfGallery.java scripts/NativeTraining.java
     training=("${agent[@]}" -Djava.awt.headless=true -Dbokfri.traceInProcess=true
         -Dlogback.configurationFile=logback-cli.xml -cp "$work$sep$classpath")
-    time "${training[@]}" CliSmokeTest "$jar"
-    time "${training[@]}" -Dbokfri.reportDate=2026-03-15 PdfGallery "$jar" target/jvm-gallery
+    time "${training[@]}" NativeTraining "$jar" target/jvm-gallery
     grep -q JasperDocument target/native-meta/predefined-classes-config.json
     ;;
 gui) "$exe" "${profile[@]}" -Djava.home="${base%/*}/native-bin" --gui-smoke-test ;;
