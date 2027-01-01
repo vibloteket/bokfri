@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -18,12 +17,11 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
 
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
-import org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector;
+import org.fribok.bookkeeping.application.NormalizedFileApplication;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingReader;
 import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
@@ -198,23 +196,14 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
     }
 
     private static Connection open(Path data) throws IOException, SQLException {
-        MigrationRecoveryInspector.requireOpenable(data);
-        Path catalog = data.resolve("db/JFSDB");
-        Path propertiesFile = data.resolve("db/JFSDB.properties");
-        if (!Files.isRegularFile(propertiesFile)) {
-            throw new CliException("DATABASE_NOT_FOUND", "No existing database at " + catalog);
+        Connection connection;
+        try {
+            connection = NormalizedFileApplication.connectExisting(data);
+        } catch (java.nio.file.NoSuchFileException missing) {
+            throw new CliException("DATABASE_NOT_FOUND", "No existing database at " + data.resolve("db/JFSDB"), missing);
+        } catch (NormalizedFileApplication.UnsupportedEngineException unsupported) {
+            throw new CliException("NORMALIZED_STORAGE_REQUIRED", unsupported.getMessage(), unsupported);
         }
-        var properties = new Properties();
-        try (var input = Files.newInputStream(propertiesFile)) {
-            properties.load(input);
-        }
-        if (properties.getProperty("version", "").startsWith("1.")) {
-            throw new CliException("NORMALIZED_STORAGE_REQUIRED",
-                    "Own reports require database format 3; this database uses the legacy HSQLDB engine");
-        }
-        // Keep the normal file lock: the HSQLDB URL option readonly=true bypasses it.
-        var connection = DriverManager.getConnection("jdbc:hsqldb:file:" + catalog
-                + ";ifexists=true;shutdown=true", "sa", "");
         try {
             connection.setReadOnly(true);
             connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
