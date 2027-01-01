@@ -34,9 +34,9 @@ unreviewed coverage and known overlaps are reported when both apply. Leap days, 
 years and extreme `LocalDate` endpoints are supported. Sorting coverage costs O(n log n); the scan
 and known-settlement checks are linear, not per-calendar-day work.
 
-## Trust boundary and remaining work
+## Trust boundary of the pure policy
 
-The pure policy is **not yet connected to the application owner, preview, PDF, UI or any posting command**.
+The pure policy has no application dependencies; its inputs alone do not authorize a write.
 A caller can construct these plain data records. A `Snapshot` is consequently not proof of an
 authorized review, an owner-bound capability, or persisted provenance. Empty findings mean only
 that the supplied facts contain no history-policy conflict. They do not certify those facts, approve
@@ -115,9 +115,8 @@ concurrent settlement-overlap gate.
 The API has no update/delete/accept methods, but direct SQL can still alter the underlying tables.
 It is not an append-only audit guarantee. No voucher, number reservation, accepted baseline or
 posting status is created. Recorded coverage is still only a claim: neither an empty record nor a
-full-year claim establishes accepted review coverage. The writer has no owner, GUI, CLI, PDF or automatic
-startup caller. Authority, source binding, explicit acceptance/correction and an atomic posting
-transaction remain future prerequisites; the startup guard and posting prohibition are unchanged.
+full-year claim establishes accepted review coverage. The low-level writer only records claims. Approval and posting are separate owner operations,
+described below.
 
 ## Owner-scoped reads and settlement source comparison (G2)
 
@@ -142,6 +141,24 @@ lists and attribution, malformed positions, rollback-only reads, selection and u
 settlement to the generic voucher writer. The CLI reports
 `VAT_SETTLEMENT_APPROVAL_REQUIRED` and leaves the ledger unchanged. Format-2
 posting is unchanged. This guard is not an approval or settlement implementation.
+
+## Posting in the explicit format-3 desktop
+
+Recording a claim, approving that exact claim, and posting are three separate actions. In the VAT
+settlement view, generate a fresh proposal after approving evidence. Review the displayed rows and
+confirm posting with the operator's name. Approval covers only the dates in the approved claim;
+known overlaps block even when the claim reporting them has not been approved.
+
+The owner rechecks sources and verified approvals in the posting transaction. It rejects unknown
+coverage, overlaps, locked dates and unresolved diagnostics. The voucher and attributed settlement
+receipt commit together, or neither does. Settled dates are protected from later voucher writes;
+there is no automatic reopening or generic reversal of the settlement voucher. If the commit outcome
+is unknown, stop and inspect the reopened catalog rather than retrying. No evidence or settlements are
+inferred at migration, and CLI `vat settle --commit` still cannot post in format 3.
+
+The separate company-wide lock can be reviewed with `year posting-lock --through YYYY-MM-DD` and
+advanced with `--commit --actor NAME` on an explicit company and year. The boundary is inclusive and
+can only advance. A correction can post in an open period without rewriting the original voucher.
 
 ## Verification
 
