@@ -19,6 +19,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.fribok.bookkeeping.app.Path;
 import org.fribok.bookkeeping.app.PortableData;
 import org.fribok.bookkeeping.app.Version;
+import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.DataMigrationService;
 import org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector;
@@ -5780,7 +5781,7 @@ public class BokfriCli implements Runnable {
     static class VoucherCorrect implements Callable<Integer> {
         static CliCommandTree.Definition<?> definition() {
             return command("correct",
-                    "Preview or explicitly post a linked reversal of a standalone format 3 voucher",
+                    "Preview or explicitly post a linked correction of a standalone format 3 voucher",
                             VoucherCorrect::new, VoucherCorrect::bindArguments);
         }
 
@@ -5790,16 +5791,19 @@ public class BokfriCli implements Runnable {
             args.option("--date", "date", STRING, value -> this.date = value,
                     "Correction date (YYYY-MM-DD)", REQUIRED);
             args.option("--reason", "reason", STRING, value -> this.reason = value,
-                    "Reason stored on the reversal", REQUIRED);
+                    "Reason stored on the correction", REQUIRED);
+            args.option("--file", "file", STRING, value -> this.file = value,
+                    "Voucher JSON with adjustment rows; omit for an exact reversal");
             args.option("--dry-run", "dryRun", FLAG, value -> this.dryRun = value, "Preview only (default)");
             args.option("--commit", "commit", FLAG, value -> this.commit = value,
-                    "Explicitly post the linked reversal");
+                    "Explicitly post the linked correction");
         }
 
         VoucherCommand command;
         int number;
         String date;
         String reason;
+        String file;
         boolean dryRun;
         boolean commit;
 
@@ -5812,6 +5816,11 @@ public class BokfriCli implements Runnable {
             } catch (java.time.format.DateTimeParseException invalid) {
                 throw new CliException("CORRECTION_DATE_INVALID", "Expected a date in YYYY-MM-DD format");
             }
+            var adjustment = file == null ? null : readVoucherInput(file);
+            if (adjustment != null && (!postingDate.equals(adjustment.getDate())
+                    || !reason.equals(adjustment.getDescription()))) {
+                throw new CliException("CORRECTION_INPUT_MISMATCH", "Voucher JSON date and description must match --date and --reason");
+            }
             BokfriCli root = command.parent;
             ResolvedContext context = root.resolveContext(true, true);
             try {
@@ -5820,7 +5829,13 @@ public class BokfriCli implements Runnable {
                     var selection = owner.select(context.companyId(), context.yearId());
                     long originalId = selection.voucherRegister().byNumber(number).id();
                     var commands = selection.vouchers();
-                    var preview = commands.previewReversal(originalId, postingDate, reason);
+                    var preview = adjustment == null ? commands.previewReversal(originalId, postingDate, reason)
+                            : commands.previewAdjustment(originalId,
+                                    new NormalizedManualVoucherCommands.Draft(
+                                            postingDate, reason, adjustment.getRows().stream().map(row ->
+                                                    new NormalizedManualVoucherCommands.Row(
+                                                            row.getAccount(), row.getDebit(), row.getCredit(),
+                                                            row.getProject(), row.getResultUnit())).toList()));
                     var net = new java.util.TreeMap<Integer, BigDecimal>();
                     for (var row : preview.draft().rows()) {
                         var debit = row.debit() == null ? BigDecimal.ZERO : row.debit();
@@ -5832,12 +5847,14 @@ public class BokfriCli implements Runnable {
                     result.put("companyId", context.companyId());
                     result.put("yearId", context.yearId());
                     result.put("original", preview.source());
-                    result.put("reversal", preview.draft());
+                    result.put(adjustment == null ? "reversal" : "adjustment", preview.draft());
                     result.put("netDebitByAccount", net);
                     result.put("number", target);
                     result.put("posted", commit);
-                    root.output(result, commit ? "Posted linked reversal " + target
-                            : "Reversal preview for voucher " + number + "; use --format json for rows and net effect");
+                    String label = adjustment == null ? "reversal" : "adjustment";
+                    root.output(result, commit ? "Posted linked " + label + " " + target
+                            : "Preview of linked " + label + " for voucher " + number
+                                    + "; use --format json for rows and net effect");
                     return 0;
                 }
             } catch (Exception failure) {

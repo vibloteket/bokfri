@@ -280,38 +280,32 @@ public final class NormalizedManualVoucherCommands implements AutoCloseable {
      */
     public ReversalPreview previewReversal(long sourceId, LocalDate date, String description)
             throws SQLException {
-        return run(
-                false,
-                connection -> {
-                    context(connection);
-                    long year = sqlYear(connection);
-                    var source = reversalSource(connection, year, sourceId);
-                    if (date == null || date.isBefore(source.date())) {
-                        throw new IllegalArgumentException(
-                                "Reversal date must not precede the source date");
-                    }
-                    var draft =
-                            new Draft(
-                                    date,
-                                    description,
-                                    source.rows().stream()
-                                            .map(
-                                                    row ->
-                                                            new Row(
-                                                                    row.account(),
-                                                                    row.credit(),
-                                                                    row.debit(),
-                                                                    row.project(),
-                                                                    row.unit()))
-                                            .toList());
-                    return new ReversalPreview(
-                            source,
-                            preview(connection, draft),
-                            sourceSnapshot(connection, year, sourceId));
-                });
+        return previewCorrection(sourceId, date, source -> new Draft(date, description,
+                source.rows().stream().map(row -> new Row(row.account(), row.credit(), row.debit(),
+                        row.project(), row.unit())).toList()));
     }
 
-    /** Atomically insert reversal rows and both correction links. Never rewrites original rows. */
+    /** Previews caller-supplied adjustment rows without changing the original voucher. */
+    public ReversalPreview previewAdjustment(long sourceId, Draft adjustment) throws SQLException {
+        Objects.requireNonNull(adjustment, "adjustment draft");
+        return previewCorrection(sourceId, adjustment.date(), source -> adjustment);
+    }
+
+    private ReversalPreview previewCorrection(long sourceId, LocalDate date,
+            java.util.function.Function<ReversalSource, Draft> draft) throws SQLException {
+        return run(false, connection -> {
+            context(connection);
+            long year = sqlYear(connection);
+            var source = reversalSource(connection, year, sourceId);
+            if (date == null || date.isBefore(source.date())) {
+                throw new IllegalArgumentException("Correction date must not precede the source date");
+            }
+            return new ReversalPreview(source, preview(connection, draft.apply(source)),
+                    sourceSnapshot(connection, year, sourceId));
+        });
+    }
+
+    /** Atomically insert correction rows and both correction links. Never rewrites original rows. */
     public int postReversal(ReversalPreview token) throws SQLException {
         Objects.requireNonNull(token, "reversal preview");
         synchronized (gate) {
