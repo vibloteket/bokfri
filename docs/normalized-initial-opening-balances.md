@@ -19,12 +19,27 @@ still use format 2. This does not complete issue #75 or the G2/G3 cutover gates.
    the draft after success. Use the read-only financial reports to verify reopened balances.
 
 Any existing opening-balance row (even zero) or journal header (even with no rows)
-blocks loading, preview and insertion. There is no overwrite, merge, carry-forward,
-rounding adjustment, balancing-account default, year-setting change or journal creation.
+blocks loading, preview and insertion. Manual entry does not round or infer a balancing
+account. Neither workflow overwrites existing balances or creates journals.
 Only active selected-year balance accounts classified by an explicit recognized stored
 account-plan type are eligible. Missing/unknown plan types are refused, not defaulted to BAS95.
 Account/result classification follows the existing opening-balance validation service.
 Amounts and debit totals must fit the normalized `NUMERIC(72,2)` storage range.
+
+## Preliminary transfer from the preceding year
+
+In the same tab, select the empty **destination** year and choose **Förhandsgranska
+balansöverföring**. There must be exactly one immediately preceding fiscal year in the
+same company. Review the source year, destination and proposed amounts, including any
+separately displayed rounding adjustment, before confirming. The owner recomputes the
+proposal before saving it and refuses a changed proposal. Confirmation neither locks
+nor closes the predecessor.
+
+If later postings change the predecessor’s closing balances, choose **Jämför mot
+föregående år** to see closing and opening amounts per affected account. Comparison
+never changes balances. Reconcile discrepancies before using the separate **Lås avstämt
+räkenskapsår** action on the predecessor. That action advances the posting lock after
+confirmation; it is not a substitute for the other year-end accounting checks.
 
 ## Transaction and lifetime contract
 
@@ -49,7 +64,7 @@ an accepted transaction. Workspace uncertainty retires this panel with the other
 
 ## Boundaries and evidence
 
-No legacy application frame, general account editing, replacement balances, year closing,
+No legacy application frame, general account editing, replacement balances, automatic year closing,
 backup/restore, migration, CLI mutation, schema change or default cutover is enabled.
 
 Regression coverage is in `NormalizedApplicationOpeningBalancesTest` and
