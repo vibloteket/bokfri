@@ -243,6 +243,54 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
         return snapshot.export(destination);
     }
 
+    /** Submits the detached document and marks it printed only on a successful submission. */
+    public boolean printDocument(boolean credit, long id) throws SQLException, net.sf.jasperreports.engine.JRException {
+        return printDocument(credit, id, new se.swedsoft.bookkeeping.print.ReportService()::print);
+    }
+
+    @FunctionalInterface
+    interface PrintSubmission {
+        boolean submit(se.swedsoft.bookkeeping.print.RenderedReport report)
+                throws net.sf.jasperreports.engine.JRException;
+    }
+
+    private record PrintSource(List<Object> document, Integer creditingNumber, NormalizedInvoiceStore.Metadata metadata) {}
+
+    boolean printDocument(boolean credit, long id, PrintSubmission submission)
+            throws SQLException, net.sf.jasperreports.engine.JRException {
+        var capture = copyTransactions.run(false, true, sql -> Map.entry(printSource(sql, credit, id),
+                org.fribok.bookkeeping.service.report.NormalizedCustomerDocumentPdf.capture(sql, company, credit, id)));
+        var report = capture.getValue().render();
+        requireActive();
+        if (!submission.submit(report)) return false;
+        if (capture.getKey().metadata().printed()) return true;
+        try {
+            copyTransactions.run(true, true, sql -> {
+                var expected = capture.getKey();
+                if (!expected.equals(printSource(sql, credit, id))) throw new SQLException("Dokumentet har ändrats.");
+                var existing = expected.metadata();
+                var printed = new NormalizedInvoiceStore.Metadata(true, existing.ocrNumber(), existing.reminderCount(), existing.interestInvoiced());
+                var store = new NormalizedInvoiceStore(sql);
+                if (credit) store.updateCreditInvoiceMetadata(company, id, existing, printed);
+                else store.updateInvoiceMetadata(company, id, existing, printed);
+                return null;
+            });
+        } catch (SQLException failure) {
+            throw new SQLException("Utskriftsjobbet skickades, men utskriftsstatus kunde inte bekräftas. Kontrollera innan du skriver ut igen.", failure);
+        }
+        return true;
+    }
+
+    private PrintSource printSource(Connection sql, boolean credit, long id) throws SQLException {
+        var store = new NormalizedInvoiceStore(sql);
+        var document = (credit ? store.findCreditInvoice(company, id) : store.findInvoice(company, id))
+                .orElseThrow(() -> new SQLException("Dokumentet finns inte i valt företag.")).document();
+        var metadata = (credit ? store.findCreditInvoiceMetadata(company, id) : store.findInvoiceMetadata(company, id))
+                .orElseThrow(() -> new SQLException("Dokumentets utskriftsstatus saknas."));
+        return new PrintSource(org.fribok.bookkeeping.dataformat.NormalizedSaleDocumentStore.saleSnapshot(document),
+                document instanceof se.swedsoft.bookkeeping.data.SSCreditInvoice invoice ? invoice.getCreditingNr() : null, metadata);
+    }
+
     /** Holds a single-use interest invoice review for this exact selection. */
     public final class InterestReview {
         private final org.fribok.bookkeeping.service.invoice.NormalizedInterestInvoice.Review details;

@@ -30,6 +30,43 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CustomerDocumentGuiSessionTest {
+    @Test
+    void onlySuccessfulUnchangedPrintSubmissionMarksInvoiceOrCreditPrinted() throws Exception {
+        try (var f = new CustomerCreditGuiFixture(); var docs = session(f, f::open)) {
+            var store = new NormalizedInvoiceStore(f.anchor);
+            var invoice = source(2, false);
+            var address = new se.swedsoft.bookkeeping.data.SSAddress();
+            address.setName("Customer");
+            invoice.setInvoiceAddress(address);
+            invoice.setDeliveryAddress(address);
+            long id = store.addInvoice(71, invoice);
+            var credit = se.swedsoft.bookkeeping.data.SSCreditInvoice.forPersistence();
+            credit.copyFrom(invoice);
+            credit.setNumber(3);
+            credit.setCreditingNr(2);
+            long creditId = store.addCreditInvoice(71, credit);
+            f.anchor.commit();
+            assertFalse(docs.printDocument(false, id, report -> false));
+            assertThrows(net.sf.jasperreports.engine.JRException.class, () -> docs.printDocument(false, id, report -> {
+                throw new net.sf.jasperreports.engine.JRException("Spooler failed");
+            }));
+            assertFalse(store.findInvoiceMetadata(71, id).orElseThrow().printed());
+            assertTrue(docs.printDocument(false, id, report -> report.pageCount() > 0));
+            assertTrue(store.findInvoiceMetadata(71, id).orElseThrow().printed());
+            assertThrows(SQLException.class, () -> docs.printDocument(true, creditId, report -> {
+                try (var sql = f.anchor.createStatement()) {
+                    sql.executeUpdate("UPDATE customer_credit_invoice SET ocr_number='changed' WHERE id=" + creditId);
+                    f.anchor.commit();
+                } catch (SQLException failure) { throw new AssertionError(failure); }
+                return true;
+            }));
+            assertFalse(store.findCreditInvoiceMetadata(71, creditId).orElseThrow().printed());
+            assertTrue(docs.printDocument(true, creditId, report -> report.pageCount() > 0));
+            assertTrue(store.findCreditInvoiceMetadata(71, creditId).orElseThrow().printed());
+            assertEquals("changed", store.findCreditInvoiceMetadata(71, creditId).orElseThrow().ocrNumber());
+        }
+    }
+
     @Test void sourcesUseExplicitCompanyYearAndStableIdsWithoutWritesOrImplicitDefaults() throws Exception {
         try (var f = new CustomerCreditGuiFixture()) {
             addOtherSelection(f);

@@ -29,6 +29,11 @@ public final class NormalizedCustomerDocumentPdf {
 
         private Snapshot(Supplier<SSPrinter> printer) { this.printer = printer; }
 
+        /** Renders the captured document without reopening the database. */
+        public se.swedsoft.bookkeeping.print.RenderedReport render() {
+            return new ReportService().render(printer);
+        }
+
         public Path export(Path destination) throws IOException, JRException {
             var reports = new ReportService();
             return FinancialReportSnapshotPdf.publish(destination,

@@ -36,6 +36,8 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
     private final JButton creditCopy = new JButton(text("creditcopy"));
     private final JButton invoicePdf = new JButton(text("invoicepdf"));
     private final JButton creditPdf = new JButton(text("creditpdf"));
+    private final JButton invoicePrint = new JButton(text("invoiceprint"));
+    private final JButton creditPrint = new JButton(text("creditprint"));
     private final JButton interest = new JButton(text("interest"));
     private boolean copying;
     private final JButton invoiceReferences = new JButton(text("invoicereferences")),
@@ -78,6 +80,12 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         actions.add(invoicePdf);
         actions.add(creditPdf);
         actions.add(interest);
+        actions.add(invoicePrint);
+        actions.add(creditPrint);
+        invoicePrint.setName("invoice-print");
+        creditPrint.setName("credit-print");
+        invoicePrint.addActionListener(event -> printDocument(false));
+        creditPrint.addActionListener(event -> printDocument(true));
         interest.setName("invoice-interest");
         interest.addActionListener(event -> createInterest());
         invoicePdf.setName("invoice-pdf");
@@ -127,6 +135,8 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
 
     private void selectionEnablement() {
         boolean active = !closed && session != null && session.isActive();
+        invoicePrint.setEnabled(active && !copying && invoiceTable.getSelectedRow() >= 0);
+        creditPrint.setEnabled(active && !copying && creditTable.getSelectedRow() >= 0);
         invoicePdf.setEnabled(active && !copying && invoiceTable.getSelectedRow() >= 0);
         interest.setEnabled(active && !copying && yearTo != null && invoiceTable.getSelectedRow() >= 0);
         creditPdf.setEnabled(active && !copying && creditTable.getSelectedRow() >= 0);
@@ -142,6 +152,15 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         creditEdit.setEnabled(active && unbookedSelection(creditTable, credits));
         invoiceReferences.setEnabled(active && unbookedSelection(invoiceTable, invoices));
         creditReferences.setEnabled(active && unbookedSelection(creditTable, credits));
+    }
+
+    private void printDocument(boolean creditDocument) {
+        var selected = session;
+        var id = selection(creditDocument ? creditTable : invoiceTable, creditDocument ? credits : invoices);
+        if (id == null || closed || copying || !selected.isActive()) return;
+        runDocumentAction(selected, () -> selected.printDocument(creditDocument, id), printed -> {
+            if (printed) refresh();
+        });
     }
 
     private void exportDocument(boolean creditDocument) {
@@ -187,7 +206,7 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         final java.time.LocalDate date;
         try { date = java.time.LocalDate.parse(input.strip()); }
         catch (java.time.format.DateTimeParseException invalid) { status.setText(text("interestdate")); return; }
-        interestWorker(selected, () -> selected.previewInterest(id, date), review -> {
+        runDocumentAction(selected, () -> selected.previewInterest(id, date), review -> {
             var d = review.details();
             var message = MessageFormat.format(text("interestconfirm"), d.sourceNumber(), d.dueDate(),
                     d.paidDate(), d.issueDate(), d.principal().stripTrailingZeros().toPlainString(),
@@ -195,12 +214,12 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
                     Objects.toString(d.currency(), ""), d.account());
             if (JOptionPane.showConfirmDialog(this, message, text("interest"), JOptionPane.OK_CANCEL_OPTION)
                     == JOptionPane.OK_OPTION && !closed && !selectionChanged(selected)) {
-                interestWorker(selected, () -> selected.confirmInterest(review), number -> refresh());
+                runDocumentAction(selected, () -> selected.confirmInterest(review), number -> refresh());
             }
         });
     }
 
-    private <T> void interestWorker(CustomerDocumentGuiSession selected, java.util.concurrent.Callable<T> work,
+    private <T> void runDocumentAction(CustomerDocumentGuiSession selected, java.util.concurrent.Callable<T> work,
             java.util.function.Consumer<T> success) {
         copying = true;
         selectionEnablement();
