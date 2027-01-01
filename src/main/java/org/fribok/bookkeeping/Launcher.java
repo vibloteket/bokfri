@@ -13,6 +13,12 @@ public final class Launcher {
     private Launcher() {}
 
     public static void main(String[] args) {
+        if (args.length == 2 && args[0].equals("--normalized-desktop")) {
+            var data = java.nio.file.Path.of(args[1]);
+            javax.swing.SwingUtilities.invokeLater(() ->
+                    org.fribok.bookkeeping.gui.application.NormalizedDesktop.show(data));
+            return;
+        }
         if (args.length > 0 && args[0].equals("--gui-smoke-test")
                 && (args.length == 1 || args.length == 2 && PortableData.enabled())) {
             if (PortableData.enabled()) {

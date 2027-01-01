@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.fribok.bookkeeping.cli.BokfriCli;
 import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
+import org.fribok.bookkeeping.gui.application.NormalizedDesktop;
 import org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -73,14 +74,14 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         String url = "jdbc:hsqldb:file:" + normalized.resolve("db/JFSDB");
         try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
             assertEquals(before, reports(normalized, context));
-            try (var host = new Host(url)) {
+            try (var host = new Host(normalized)) {
                 var scope = host.select(company, yearId);
                 assertFalse(scope.reports().accountLedger(BANK, from, to).report().rows().stream()
                         .anyMatch(row -> DESCRIPTION.equals(row.description())));
                 host.post();
             }
             shutdown(url);
-            try (var reopened = new Host(url)) {
+            try (var reopened = new Host(normalized)) {
                 var scope = reopened.select(company, yearId);
                 var ledger = scope.reports().accountLedger(BANK, from, to).report();
                 var rows = ledger.rows().stream().filter(row -> DESCRIPTION.equals(row.description())).toList();
@@ -131,7 +132,7 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
             var before = reports(source, context);
             List<JsonNode> afterPosting;
-            try (var host = new Host(url)) {
+            try (var host = new Host(source)) {
                 var selected = host.select(40, 47);
                 host.backupCommand("workspace-backup", archive, null, "done");
                 byte[] originalArchive = Files.readAllBytes(archive);
@@ -153,8 +154,7 @@ class NormalizedApplicationMigratedAccountingGuiTest {
             } finally {
                 shutdown(url);
             }
-            String copyUrl = "jdbc:hsqldb:file:" + copy.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
-            try (var restored = new Host(copyUrl)) {
+            try (var restored = new Host(copy)) {
                 var selection = restored.select(40, 47);
                 assertFalse(selection.reports().accountLedger(BANK, selection.year().from(),
                                 selection.year().to()).report().rows().stream()
@@ -165,21 +165,42 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         }
     }
 
+    @Test
+    void explicitDesktopLauncherRefusesLegacyEngineWithoutTouchingCatalog(@TempDir Path data) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        extract(data);
+        var properties = data.resolve("db/JFSDB.properties");
+        var script = data.resolve("db/JFSDB.script");
+        byte[] beforeProperties = Files.readAllBytes(properties);
+        byte[] beforeScript = Files.readAllBytes(script);
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            org.fribok.bookkeeping.Launcher.main(new String[] {"--normalized-desktop", data.toString()});
+            // The launcher enqueues window creation before this EDT barrier.
+            var frame = edt(() -> java.util.Arrays.stream(JFrame.getFrames())
+                    .filter(JFrame.class::isInstance).map(JFrame.class::cast)
+                    .filter(f -> f.isShowing() && f.getContentPane() instanceof NormalizedDocumentWorkspace)
+                    .findFirst().orElseThrow());
+            var workspace = edt(() -> (NormalizedDocumentWorkspace) frame.getContentPane());
+            try {
+                await(() -> !workspace.isBusy() && ((JTextArea) find(workspace, "workspace-status"))
+                        .getText().contains("HSQLDB 2.5"), "legacy catalog refusal");
+                assertTrue(edt(() -> workspace.selection().isEmpty()));
+                assertArrayEquals(beforeProperties, Files.readAllBytes(properties));
+                assertArrayEquals(beforeScript, Files.readAllBytes(script));
+                assertFalse(Files.exists(data.resolve("backups")));
+            } finally {
+                edt(() -> { workspace.close(); frame.dispose(); return null; });
+            }
+        }
+    }
+
     private static final class Host implements AutoCloseable {
-        private final NormalizedApplicationOwner owner;
         private final NormalizedDocumentWorkspace workspace;
         private final JFrame frame;
 
-        Host(String url) throws Exception {
-            owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), Clock.systemUTC());
-            frame = edt(JFrame::new);
-            workspace = edt(() -> {
-                var result = new NormalizedDocumentWorkspace(frame, owner);
-                frame.setContentPane(result);
-                frame.setSize(1000, 750);
-                frame.setVisible(true);
-                return result;
-            });
+        Host(Path data) throws Exception {
+            frame = edt(() -> NormalizedDesktop.show(data));
+            workspace = edt(() -> (NormalizedDocumentWorkspace) frame.getContentPane());
         }
 
         NormalizedApplicationOwner.Selection select(int company, int year) throws Exception {
@@ -273,11 +294,7 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         private JButton button(String name) { return (JButton) find(workspace, name); }
 
         @Override public void close() throws Exception {
-            try {
-                edt(() -> { workspace.close(); frame.dispose(); return null; });
-            } finally {
-                owner.close();
-            }
+            edt(() -> { workspace.close(); frame.dispose(); return null; });
         }
     }
 

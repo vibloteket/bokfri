@@ -28,7 +28,21 @@ The selected company/year also exposes guarded [empty accounting-year creation](
 `org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace` hosts the restricted
 customer and supplier views behind the production format-3 guard. This is an opt-in,
 dedicated-window integration surface, **not normal `Bookkeeping` startup or full GUI parity**.
-New databases still use format 2; production startup still rejects format 3.
+New databases created by ordinary startup still use format 2; ordinary startup still rejects format 3.
+
+## Explicit desktop launch
+
+To open an already initialized or normalized format-3 catalog explicitly:
+
+```sh
+java -jar bokfri-jar-with-dependencies.jar --normalized-desktop /path/to/data
+```
+
+Pass the directory containing `db/`, not the database filename. The launcher
+uses the same normalized application owner as the guarded workspace tests. It
+refuses missing catalogs, unfinished migrations, and catalogs without the current
+format-3 schema. It does not initialize, migrate, or fall back to legacy startup.
+Launching without arguments still takes the existing format-2 desktop path.
 
 ## Ownership and explicit selection
 
