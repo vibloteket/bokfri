@@ -18,8 +18,8 @@ class NormalizedCompanyContactTest {
         var clock = NormalizedApplicationOwnerTest.CLOCK;
         var postal = new CompanyPostalAddress("Filial", "Box 10", null, "00123", "Uppsala", "SE");
         var delivery = new CompanyPostalAddress(null, null, null, null, "Original delivery", null);
-        var input = new CompanyContact(" Test ", "123", "test@example.org", null, postal, delivery);
-        var saved = new CompanyContact("Test", "123", "test@example.org", null, postal, delivery);
+        var input = new CompanyContact(" Test ", "123", "test@example.org", null, postal, delivery, "456", "789");
+        var saved = new CompanyContact("Test", "123", "test@example.org", null, postal, delivery, "456", "789");
         try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url);
                 var owner = new NormalizedApplicationOwner(fixture::open, clock)) {
             var selection = owner.select(71, 11);
@@ -38,7 +38,7 @@ class NormalizedCompanyContactTest {
             }
             fixture.anchor.commit();
             assertThrows(SQLException.class, () -> selection.saveCompanyContact(selection.companyContact(),
-                    new CompanyContact("Wrong", "0", null, null, null, delivery)));
+                    new CompanyContact("Wrong", "0", null, null, null, delivery, null, null)));
             assertEquals(saved, selection.companyContact().contact());
             try (var stmt = fixture.anchor.createStatement()) {
                 stmt.executeUpdate("ALTER TABLE company_address ADD CONSTRAINT refuse_city CHECK (city <> 'Refused')");
@@ -46,14 +46,14 @@ class NormalizedCompanyContactTest {
             fixture.anchor.commit();
             var beforeFailure = fixture.snapshot();
             var refused = new CompanyContact("Changed", "123", null, null,
-                    new CompanyPostalAddress(null, null, null, null, "Refused", null), delivery);
+                    new CompanyPostalAddress(null, null, null, null, "Refused", null), delivery, null, null);
             assertThrows(SQLException.class, () -> selection.saveCompanyContact(selection.companyContact(), refused));
             assertEquals(beforeFailure, fixture.snapshot());
             var replace = new CompanyContact(saved.person(), saved.phone(), saved.email(), saved.website(),
-                    new CompanyPostalAddress(null, "Second address", null, "01234", null, null), delivery);
+                    new CompanyPostalAddress(null, "Second address", null, "01234", null, null), delivery, saved.phone2(), saved.fax());
             selection.saveCompanyContact(selection.companyContact(), replace);
             assertEquals(replace, selection.companyContact().contact());
-            var clear = new CompanyContact(saved.person(), saved.phone(), saved.email(), saved.website(), null, delivery);
+            var clear = new CompanyContact(saved.person(), saved.phone(), saved.email(), saved.website(), null, delivery, saved.phone2(), saved.fax());
             selection.saveCompanyContact(selection.companyContact(), clear);
             assertEquals(clear, selection.companyContact().contact());
             assertEquals(before.get("COMPANY_ADDRESS"), fixture.snapshot().get("COMPANY_ADDRESS"));
@@ -64,7 +64,7 @@ class NormalizedCompanyContactTest {
             after.put("COMPANY", before.get("COMPANY"));
             assertEquals(before, after);
             var next = new CompanyContact(saved.person(), saved.phone(), saved.email(), saved.website(), postal,
-                    new CompanyPostalAddress(null, "Gate 2", null, "00123", "Uppsala", "SE"));
+                    new CompanyPostalAddress(null, "Gate 2", null, "00123", "Uppsala", "SE"), saved.phone2(), saved.fax());
             selection.saveCompanyContact(selection.companyContact(), next);
             assertEquals(next, selection.companyContact().contact());
             var other = owner.select(72, 12);
@@ -76,6 +76,8 @@ class NormalizedCompanyContactTest {
             var stored = owner.select(71, 11).companyContact().contact();
             assertEquals(postal, stored.postalAddress());
             assertEquals("Gate 2", stored.deliveryAddress().line1());
+            assertEquals("456", stored.phone2());
+            assertEquals("789", stored.fax());
         }
     }
 }
