@@ -95,26 +95,30 @@ class NormalizedApplicationOpeningBalancesTest {
         assertEquals(BigDecimal.ONE, balances.get(account));
     }
 
+    static void seedCarryForward(Fixture f) throws Exception {
+        try (var db = f.open(); var sql = db.createStatement()) {
+            sql.executeUpdate("INSERT INTO accounting_year(legacy_id,company_id,starts_on,ends_on) "
+                    + "SELECT 13,id,DATE '2027-01-01',DATE '2027-12-31' FROM company WHERE legacy_id=71");
+            sql.executeUpdate("INSERT INTO account_plan(accounting_year_id,name,plan_type) "
+                    + "SELECT id,'Next','BAS95' FROM accounting_year WHERE legacy_id=13");
+            for (String year : List.of("11", "13")) {
+                for (int account : List.of(1930, 2081, 6570)) {
+                    sql.executeUpdate("INSERT INTO account(accounting_year_id,number,active,project_required,result_unit_required) "
+                            + "SELECT id," + account + ",TRUE,FALSE,FALSE FROM accounting_year WHERE legacy_id=" + year);
+                }
+            }
+            sql.executeUpdate("INSERT INTO opening_balance(accounting_year_id,account_id,amount) "
+                    + "SELECT accounting_year_id,id,CASE WHEN number=1930 THEN 9851 ELSE -9851 END FROM account "
+                    + "WHERE accounting_year_id=(SELECT id FROM accounting_year WHERE legacy_id=11) AND number IN (1930,2081)");
+        }
+    }
+
     @Test
     void detectsBankFeeAfterPreliminaryTransferWithoutChangingOpeningBalances() throws Exception {
         try (var f = new Fixture(); var owner = f.owner();
                 var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
             var end = LocalDate.of(2026, 12, 31);
-            try (var db = f.open(); var sql = db.createStatement()) {
-                sql.executeUpdate("INSERT INTO accounting_year(legacy_id,company_id,starts_on,ends_on) "
-                        + "SELECT 13,id,DATE '2027-01-01',DATE '2027-12-31' FROM company WHERE legacy_id=71");
-                sql.executeUpdate("INSERT INTO account_plan(accounting_year_id,name,plan_type) "
-                        + "SELECT id,'Next','BAS95' FROM accounting_year WHERE legacy_id=13");
-                for (String year : List.of("11", "13")) {
-                    for (int account : List.of(1930, 2081, 6570)) {
-                        sql.executeUpdate("INSERT INTO account(accounting_year_id,number,active,project_required,result_unit_required) "
-                                + "SELECT id," + account + ",TRUE,FALSE,FALSE FROM accounting_year WHERE legacy_id=" + year);
-                    }
-                }
-                sql.executeUpdate("INSERT INTO opening_balance(accounting_year_id,account_id,amount) "
-                        + "SELECT accounting_year_id,id,CASE WHEN number=1930 THEN 9851 ELSE -9851 END FROM account "
-                        + "WHERE accounting_year_id=(SELECT id FROM accounting_year WHERE legacy_id=11) AND number IN (1930,2081)");
-            }
+            seedCarryForward(f);
             var target = owner.select(71, 13);
             var transfer = target.openingBalances();
             var beforeTransfer = f.snapshot();
