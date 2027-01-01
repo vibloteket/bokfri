@@ -120,6 +120,31 @@ class VoucherCorrectTest {
         }
     }
 
+    @Test
+    void listsNormalizedVoucherTotalsAndExportsTheSelectedCompany(@TempDir Path temp) throws Exception {
+        var db = Files.createDirectories(temp.resolve("db")).resolve("JFSDB");
+        var url = "jdbc:hsqldb:file:" + db + ";shutdown=true";
+        var clock = Clock.systemUTC();
+        initialize(url, clock);
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), clock)) {
+            var vouchers = owner.select(71, 11).vouchers();
+            vouchers.post(vouchers.preview(new Draft(LocalDate.of(2026, 3, 5), "Selected voucher", List.of(
+                    new Row(1930, BigDecimal.TEN, null), new Row(3010, null, BigDecimal.TEN)))));
+        }
+        var pdf = temp.resolve("vouchers.pdf");
+        var listed = command(temp, "list", "--output", pdf.toString());
+        assertEquals(0, listed.code(), listed.error());
+        var row = BokfriCli.jsonMapper().readTree(listed.output()).required("vouchers").get(0);
+        assertEquals("10.00", row.required("debitTotal").asText());
+        assertEquals("10.00", row.required("creditTotal").asText());
+        try (var document = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
+            var text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
+            assertTrue(text.contains("Reversal test"), text);
+            assertTrue(text.contains("Selected voucher"), text);
+            assertTrue(text.contains("1930"), text);
+        }
+    }
+
     private static void initialize(String url, Clock clock) throws Exception {
         try (var connection = DriverManager.getConnection(url, "sa", "")) {
             connection.setAutoCommit(false);
