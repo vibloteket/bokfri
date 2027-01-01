@@ -174,15 +174,55 @@ class NormalizedApplicationOpeningBalancesTest {
                     end, "Annual result", List.of(
                             new NormalizedManualVoucherCommands.Row(2099, BigDecimal.ONE, null),
                             new NormalizedManualVoucherCommands.Row(6570, null, BigDecimal.ONE)))));
+            var nextYear = owner.select(71, 13);
+            var reconcile = nextYear.openingBalances();
+            // Return the fixture to the preliminary opening before applying the reviewed refresh.
             try (var db = f.open(); var sql = db.createStatement()) {
-                sql.executeUpdate("INSERT INTO opening_balance(accounting_year_id,account_id,amount) "
-                        + "SELECT accounting_year_id,id,1 FROM account WHERE number=2099 AND accounting_year_id="
+                sql.executeUpdate("UPDATE opening_balance SET amount=9851 WHERE accounting_year_id="
+                        + "(SELECT id FROM accounting_year WHERE legacy_id=13) AND account_id IN "
+                        + "(SELECT id FROM account WHERE number=1930)");
+            }
+            var beforeReconciliation = f.snapshot();
+            var review = reconcile.previewReconciliation();
+            assertEquals(2, review.existing().size());
+            assertEquals(beforeReconciliation, f.snapshot());
+            assertEquals(3, reconcile.create(review));
+            assertThrows(SQLException.class, () -> reconcile.create(review));
+            assertTrue(nextYear.reports().openingDifferences().orElseThrow().isEmpty());
+            assertEquals(null, nextYear.postingLockedThrough());
+            var finalClose = owner.select(71, 11);
+            finalClose.lockReconciledYear(finalClose.reviewYearEnd(), "Operator");
+            assertEquals(end, finalClose.postingLockedThrough());
+            var commands = finalClose.vouchers();
+            assertThrows(SQLException.class, () -> commands.post(commands.preview(fee)));
+        }
+    }
+
+    @Test
+    void openingReconciliationRefusesChangedOpeningAndNewJournal() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner()) {
+            seedCarryForward(f);
+            var lease = owner.select(71, 13);
+            var opening = lease.openingBalances();
+            assertThrows(SQLException.class, opening::previewReconciliation);
+            opening.create(opening.previewCarryForward());
+            var stale = opening.previewReconciliation();
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=amount*2 WHERE accounting_year_id="
                         + "(SELECT id FROM accounting_year WHERE legacy_id=13)");
             }
-            close.lockReconciledYear(close.reviewYearEnd(), "Operator");
-            assertEquals(end, close.postingLockedThrough());
-            var commands = close.vouchers();
-            assertThrows(SQLException.class, () -> commands.post(commands.preview(fee)));
+            var changed = f.snapshot();
+            assertThrows(SQLException.class, () -> opening.create(stale));
+            assertEquals(changed, f.snapshot());
+            var preview = opening.previewReconciliation();
+            var journal = new NormalizedManualVoucherCommands.Draft(lease.year().from(), "Bank fee", List.of(
+                    new NormalizedManualVoucherCommands.Row(6570, BigDecimal.ONE, null),
+                    new NormalizedManualVoucherCommands.Row(1930, null, BigDecimal.ONE)));
+            lease.vouchers().post(lease.vouchers().preview(journal));
+            var posted = f.snapshot();
+            assertThrows(SQLException.class, () -> opening.create(preview));
+            assertThrows(SQLException.class, opening::previewReconciliation);
+            assertEquals(posted, f.snapshot());
         }
     }
 

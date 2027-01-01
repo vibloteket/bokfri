@@ -43,6 +43,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
     private final JButton remove = new JButton(text("remove"));
     private final JButton preview = new JButton(text("preview"));
     private final JButton carry = new JButton(text("carry"));
+    private final JButton reconcile = new JButton(text("reconcile"));
     private final JButton compare = new JButton(text("compare"));
     private final JButton confirm = new JButton(text("confirm"));
     private final JTextArea header = new JTextArea(7, 80);
@@ -76,6 +77,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         preview.setName("opening-preview");
         compare.setName("opening-compare");
         carry.setName("opening-carry");
+        reconcile.setName("opening-reconcile");
         confirm.setName("opening-confirm");
         rows.setName("opening-rows");
         header.setName("opening-header");
@@ -101,6 +103,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         JPanel actions = new JPanel();
         actions.add(compare);
         actions.add(carry);
+        actions.add(reconcile);
         actions.add(preview);
         actions.add(confirm);
         JPanel bottom = new JPanel(new BorderLayout());
@@ -111,7 +114,8 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         add.addActionListener(e -> addEntry());
         remove.addActionListener(e -> removeEntry());
         compare.addActionListener(e -> compare());
-        carry.addActionListener(e -> carryForward());
+        carry.addActionListener(e -> carryForward(false));
+        reconcile.addActionListener(e -> carryForward(true));
         preview.addActionListener(e -> preview());
         confirm.addActionListener(e -> confirm());
         account.addActionListener(e -> invalidatePreview());
@@ -178,6 +182,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
     private void invalidatePreview() {
         if (token != null && token.sourceYearId() != null) model.setRowCount(0);
         token = null;
+        confirm.setText(text("confirm"));
         header.setText("");
         controls();
     }
@@ -274,23 +279,40 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         controls();
     }
 
-    private void carryForward() {
+    private void carryForward(boolean replacing) {
         if (!available()) return;
         reset();
-        run(selection.openingBalances()::previewCarryForward, value -> {
-            for (var row : value.plan().balances()) {
-                model.addRow(new Object[] {row.account(), literal(row.description()),
-                        GuiNumbers.format(2, 2).format(row.amount())});
+        var commands = selection.openingBalances();
+        run(replacing ? commands::previewReconciliation : commands::previewCarryForward, value -> {
+            if (replacing) {
+                var old = new java.util.TreeMap<Integer, BigDecimal>();
+                var next = new java.util.TreeMap<Integer, BigDecimal>();
+                value.existing().forEach(row -> old.put(row.account(), row.amount()));
+                value.plan().balances().forEach(row -> next.put(row.account(), row.amount()));
+                var accounts = new java.util.TreeSet<>(old.keySet());
+                accounts.addAll(next.keySet());
+                for (int number : accounts) {
+                    model.addRow(new Object[] {number, text("reconcileamount"),
+                            GuiNumbers.display(old.getOrDefault(number, BigDecimal.ZERO)) + " → "
+                                    + GuiNumbers.display(next.getOrDefault(number, BigDecimal.ZERO))});
+                }
+            } else {
+                for (var row : value.plan().balances()) {
+                    model.addRow(new Object[] {row.account(), literal(row.description()),
+                            GuiNumbers.format(2, 2).format(row.amount())});
+                }
             }
             String summary = text("scope") + " " + value.companyId() + " / " + value.yearId()
                     + " (" + value.startsOn() + " – " + value.endsOn() + ")\n"
-                    + text("carrysource") + " " + value.sourceYearId() + "\n" + text("carrywarning");
+                    + text("carrysource") + " " + value.sourceYearId() + "\n"
+                    + text(replacing ? "reconcilewarning" : "carrywarning");
             var adjustment = value.plan().adjustment();
             if (adjustment != null) {
                 summary += "\n" + text("carryadjustment") + " " + adjustment.account() + ": "
                         + adjustment.before().toPlainString() + " → " + adjustment.after().toPlainString();
             }
             header.setText(summary);
+            if (replacing) confirm.setText(text("reconcileconfirm"));
             token = value;
             status.setText(text("previewready"));
         });
@@ -353,7 +375,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
                 () -> commands.create(accepted),
                 count -> {
                     reset();
-                    status.setText(text("created") + " " + count);
+                    status.setText(text(accepted.existing().isEmpty() ? "created" : "reconciled") + " " + count);
                 });
     }
 
@@ -397,6 +419,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         load.setEnabled(enabled);
         compare.setEnabled(enabled);
         carry.setEnabled(enabled);
+        reconcile.setEnabled(enabled);
         account.setEnabled(enabled);
         amount.setEnabled(enabled);
         add.setEnabled(

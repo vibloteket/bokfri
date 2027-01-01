@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
-/** Initial opening balances only: never replaces existing balances, journals or year settings. */
+/** Reviewed opening balances for a year without journals. Never changes journals or year settings. */
 public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
     public record Account(int number, String description) {}
 
@@ -38,13 +38,15 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
         private final List<List<Object>> snapshot;
         private final String planType;
         private final Integer sourceYearId;
+        private final List<Entry> existing;
         private boolean consumed;
 
         private Preview(
                 Draft draft,
                 OpeningBalancePlan plan,
                 List<List<Object>> snapshot,
-                String planType, Integer sourceYearId) {
+                String planType, Integer sourceYearId, List<Entry> existing) {
+            this.existing = List.copyOf(existing);
             this.sourceYearId = sourceYearId;
             this.draft = draft;
             this.plan = plan;
@@ -55,6 +57,8 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
         public Integer sourceYearId() {
             return sourceYearId;
         }
+
+        public List<Entry> existing() { return existing; }
 
         public Draft draft() {
             return draft;
@@ -133,7 +137,7 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
                     var context = context(c);
                     requireEmpty(c, context.sqlYear());
                     return new Preview(
-                            draft, validate(c, context, draft), snapshot(c), context.planType(), null);
+                            draft, validate(c, context, draft), snapshot(c), context.planType(), null, List.of());
                 });
     }
 
@@ -144,11 +148,42 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
             requireEmpty(c, target.sqlYear());
             org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.requireOpen(
                     c, target.sqlYear(), target.year().getLocalFrom());
-            return carryForward(c, target);
+            return carryForward(c, target, List.of());
         });
     }
 
-    private Preview carryForward(Connection c, Context target) throws SQLException {
+    /** Re-reviews an existing opening against the adjacent predecessor. Does not lock either year. */
+    public Preview previewReconciliation() throws SQLException {
+        return run(false, c -> {
+            var target = context(c);
+            org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.requireOpen(
+                    c, target.sqlYear(), target.year().getLocalFrom());
+            return carryForward(c, target, replaceableOpening(c, target));
+        });
+    }
+
+    private static List<Entry> replaceableOpening(Connection c, Context target) throws SQLException {
+        try (var query = c.prepareStatement("SELECT 1 FROM voucher WHERE accounting_year_id=?")) {
+            query.setLong(1, target.sqlYear());
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("Opening reconciliation requires a year without journals");
+            }
+        }
+        var existing = new ArrayList<Entry>();
+        try (var query = c.prepareStatement("""
+                SELECT a.number, b.amount FROM opening_balance b JOIN account a ON a.id=b.account_id
+                WHERE b.accounting_year_id=? ORDER BY a.number
+                """)) {
+            query.setLong(1, target.sqlYear());
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) existing.add(new Entry(rows.getInt(1), rows.getBigDecimal(2)));
+            }
+        }
+        if (existing.isEmpty()) throw new SQLException("No existing opening balances to reconcile");
+        return existing;
+    }
+
+    private Preview carryForward(Connection c, Context target, List<Entry> existing) throws SQLException {
         var lastDay = target.year().getLocalFrom().minusDays(1);
         var predecessors = target.store().getYears().stream()
                 .filter(year -> lastDay.equals(year.getLocalTo()) && year.getLocalFrom() != null
@@ -171,10 +206,10 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
         var plan = new OpeningBalanceService(target.store()).carryForward(source, target.year(), false);
         var draft = new Draft(plan.balances().stream().map(row -> new Entry(row.account(), row.amount())).toList());
         validate(c, target, draft);
-        return new Preview(draft, plan, snapshot(c), target.planType(), source.getId());
+        return new Preview(draft, plan, snapshot(c), target.planType(), source.getId(), existing);
     }
 
-    /** Single-use atomic initial insert. Does not call the service's replacement/commit method. */
+    /** Single-use atomic initial insert or explicitly reviewed reconciliation. Does not call the service's replacement/commit method. */
     public int create(Preview preview) throws SQLException {
         Objects.requireNonNull(preview, "opening-balance preview");
         synchronized (gate) {
@@ -192,17 +227,27 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
                         var context = context(c);
                         org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.requireOpen(
                                 c, context.sqlYear(), context.year().getLocalFrom());
-                        requireEmpty(c, context.sqlYear());
+                        boolean replacing = !preview.existing.isEmpty();
+                        if (replacing) replaceableOpening(c, context);
+                        else requireEmpty(c, context.sqlYear());
                         if (!preview.snapshot.equals(snapshot(c))) {
                             throw new SQLException("Opening-balance inputs changed; preview again");
                         }
                         if (preview.sourceYearId != null) {
-                            var fresh = carryForward(c, context);
+                            var fresh = carryForward(c, context, preview.existing);
                             if (!Objects.equals(preview.sourceYearId, fresh.sourceYearId) || !preview.plan.equals(fresh.plan)) {
                                 throw new SQLException("Predecessor closing balances changed; preview again");
                             }
                         }
                         var plan = validate(c, context, preview.draft);
+                        if (replacing) {
+                            try (var delete = c.prepareStatement("DELETE FROM opening_balance WHERE accounting_year_id=?")) {
+                                delete.setLong(1, context.sqlYear());
+                                if (delete.executeUpdate() != preview.existing.size()) {
+                                    throw new SQLException("Opening balances changed; preview again");
+                                }
+                            }
+                        }
                         try (var insert =
                                 c.prepareStatement(
                                         "INSERT INTO opening_balance"
