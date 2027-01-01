@@ -580,6 +580,7 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
                 number -> {
                     reset();
                     status.setText(text("posted") + " " + number);
+                    firePropertyChange("voucherPosted", null, selection);
                 });
     }
 

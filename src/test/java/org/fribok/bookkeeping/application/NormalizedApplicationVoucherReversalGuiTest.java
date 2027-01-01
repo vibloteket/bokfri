@@ -23,6 +23,10 @@ class NormalizedApplicationVoucherReversalGuiTest {
         assumeFalse(GraphicsEnvironment.isHeadless());
         try (var f = new Fixture();
                 var host = new Host(f)) {
+            var refresh = (JButton) find(host.frame, "voucher-register-refresh");
+            var list = (JTable) find(host.frame, "voucher-register-list");
+            edt(() -> { refresh.doClick(); return null; });
+            await(() -> list.getRowCount() == 1 && refresh.isEnabled());
             var before = f.snapshot();
             var lease = edt(() -> host.workspace.selection().orElseThrow());
             assertEquals("", edt(() -> field(host, "source").getText()));
@@ -48,6 +52,8 @@ class NormalizedApplicationVoucherReversalGuiTest {
             assertEquals(
                     0,
                     edt(() -> ((JTable) find(host.frame, "voucher-register-list")).getRowCount()));
+            edt(() -> { refresh.doClick(); return null; });
+            await(() -> list.getRowCount() == 2 && refresh.isEnabled());
         }
     }
 

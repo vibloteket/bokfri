@@ -186,6 +186,8 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         yearCreation.addPropertyChangeListener("busy", event -> controls());
         companyCreation.addPropertyChangeListener("busy", event -> controls());
         vouchers.addPropertyChangeListener("busy", event -> controls());
+        vouchers.addPropertyChangeListener("voucherPosted", event -> invalidateVoucherRegister(event.getNewValue()));
+        voucherReversal.addPropertyChangeListener("voucherPosted", event -> invalidateVoucherRegister(event.getNewValue()));
         voucherRegister.addPropertyChangeListener("busy", event -> controls());
         voucherReversal.addPropertyChangeListener("busy", event -> controls());
         reports.addPropertyChangeListener("busy", event -> {
@@ -925,6 +927,12 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 }
             }
         }.execute();
+    }
+
+    private void invalidateVoucherRegister(Object lease) {
+        if (!closed && selected != null && selected == lease && selected.isActive() && !selected.isBlocked()) {
+            voucherRegister.replaceSelection(selected);
+        }
     }
 
     private void refreshStockViews(Selection lease) {
