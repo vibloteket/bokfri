@@ -1,0 +1,5 @@
+-Ob
+-march=compatibility
+--no-fallback
+-H:+AddAllCharsets
+-H:IncludeLocales=sv,sv-SE,en,en-US
