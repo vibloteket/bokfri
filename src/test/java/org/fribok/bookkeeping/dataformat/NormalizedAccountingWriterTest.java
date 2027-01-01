@@ -101,6 +101,34 @@ class NormalizedAccountingWriterTest {
     }
 
     @Test
+    void numbersVouchersWithinTheSelectedYearAndRejectsExhaustion() throws Exception {
+        try (var connection = connection()) {
+            migrate(connection);
+            var reader = new NormalizedAccountingReader();
+            var writer = new NormalizedAccountingWriter(Clock.systemUTC());
+            var company = new SSNewCompany();
+            company.setId(7);
+            writer.addCompany(connection, company);
+            for (int id : new int[] {11, 12}) {
+                var year = new SSNewAccountingYear();
+                year.setId(id);
+                year.setLocalFrom(LocalDate.of(2026 + id - 11, 1, 1));
+                year.setLocalTo(LocalDate.of(2026 + id - 11, 12, 31));
+                writer.addAccountingYear(connection, 7, year);
+            }
+            assertThat(reader.nextVoucherNumber(connection, 11)).isEqualTo(1);
+            writer.addVoucher(connection, 11, new SSVoucher(41, LocalDate.of(2026, 1, 1)));
+            assertThat(reader.nextVoucherNumber(connection, 11)).isEqualTo(42);
+            assertThat(reader.nextVoucherNumber(connection, 12)).isEqualTo(1);
+            writer.addVoucher(connection, 11, new SSVoucher(Integer.MAX_VALUE, LocalDate.of(2026, 1, 2)));
+            assertThatThrownBy(() -> reader.nextVoucherNumber(connection, 11))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("exhausted");
+            assertThatThrownBy(() -> reader.nextVoucherNumber(connection, 99))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("no longer exists");
+        }
+    }
+
+    @Test
     void rejectsWritesAgainstMissingParents() throws Exception {
         try (Connection connection = connection()) {
             migrate(connection);

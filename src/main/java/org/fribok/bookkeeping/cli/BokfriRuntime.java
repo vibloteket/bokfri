@@ -376,8 +376,7 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Returns the next free voucher number in the selected accounting year. */
     public int nextVoucherNumber() throws SQLException {
         if (isNormalized()) {
-            return normalizedStore.getVouchers().stream()
-                    .mapToInt(SSVoucher::getNumber).max().orElse(0) + 1;
+            return normalizedStore.nextVoucherNumber();
         }
         return database().getLastVoucherNumber() + 1;
     }
@@ -402,6 +401,9 @@ public final class BokfriRuntime implements AutoCloseable {
         if (vouchers.isEmpty()) return;
         try {
             int number = nextVoucherNumber();
+            if ((long) number + vouchers.size() - 1 > Integer.MAX_VALUE) {
+                throw new SQLException("Voucher numbers exhausted in selected year");
+            }
             for (var voucher : vouchers) {
                 voucher.setNumber(number++);
                 normalizedStore.addVoucher(voucher);

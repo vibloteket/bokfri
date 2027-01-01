@@ -70,6 +70,11 @@ public final class NormalizedAccountingStore implements AutoCloseable {
         return reader.vouchers(connection, currentYear.getId());
     }
 
+    public int nextVoucherNumber() throws SQLException {
+        requireYear();
+        return reader.nextVoucherNumber(connection, currentYear.getId());
+    }
+
     /** Lists the vouchers of an explicit year, ignoring the current-year selection. */
     public List<SSVoucher> getVouchers(SSNewAccountingYear year) throws SQLException {
         return reader.vouchers(connection, year.getId());
