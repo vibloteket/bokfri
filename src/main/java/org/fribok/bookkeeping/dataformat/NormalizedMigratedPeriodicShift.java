@@ -12,7 +12,8 @@ import java.util.Objects;
 public final class NormalizedMigratedPeriodicShift {
     public record Slot(int ordinal, int installment, LocalDate before, LocalDate beforeDue,
                        LocalDate after, LocalDate afterDue) {}
-    public record Plan(NormalizedPeriodicLifecycle.Review source, int days, List<Slot> slots) {
+    /** Frozen schedule review; months is zero for a uniform day shift. */
+    public record Plan(NormalizedPeriodicLifecycle.Review source, int days, int months, List<Slot> slots) {
         public Plan { slots = List.copyOf(slots); }
     }
     private final Connection sql;
@@ -24,12 +25,24 @@ public final class NormalizedMigratedPeriodicShift {
 
     /** Read-only complete-graph review; every date change is explicit. */
     public Plan preview(NormalizedPeriodicLifecycle.Review source, int days) throws SQLException {
+        if (days == 0 || days < -3650 || days > 3650)
+            throw invalid("Ange 1–3650 dagar framåt eller bakåt.");
+        return preview(source, days, 0);
+    }
+
+    /** Keeps the first pending date and redistributes existing pending snapshots at a monthly interval. */
+    public Plan previewInterval(NormalizedPeriodicLifecycle.Review source, int months) throws SQLException {
+        if (months < 1 || months > 120) throw invalid("Ange ett intervall på 1–120 månader.");
+        return preview(source, 0, months);
+    }
+
+    private Plan preview(NormalizedPeriodicLifecycle.Review source, int days, int months) throws SQLException {
         requireTransaction();
         if (source == null || !new NormalizedPeriodicLifecycle(sql, company, year).list().contains(source)) {
             throw invalid("Serien har ändrats. Läs in den igen.");
         }
-        if (source.managed() || source.closed() || days == 0 || days < -3650 || days > 3650) {
-            throw invalid("Välj en öppen migrerad serie och 1–3650 dagar framåt eller bakåt.");
+        if (source.managed() || source.closed()) {
+            throw invalid("Välj en öppen migrerad serie.");
         }
         try (var query = sql.prepareStatement("""
                 SELECT COUNT(*) FROM periodic_invoice_added_state s
@@ -44,6 +57,7 @@ public final class NormalizedMigratedPeriodicShift {
             }
         }
         var result = new ArrayList<Slot>();
+        LocalDate anchor = null, previous = null;
         try (var query = sql.prepareStatement("""
                 SELECT i.row_number,i.invoice_number,i.invoice_date,i.due_date,i.added,i.entered,i.printed,
                   s.added,
@@ -76,8 +90,12 @@ public final class NormalizedMigratedPeriodicShift {
                         throw invalid("En väntande delfaktura har historik eller ett osäkert schemadatum.");
                     }
                     try {
-                        var shifted = date.plusDays(days);
-                        var shiftedDue = due == null ? null : due.plusDays(days);
+                        if (months != 0 && previous != null && !date.isAfter(previous))
+                            throw invalid("Väntande datum måste ha entydig ordning.");
+                        previous = date;
+                        if (anchor == null) anchor = date;
+                        var shifted = months == 0 ? date.plusDays(days) : anchor.plusMonths((long) result.size() * months);
+                        var shiftedDue = due == null ? null : shifted.plusDays(java.time.temporal.ChronoUnit.DAYS.between(date, due));
                         if (shifted.getYear() < 1 || shifted.getYear() > 9999
                                 || shiftedDue != null && (shiftedDue.getYear() < 1 || shiftedDue.getYear() > 9999)) {
                             throw invalid("De nya datumen ligger utanför lagringsintervallet.");
@@ -93,13 +111,16 @@ public final class NormalizedMigratedPeriodicShift {
             }
         }
         if (result.isEmpty()) throw invalid("Serien saknar entydiga väntande delfakturor.");
-        return new Plan(source, days, result);
+        if (months != 0 && result.stream().allMatch(slot -> slot.before().equals(slot.after())))
+            throw invalid("Det finns inga väntande datum att ändra med detta intervall.");
+        return new Plan(source, days, months, result);
     }
 
     /** Rechecks the whole approved graph and updates only the two pending date fields. */
     public void confirm(Plan expected) throws SQLException {
         Objects.requireNonNull(expected);
-        var fresh = preview(expected.source(), expected.days());
+        var fresh = expected.months() == 0 ? preview(expected.source(), expected.days())
+                : previewInterval(expected.source(), expected.months());
         if (!fresh.equals(expected)) throw invalid("Schemat har ändrats. Granska igen.");
         try (var update = sql.prepareStatement("""
                 UPDATE periodic_invoice_instance SET invoice_date=?,due_date=?

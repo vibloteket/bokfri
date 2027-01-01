@@ -200,6 +200,16 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Previews new dates for existing unissued snapshots without changing the historical series template. */
+        public PeriodicShiftReview previewMigratedPeriodicInterval(PeriodicSeriesReview expected, int months) throws SQLException {
+            requirePeriodicReview(expected);
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new PeriodicShiftReview(new org.fribok.bookkeeping.dataformat.NormalizedMigratedPeriodicShift(
+                        connection, company.id(), year.id()).previewInterval(expected.value(), months));
+            });
+        }
+
         public void confirmMigratedPeriodicShift(PeriodicShiftReview expected) throws SQLException {
             if (expected == null || expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
             writeSelection(true, connection -> {
