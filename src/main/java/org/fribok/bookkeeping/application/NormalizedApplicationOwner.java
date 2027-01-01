@@ -37,6 +37,9 @@ import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryHea
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryKind;
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryWriter;
+import org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
 import org.fribok.bookkeeping.service.order.NormalizedTenders;
@@ -152,6 +155,51 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Financial reports and own-report definition commands bound to this company/year lease. */
         public NormalizedFinancialReports reports() {
             return reports;
+        }
+
+        /** Frozen recorded evidence for this selection; not accepted VAT history. */
+        public final class VatEvidenceReview {
+            private final NormalizedVatHistoryReader.History history;
+            private boolean used;
+
+            private VatEvidenceReview(NormalizedVatHistoryReader.History history) {
+                this.history = history;
+            }
+
+            public NormalizedVatHistoryReader.History history() { return history; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Loads existing claims and scope before recording another claim. */
+        public VatEvidenceReview reviewVatEvidence() throws SQLException {
+            return readSelection(connection -> new VatEvidenceReview(readVatEvidence(connection)));
+        }
+
+        /** Appends claims atomically; neither approves them nor writes a settlement voucher. */
+        public NormalizedVatHistoryReader.Evidence recordVatEvidence(VatEvidenceReview review,
+                String actor, String reference, List<Period> coverage, List<Period> settlements) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("VAT evidence review belongs to another selection");
+            }
+            var history = review.history();
+            var draft = new NormalizedVatHistoryWriter.Draft(new NormalizedVatHistoryWriter.Target(
+                    history.companyRow(), history.yearRow(), history.scope()), actor, reference, coverage, settlements);
+            return writeSelection(true, connection -> {
+                if (review.used || !history.equals(readVatEvidence(connection))) {
+                    throw new IllegalArgumentException("VAT evidence review was used or the underlying claims changed");
+                }
+                review.used = true;
+                return new NormalizedVatHistoryWriter(clock).record(connection, draft);
+            });
+        }
+
+        private NormalizedVatHistoryReader.History readVatEvidence(Connection connection) throws SQLException {
+            var history = new NormalizedVatHistoryReader().read(connection, company.id(), year.id());
+            var bounds = history.scope().fiscalYear();
+            if (!year.from().equals(bounds.first()) || !year.to().equals(bounds.last())) {
+                throw new SQLException("Selected year bounds changed since selection");
+            }
+            return history;
         }
 
         /** Initial-only opening balances bound to this immutable company/year lease. */
