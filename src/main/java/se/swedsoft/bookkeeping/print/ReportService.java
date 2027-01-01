@@ -77,6 +77,11 @@ public final class ReportService {
         return render(Objects.requireNonNull(printerFactory.get(), "printer"));
     }
 
+    /** Shows the print dialog and returns true only if the print job was submitted. */
+    public boolean print(RenderedReport report) throws net.sf.jasperreports.engine.JRException {
+        return net.sf.jasperreports.engine.JasperPrintManager.printReport(report.print(), true);
+    }
+
     private RenderedReport render(SSPrinter printer) {
         printer.generateReport();
         return new RenderedReport(printer.getPrinter(), printer.getTitle());
