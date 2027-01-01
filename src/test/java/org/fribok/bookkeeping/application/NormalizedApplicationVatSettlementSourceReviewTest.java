@@ -196,10 +196,11 @@ class NormalizedApplicationVatSettlementSourceReviewTest {
                 assertThrows(
                         UnsupportedOperationException.class, () -> review.preview().rows().clear());
                 assertEquals(
-                        List.of("preview"),
+                        List.of("preview", "reviewId"),
                         Arrays.stream(review.getClass().getDeclaredMethods())
                                 .filter(m -> java.lang.reflect.Modifier.isPublic(m.getModifiers()))
                                 .map(m -> m.getName())
+                                .sorted()
                                 .toList());
             }
         }
