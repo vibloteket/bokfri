@@ -222,6 +222,37 @@ class CustomerFinancialProductRowTest {
     }
 
     @Test
+    void validParcelsMoveOnlyComponentStockAndChangedCompositionInvalidatesReview() throws Exception {
+        for (var kind : Kind.values()) try (var f = new CustomerCreditGuiFixture()) {
+            long id = target(f, kind);
+            seed(f, 801, "PART", "st", true);
+            long bundle = seed(f, 802, "BUNDLE", "st", false);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE " + table(kind) + " SET stock_influencing=TRUE WHERE id=" + id);
+                sql.executeUpdate("INSERT INTO product_component(product_id,row_number,component_product_number,quantity) "
+                        + "VALUES(" + bundle + ",0,'PART',3)");
+            }
+            f.anchor.commit();
+            var editor = CustomerFinancialManualRowTest.editor(f, kind, id);
+            var loaded = editor.load();
+            var line = row(bundle, "BUNDLE", "st", 20);
+            var preview = editor.preview(loaded, patch(loaded, List.of(line)));
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE product_component SET quantity=4 WHERE product_id=" + bundle);
+            }
+            f.anchor.commit();
+            assertThrows(IllegalArgumentException.class, () -> editor.save(preview));
+            loaded = editor.load();
+            editor.save(editor.preview(loaded, patch(loaded, List.of(line))));
+            assertEquals("BUNDLE", editor.load().data().lines().getLast().productNumber());
+            var products = new NormalizedRegisterStore(f.anchor).getProducts(71);
+            var part = products.stream().filter(p -> "PART".equals(p.getNumber())).findFirst().orElseThrow();
+            assertEquals(kind == Kind.INVOICE ? -8 : 8,
+                    new NormalizedStockStore(f.anchor).read(71, products).getQuantity(part));
+        }
+    }
+
+    @Test
     void partialProductInsertAndRemovalRollbackTogetherThenRetryTest() throws Exception {
         for (var kind : Kind.values())
             try (var f = new CustomerCreditGuiFixture()) {

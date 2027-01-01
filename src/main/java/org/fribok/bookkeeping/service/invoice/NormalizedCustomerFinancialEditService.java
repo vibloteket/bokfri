@@ -96,8 +96,7 @@ public final class NormalizedCustomerFinancialEditService {
     public record Tax(String code, BigDecimal rate) {}
 
     /**
-     * Company-scoped catalogue snapshot; ambiguous, expired or compound products are not
-     * selectable.
+     * Company-scoped catalogue snapshot; only unambiguous active products and valid one-level parcels are selectable.
      */
     public record Product(
             long id,
@@ -106,12 +105,17 @@ public final class NormalizedCustomerFinancialEditService {
             String unit,
             boolean stockGoods,
             boolean compound,
-            boolean selectable) {
+            boolean selectable,
+            List<ParcelComponent> components) {
+        public Product { components = List.copyOf(components); }
         @Override
         public String toString() {
             return number + " / " + (description == null ? "" : description);
         }
     }
+
+    /** Exact catalogue component used for one-level stock projection. */
+    public record ParcelComponent(String number, Integer quantity) {}
 
     /**
      * Immutable original values; no hydrated domain objects escape.
@@ -355,13 +359,12 @@ public final class NormalizedCustomerFinancialEditService {
                 throw new IllegalArgumentException("Missing/foreign stored row key");
             if (source.data.stockInfluencing()
                     && !same(line.quantity(), values.quantity())
-                    && values.quantity() != null
-                    && source.data.products().stream()
-                            .anyMatch(
-                                    p ->
-                                            Objects.equals(p.number(), line.productNumber())
-                                                    && (p.stockGoods() || p.compound()))) {
-                requireStockQuantity(values.quantity());
+                    && values.quantity() != null) {
+                for (var product : source.data.products()) {
+                    if (Objects.equals(product.number(), line.productNumber()) && (product.stockGoods() || product.compound())) {
+                        requireStockQuantity(values.quantity(), product);
+                    }
+                }
             }
             source.document.getRows().get(i).setQuantity(values.quantity());
             source.document.getRows().get(i).setUnitprice(values.unitPrice());
@@ -663,14 +666,25 @@ public final class NormalizedCustomerFinancialEditService {
         var accounts = accountRows.stream().map(a -> new Account(a.getNumber(), a.getDescription(),
                 a.isActive(), a.isProjectRequired(), a.isResultUnitRequired()))
                 .sorted(java.util.Comparator.comparingInt(Account::number)).toList();
+        Map<Long, List<ParcelComponent>> components = new HashMap<>();
+        try (var query = connection.prepareStatement("""
+                SELECT r.product_id,r.component_product_number,r.quantity FROM product_component r
+                JOIN product p ON p.id=r.product_id JOIN company c ON c.id=p.company_id
+                WHERE c.legacy_id=? ORDER BY r.product_id,r.row_number
+                """)) {
+            query.setInt(1, company);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) components.computeIfAbsent(rows.getLong(1), key -> new ArrayList<>())
+                        .add(new ParcelComponent(rows.getString(2), rows.getObject(3, Integer.class)));
+            }
+        }
         List<Product> products = new ArrayList<>();
         try (var statement =
                 connection.prepareStatement(
                         "SELECT"
                             + " p.id,p.number,p.description,p.unit_name,p.stock_goods,p.expired,(SELECT"
                             + " COUNT(*) FROM product q WHERE q.company_id=p.company_id AND"
-                            + " q.number=p.number),(SELECT COUNT(*) FROM product_component r WHERE"
-                            + " r.product_id=p.id) FROM product p WHERE p.company_id=(SELECT id"
+                            + " q.number=p.number) FROM product p WHERE p.company_id=(SELECT id"
                             + " FROM company WHERE legacy_id=?) ORDER BY p.id")) {
             statement.setInt(1, company);
             try (var rows = statement.executeQuery()) {
@@ -683,15 +697,19 @@ public final class NormalizedCustomerFinancialEditService {
                                     rows.getString(3),
                                     rows.getString(4),
                                     rows.getBoolean(5),
-                                    rows.getInt(8) != 0,
+                                    components.containsKey(rows.getLong(1)),
                                     !rows.getBoolean(6)
                                             && number != null
                                             && !number.isBlank()
-                                            && rows.getInt(7) == 1
-                                            && rows.getInt(8) == 0));
+                                            && rows.getInt(7) == 1,
+                                    components.getOrDefault(rows.getLong(1), List.of())));
                 }
             }
         }
+        var catalogue = List.copyOf(products);
+        products.replaceAll(product -> product.compound() && !validParcel(catalogue, product)
+                ? new Product(product.id(), product.number(), product.description(), product.unit(), product.stockGoods(),
+                        true, false, product.components()) : product);
         var headerTax =
                 (kind == Kind.INVOICE
                                 ? store.findInvoiceTaxValues(company, id)
@@ -819,6 +837,8 @@ public final class NormalizedCustomerFinancialEditService {
                     .writeBoolean(product.stockGoods())
                     .writeBoolean(product.compound())
                     .writeBoolean(product.selectable());
+            for (var component : product.components()) writer.writeBoundary("parcel_component")
+                    .writeString(component.number()).writeInteger(component.quantity());
         }
         CustomerDocumentFingerprint.write(writer, connection, kind == Kind.CREDIT, id);
         return new Source(document, data, rounding, writer.finish());
@@ -848,9 +868,19 @@ public final class NormalizedCustomerFinancialEditService {
         return map;
     }
 
-    private static void requireStockQuantity(BigDecimal quantity) {
+    private static boolean validParcel(List<Product> products, Product parcel) {
+        var seen = new java.util.HashSet<String>();
+        return parcel.components().stream().allMatch(component -> component.number() != null
+                && component.quantity() != null && component.quantity() > 0 && seen.add(component.number())
+                && products.stream().anyMatch(part -> part.selectable() && !part.compound() && part.stockGoods()
+                        && component.number().equals(part.number())));
+    }
+
+    private static void requireStockQuantity(BigDecimal quantity, Product product) {
+        if (product.compound() && !product.selectable()) throw new IllegalArgumentException("Unsafe parcel components");
         try {
-            quantity.intValueExact();
+            int units = quantity.intValueExact();
+            for (var component : product.components()) Math.multiplyExact(units, component.quantity());
         } catch (ArithmeticException invalid) {
             throw new IllegalArgumentException(
                     "Stock product quantity must be an exact 32-bit integer", invalid);
@@ -912,8 +942,8 @@ public final class NormalizedCustomerFinancialEditService {
                 throw new IllegalArgumentException(
                         "Product identity/unit changed or is not selectable");
             }
-            if (data.stockInfluencing() && product.stockGoods()) {
-                requireStockQuantity(value.quantity());
+            if (data.stockInfluencing() && (product.stockGoods() || product.compound())) {
+                requireStockQuantity(value.quantity(), product);
             }
         }
         var row = new se.swedsoft.bookkeeping.data.base.SSSaleRow();
