@@ -32,6 +32,11 @@ class NormalizedVatSettlementPostingTest {
             assertEquals(originalRows, selection.voucherRegister().detail(original.id()).rows());
             assertThrows(SQLException.class, () -> selection.postVatSettlement(review, "Operator"));
             assertThrows(SQLException.class, () -> selection.postVatSettlement(reports.vatSettlementReview(FROM.plusDays(1), TO), "Operator"));
+            var posted = f.snapshot();
+            assertThrows(SQLException.class, () -> selection.vouchers().post(selection.vouchers().preview(draft(FROM))));
+            assertThrows(SQLException.class, () -> selection.vouchers().post(selection.vouchers().preview(draft(TO))));
+            assertEquals(posted, f.snapshot());
+            assertEquals(3, selection.vouchers().post(selection.vouchers().preview(draft(TO.plusDays(1)))));
             var settlement = selection.voucherRegister().byNumber(2);
             assertThrows(SQLException.class, () -> selection.vouchers().previewReversal(settlement.id(), TO.plusDays(1), "Wrong flow"));
             assertTrue(f.snapshot().stream().anyMatch(row -> row.startsWith("VAT_SETTLEMENT_POSTING|") && row.endsWith("|Operator")));

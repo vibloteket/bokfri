@@ -303,6 +303,7 @@ public final class NormalizedAccountingWriter {
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         NormalizedPostingPeriods.requireOpen(connection, yearId, voucher.getLocalDate());
+        NormalizedPostingPeriods.requireUnsettled(connection, yearId, voucher.getLocalDate());
         long voucherId;
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO voucher (accounting_year_id,number,voucher_date,description) "
@@ -355,7 +356,9 @@ public final class NormalizedAccountingWriter {
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, voucher.getNumber());
-        NormalizedPostingPeriods.requireOpen(connection, yearId, voucherDate(connection, voucherId), voucher.getLocalDate());
+        var originalDate = voucherDate(connection, voucherId);
+        NormalizedPostingPeriods.requireOpen(connection, yearId, originalDate, voucher.getLocalDate());
+        NormalizedPostingPeriods.requireUnsettled(connection, yearId, originalDate, voucher.getLocalDate());
         requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
@@ -381,7 +384,9 @@ public final class NormalizedAccountingWriter {
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, number);
-        NormalizedPostingPeriods.requireOpen(connection, yearId, voucherDate(connection, voucherId));
+        var originalDate = voucherDate(connection, voucherId);
+        NormalizedPostingPeriods.requireOpen(connection, yearId, originalDate);
+        NormalizedPostingPeriods.requireUnsettled(connection, yearId, originalDate);
         requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
