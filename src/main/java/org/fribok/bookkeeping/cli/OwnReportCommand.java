@@ -1,5 +1,11 @@
 package org.fribok.bookkeeping.cli;
 
+import static org.fribok.bookkeeping.cli.CliArguments.DATE;
+import static org.fribok.bookkeeping.cli.CliArguments.LONG;
+import static org.fribok.bookkeeping.cli.CliArguments.Mode.REQUIRED;
+import static org.fribok.bookkeeping.cli.CliArguments.PATH;
+import static org.fribok.bookkeeping.cli.CliCommandTree.command;
+
 import static org.fribok.bookkeeping.cli.CliTableFormatter.Column.left;
 import static org.fribok.bookkeeping.cli.CliTableFormatter.Column.right;
 
@@ -31,20 +37,37 @@ import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
 import se.swedsoft.bookkeeping.print.ReportService;
 import se.swedsoft.bookkeeping.util.SSException;
 
-@CliMetadata.Command(name = "own-report", mixinStandardHelpOptions = true,
-        description = "Read own reports from an existing normalized database",
-        subcommands = {OwnReportCommand.ListReports.class, OwnReportCommand.Show.class})
 final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
-    @CliMetadata.Spec CliContext spec;
+    static CliCommandTree.Definition<?> definition() {
+        return command("own-report", "Read own reports from an existing normalized database",
+                OwnReportCommand::new, OwnReportCommand::bindArguments,
+                OwnReportCommand.ListReports::definition,
+                OwnReportCommand.Show::definition);
+    }
+
+    @Override
+    void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+        this.spec = cliContext;
+        super.bindArguments(args, parentCommand, cliContext);
+    }
+
+    CliContext spec;
 
     @Override public void run() {
         throw new CliSyntaxException(spec, "An own-report command is required");
     }
 
-    @CliMetadata.Command(name = "list", mixinStandardHelpOptions = true,
-            description = "List the selected company's own reports and their stable IDs")
     static class ListReports implements Callable<Integer> {
-        @CliMetadata.ParentCommand OwnReportCommand command;
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List the selected company's own reports and their stable IDs",
+                    ListReports::new, ListReports::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OwnReportCommand) parentCommand;
+        }
+
+        OwnReportCommand command;
 
         @Override public Integer call() {
             var root = command.parent;
@@ -69,14 +92,28 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         }
     }
 
-    @CliMetadata.Command(name = "show", mixinStandardHelpOptions = true,
-            description = "Show budget, actual and deviation for a report and explicit date interval")
     static class Show implements Callable<Integer> {
-        @CliMetadata.ParentCommand OwnReportCommand command;
-        @CliMetadata.Option(names = "--id", required = true, description = "Stable ID from own-report list") long id;
-        @CliMetadata.Option(names = "--from", required = true) LocalDate from;
-        @CliMetadata.Option(names = "--to", required = true) LocalDate to;
-        @CliMetadata.Option(names = "--output", description = "Export the own report to a new PDF file") Path output;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show",
+                    "Show budget, actual and deviation for a report and explicit date interval",
+                            Show::new, Show::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OwnReportCommand) parentCommand;
+            args.option("--id", "id", LONG, value -> this.id = value,
+                    "Stable ID from own-report list", REQUIRED);
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Export the own report to a new PDF file");
+        }
+
+        OwnReportCommand command;
+        long id;
+        LocalDate from;
+        LocalDate to;
+        Path output;
 
         @Override public Integer call() {
             var root = command.parent;

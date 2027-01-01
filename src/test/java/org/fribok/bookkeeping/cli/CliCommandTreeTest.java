@@ -1,5 +1,12 @@
 package org.fribok.bookkeeping.cli;
 
+import static org.fribok.bookkeeping.cli.CliArguments.FLAG;
+import static org.fribok.bookkeeping.cli.CliArguments.INTEGER;
+import static org.fribok.bookkeeping.cli.CliArguments.Mode.INHERITED;
+import static org.fribok.bookkeeping.cli.CliArguments.PATH;
+import static org.fribok.bookkeeping.cli.CliArguments.STRING;
+import static org.fribok.bookkeeping.cli.CliCommandTree.command;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,15 +22,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CliCommandTreeTest {
     @TempDir
     Path directory;
-
-    @Test
-    void explicitRootNamesMatchTheirCommandDeclarations() {
-        assertThat(CliCommandTree.root().name()).isEqualTo(BokfriCli.class
-                .getAnnotation(CliMetadata.Command.class).name());
-        for (CliCommandTree.Entry entry : BokfriCli.SUBCOMMANDS) {
-            assertThat(entry.name()).isEqualTo(entry.type().getAnnotation(CliMetadata.Command.class).name());
-        }
-    }
 
     @Test
     void bindsOnlyInstancesOnTheSelectedPath() throws Exception {
@@ -207,7 +205,7 @@ class CliCommandTreeTest {
     private static Result execute(Root root, String... args) throws Exception {
         StringWriter out = new StringWriter();
         StringWriter err = new StringWriter();
-        CommonsCliParser parser = new CommonsCliParser(CliCommandTree.of(Root.class), root,
+        CommonsCliParser parser = new CommonsCliParser(CliCommandTree.of(Root.definition()), root,
                 new PrintWriter(out, true), new PrintWriter(err, true));
         int code;
         try {
@@ -222,32 +220,60 @@ class CliCommandTreeTest {
     private record Result(int code, String out, String err) {
     }
 
-    @CliMetadata.Command(name = "test", subcommands = {Group.class, Show.class, Unused.class})
     static class Root implements Runnable {
-        @CliMetadata.Option(names = "--company-id", scope = CliMetadata.ScopeType.INHERIT, defaultValue = "1")
+        static CliCommandTree.Definition<?> definition() {
+            return command("test", "", Root::new, Root::bindArguments,
+                    Group::definition,
+                    Show::definition,
+                    Unused::definition);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.companyId = 1;
+            args.option("--company-id", "companyId", INTEGER, value -> this.companyId = value, "", INHERITED);
+            args.option("--verbose", "verbose", FLAG, value -> this.verbose = value, "", INHERITED);
+            args.option("--label", "label", STRING, value -> this.label = value, "", INHERITED);
+            this.context = cliContext;
+        }
+
         int companyId;
-        @CliMetadata.Option(names = "--verbose", scope = CliMetadata.ScopeType.INHERIT)
         boolean verbose;
-        @CliMetadata.Option(names = "--label", scope = CliMetadata.ScopeType.INHERIT)
         String label;
-        @CliMetadata.Spec CliContext context;
+        CliContext context;
         int calls;
         int applied;
         Path shown;
         public void run() { throw new CliSyntaxException(context, "A command is required"); }
     }
 
-    @CliMetadata.Command(name = "group", subcommands = Run.class)
     static class Group implements Runnable {
-        @CliMetadata.ParentCommand Root root;
-        @CliMetadata.Spec CliContext context;
+        static CliCommandTree.Definition<?> definition() {
+            return command("group", "", Group::new, Group::bindArguments,
+                    Run::definition);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (Root) parentCommand;
+            this.context = cliContext;
+        }
+
+        Root root;
+        CliContext context;
         public void run() { throw new CliSyntaxException(context, "A group command is required"); }
     }
 
-    @CliMetadata.Command(name = "run")
     static class Run implements Callable<Integer> {
-        @CliMetadata.ParentCommand Group group;
-        @CliMetadata.Option(names = "--apply") boolean apply;
+        static CliCommandTree.Definition<?> definition() {
+            return command("run", "", Run::new, Run::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.group = (Group) parentCommand;
+            args.option("--apply", "apply", FLAG, value -> this.apply = value);
+        }
+
+        Group group;
+        boolean apply;
         public Integer call() {
             group.root.calls++;
             if (apply) { group.root.applied++; }
@@ -255,15 +281,26 @@ class CliCommandTreeTest {
         }
     }
 
-    @CliMetadata.Command(name = "show")
     static class Show implements Callable<Integer> {
-        @CliMetadata.ParentCommand Root root;
-        @CliMetadata.Parameters(index = "0") Path file;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show", "", Show::new, Show::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.root = (Root) parentCommand;
+            args.position(0, "file", PATH, value -> this.file = value, "");
+        }
+
+        Root root;
+        Path file;
         public Integer call() { root.shown = file; root.calls++; return 0; }
     }
 
-    @CliMetadata.Command(name = "unused")
     static class Unused implements Runnable {
+        static CliCommandTree.Definition<?> definition() {
+            return command("unused", "", Unused::new);
+        }
+
         static int constructions;
         Unused() { constructions++; }
         public void run() { throw new AssertionError("unused command executed"); }
