@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.fribok.bookkeeping.cli.BokfriCli;
 import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
 import org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,6 +15,7 @@ import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.io.ObjectInputFilter;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.math.BigDecimal;
@@ -27,6 +29,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -42,6 +45,29 @@ class NormalizedApplicationMigratedAccountingGuiTest {
     private static final List<List<String>> REPORTS = List.of(
             List.of("general-ledger", "--account", Integer.toString(BANK)),
             List.of("balance-sheet"), List.of("income-statement"));
+
+    // Surefire runs this integration class in its own JVM. Install a process-wide
+    // filter so the guard also sees deserialization in Swing and database workers.
+    private static volatile AtomicInteger deserializationAttempts;
+
+    @BeforeAll
+    static void installDeserializationGuard() {
+        ObjectInputFilter.Config.setSerialFilter(info -> {
+            var attempts = deserializationAttempts;
+            if (attempts == null) return ObjectInputFilter.Status.UNDECIDED;
+            attempts.incrementAndGet();
+            return ObjectInputFilter.Status.REJECTED;
+        });
+    }
+
+    private static AutoCloseable rejectDeserialization() {
+        var attempts = new AtomicInteger();
+        deserializationAttempts = attempts;
+        return () -> {
+            deserializationAttempts = null;
+            assertEquals(0, attempts.get(), "ObjectInputStream filter callbacks in normalized workflow");
+        };
+    }
 
     @Test
     void postsInMigratedWorkspaceAndMatchesLegacyReportsAfterDatabaseRestart(@TempDir Path temp)
@@ -71,7 +97,8 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         for (int i = 0; i < REPORTS.size(); i++) assertNotEquals(before.get(i), expected.get(i), REPORTS.get(i).toString());
 
         String url = "jdbc:hsqldb:file:" + normalized.resolve("db/JFSDB");
-        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var serializationGuard = rejectDeserialization()) {
             assertEquals(before, reports(normalized, context));
             try (var host = new Host(normalized)) {
                 var scope = host.select(company, yearId);
@@ -128,7 +155,8 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         new NormalizedMigrationService(Clock.systemUTC()).migrate(source);
         String url = "jdbc:hsqldb:file:" + source.resolve("db/JFSDB");
         var context = List.of("--company-id", "40", "--year-id", "47");
-        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var serializationGuard = rejectDeserialization()) {
             var before = reports(source, context);
             List<JsonNode> afterPosting;
             try (var host = new Host(source)) {
