@@ -277,6 +277,8 @@
 - Full-replacement SIE CLI import (types 1, 2, 3, and 4) now supports normalized storage
   (data format 3). Complete detached parsing precedes atomic replacement of the selected year's
   accounts, balances, monthly budgets, and vouchers, together with company dimension reconciliation.
+  Format 3 refuses full replacement when the selected year already contains vouchers; use
+  `--vouchers-only` to append SIE type 4 vouchers without replacing posted originals.
   Year/company identities and other-year accounting data are preserved. Referenced dimension
   removals fail safely; retained keys are updated without breaking typed references. Source files
   remain immutable and duplicate overrides remain explicit. Import history follows database commit;

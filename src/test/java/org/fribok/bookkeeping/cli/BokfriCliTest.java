@@ -1373,14 +1373,6 @@ class BokfriCliTest {
                 var month = SSMonth.splitYearIntoMonths(year).get(0);
                 year.getBudget().getBudget().get(month).put(account, new BigDecimal("999.00"));
                 runtime.database().updateAccountingYear(year);
-                var voucher = new SSVoucher();
-                voucher.setLocalDate(year.getLocalFrom());
-                voucher.setDescription("Remove existing voucher");
-                var row = new SSVoucherRow();
-                row.setAccount(account);
-                row.setDebet(new BigDecimal("1.00"));
-                voucher.addVoucherRow(row);
-                runtime.addVoucher(voucher);
                 var previous = new SSNewAccountingYear();
                 previous.setLocalFrom(year.getLocalFrom().minusYears(1));
                 previous.setLocalTo(year.getLocalFrom().minusDays(1));
@@ -1425,7 +1417,7 @@ class BokfriCliTest {
             assertThat(lines).anyMatch(line -> line.startsWith("#IB 0 1930 100.00"));
             assertThat(lines).anyMatch(line -> line.startsWith("#IB 0 2440 -100.00"));
             assertThat(lines).noneMatch(line -> line.contains("OLD-P") || line.contains("OLD-U"));
-            assertThat(lines).noneMatch(line -> line.contains("Remove existing voucher") || line.contains("999.00"));
+            assertThat(lines).noneMatch(line -> line.contains("999.00"));
             if (type.equals("4")) {
                 assertThat(lines).anyMatch(line -> line.startsWith("#VER A 42"));
                 assertThat(lines).anyMatch(line -> line.startsWith("#UB 0 1930 225.00"));
@@ -1467,7 +1459,16 @@ class BokfriCliTest {
             assertThat(Files.readAllBytes(data.resolve("sie-import.history"))).containsExactly(history);
             Result allowed = execute(concat(context, "sie", "import", "--file", input.toString(),
                     "--commit", "--allow-already-imported"));
-            assertThat(allowed.exitCode()).as(allowed.stderr()).isZero();
+            if (type.equals("4")) {
+                assertThat(allowed.exitCode()).isEqualTo(1);
+                assertThat(allowed.stderr()).contains("containing posted vouchers");
+                assertThat(Files.readAllBytes(data.resolve("sie-import.history"))).containsExactly(history);
+                Result after = execute(concat(context, "sie", "export", "--output", exported.toString(), "--overwrite"));
+                assertThat(after.exitCode()).as(after.stderr()).isZero();
+                assertThat(SIEFile.readFile(exported.toFile()).stream().sorted().toList()).isEqualTo(lines);
+            } else {
+                assertThat(allowed.exitCode()).as(allowed.stderr()).isZero();
+            }
             assertThat(Files.readAllBytes(input)).containsExactly(source);
         }
     }
