@@ -108,7 +108,7 @@ public final class NormalizedPaymentJournalService {
         }
     }
 
-    private void linkJournal(Preview scope, long paymentId, long voucherId) throws SQLException {
+    void linkJournal(Preview scope, long paymentId, long voucherId) throws SQLException {
         String payment = scope.direction() == Direction.IN ? "inpayment" : "outpayment";
         try (var insert = connection.prepareStatement("INSERT INTO " + payment + "_journal_link("
                 + payment + "_id,company_id,accounting_year_id,voucher_id,journal_number,period_from,period_to) "
@@ -230,7 +230,7 @@ public final class NormalizedPaymentJournalService {
                 .writeDecimal(invoiceRate).writeString(currency == null ? null : currency.getName());
     }
 
-    private static void fingerprintVoucher(CanonicalFingerprintWriter signature, SSVoucher voucher) {
+    static void fingerprintVoucher(CanonicalFingerprintWriter signature, SSVoucher voucher) {
         signature.writeBoundary("voucher").writeBoolean(voucher != null);
         if (voucher == null) return;
         signature.writeInteger(voucher.getNumber()).writeDate(voucher.getLocalDate()).writeString(voucher.getDescription());

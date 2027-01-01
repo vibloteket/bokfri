@@ -574,6 +574,44 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     connection, company.id(), year.id(), year.from(), year.to(), direction);
         }
 
+        /** Single-use payment reversal review bound to the active selection. */
+        public final class PaymentReversalReview {
+            private final org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalReversal.Review review;
+            private boolean used;
+            private PaymentReversalReview(org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalReversal.Review review) {
+                this.review = review;
+            }
+            /** Returns the exact original and proposed journal. */
+            public org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalReversal.Review details() { return review; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads explicitly linked journals in the selected year and direction. */
+        public List<org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalReversal.Source> paymentReversalSources(
+                NormalizedPaymentJournalService.Direction direction) throws SQLException {
+            return readSelection(connection -> paymentReversal(connection).sources(direction));
+        }
+
+        /** Previews reversing an entire linked payment journal. */
+        public PaymentReversalReview previewPaymentReversal(NormalizedPaymentJournalService.Direction direction,
+                long id, LocalDate date, String reason) throws SQLException {
+            return readSelection(connection -> new PaymentReversalReview(paymentReversal(connection).preview(direction, id, date, reason)));
+        }
+
+        /** Appends the reviewed counter-journal and negative payment allocations in one commit. */
+        public int confirmPaymentReversal(PaymentReversalReview review) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
+            return writeSelection(true, connection -> {
+                if (review.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+                review.used = true;
+                return paymentReversal(connection).confirm(review.review);
+            });
+        }
+
+        private org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalReversal paymentReversal(Connection connection) {
+            return new org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalReversal(connection, clock, company.id(), year.id());
+        }
+
         /** Previews the exact journal in this lease without persisting any changes. */
         public PaymentJournalPreview previewPaymentJournal(NormalizedPaymentJournalService.Direction direction,
                 LocalDate from, LocalDate to) throws SQLException {

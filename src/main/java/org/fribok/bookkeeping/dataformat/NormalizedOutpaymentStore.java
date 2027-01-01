@@ -123,7 +123,8 @@ public final class NormalizedOutpaymentStore {
         return byId.entrySet().stream().map(e -> new Stored(e.getKey(), e.getValue())).toList();
     }
 
-    public void addOutpayment(int companyLegacyId, SSOutpayment outpayment) throws SQLException {
+    /** Inserts the payment graph and returns its stable SQL identity. */
+    public long addOutpayment(int companyLegacyId, SSOutpayment outpayment) throws SQLException {
         long id;
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO outpayment (legacy_id,company_id,number,payment_date,text,entered) "
@@ -191,6 +192,7 @@ public final class NormalizedOutpaymentStore {
         }
         insertVoucher(id, "main", outpayment.getVoucher());
         insertVoucher(id, "difference", outpayment.getStoredDifference());
+        return id;
     }
 
 
