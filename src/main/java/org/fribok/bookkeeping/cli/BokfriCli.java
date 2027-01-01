@@ -5544,7 +5544,7 @@ public class BokfriCli implements Runnable {
                 SSNewAccountingYear y = r.selectYear(co, c.yearId());
                 VatService s = r.vatService(y);
                 VatSettlementPlan p = s.plan(from, to);
-                Map<String, Object> x = vatSettlementDetails(p);
+                Map<String, Object> x = vatSettlementDetails(p, r.isNormalized() ? y.getAccounts() : null);
                 x.put("committed", commit);
                 x.put("selection", selectedContext(c, co, y));
                 if (commit) x.put("voucherNumber", s.commit(p).voucherNumber());
@@ -7113,7 +7113,24 @@ public class BokfriCli implements Runnable {
         return result;
     }
 
-    private static Map<String,Object> vatSettlementDetails(VatSettlementPlan p){Map<String,Object>x=new LinkedHashMap<>();x.put("from",p.report().from());x.put("to",p.report().to());x.put("boxes",vatBoxes(p.report().boxes()));x.put("vatToPayOrRefund",money(p.report().vatToPayOrRefund()));x.put("debitTotal",money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getDebetSum(p.voucher())));x.put("creditTotal",money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getCreditSum(p.voucher())));x.put("voucherRows",p.voucher().getRows().stream().map(r->{Map<String,Object> v=new LinkedHashMap<>();v.put("account",r.getAccountNr());v.put("debit",money(r.getDebet()));v.put("credit",money(r.getCredit()));return v;}).toList());return x;}
+    private static Map<String, Object> vatSettlementDetails(VatSettlementPlan plan, List<SSAccount> accounts) {
+        var result = voucherSummary(plan.voucher(), accounts);
+        var details = new LinkedHashMap<String, Object>();
+        details.put("from", plan.report().from());
+        details.put("to", plan.report().to());
+        details.put("boxes", vatBoxes(plan.report().boxes()));
+        details.put("vatToPayOrRefund", money(plan.report().vatToPayOrRefund()));
+        details.put("debitTotal", result.get("debitTotal"));
+        details.put("creditTotal", result.get("creditTotal"));
+        details.put("voucherRows", plan.voucher().getRows().stream().map(row -> {
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("account", row.getAccountNr());
+            value.put("debit", money(row.getDebet()));
+            value.put("credit", money(row.getCredit()));
+            return value;
+        }).toList());
+        return details;
+    }
 
     private static Map<String, Object> voucherSummary(SSVoucher voucher) {
         return voucherSummary(voucher, null);
