@@ -4136,9 +4136,16 @@ public class BokfriCli implements Runnable {
     @Command(mixinStandardHelpOptions = true, name = "settle")
     static class VatSettle extends VatPeriodCommand {
         @Option(names = "--commit") boolean commit;
+        @Option(names = "--reviewed", description = "Use the guarded format 3 settlement workflow") boolean reviewed;
+        @Option(names = "--review-id", description = "Exact review ID from an earlier guarded preview") String reviewId;
+        @Option(names = "--actor", description = "Posting operator") String actor;
         public Integer call() {
             BokfriCli root = root();
             ResolvedContext c = root.resolveContext(true, true);
+            if (reviewed) return reviewedSettlement(root, c);
+            if (reviewId != null || actor != null) {
+                throw new CliException("VAT_SETTLEMENT_REVIEW_REQUIRED", "Use --reviewed with --review-id or --actor");
+            }
             try (BokfriRuntime r = root.openRuntime(c.dataDir())) {
                 SSNewCompany co = r.selectCompany(c.companyId());
                 SSNewAccountingYear y = r.selectYear(co, c.yearId());
@@ -4155,6 +4162,34 @@ public class BokfriCli implements Runnable {
                 throw new CliException("VAT_SETTLEMENT_INVALID", e.getMessage(), e);
             } catch (Exception e) {
                 throw databaseFailure(e);
+            }
+        }
+        private int reviewedSettlement(BokfriCli root, ResolvedContext context) {
+            if (commit && (reviewId == null || actor == null || actor.isBlank())) {
+                throw new CliException("VAT_SETTLEMENT_REVIEW_REQUIRED", "Provide the preview's --review-id and an --actor");
+            }
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var reports = selection.reports();
+                var review = reports.vatSettlementReview(from, to);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("reviewId", review.reviewId());
+                result.put("proposal", review.preview());
+                result.put("historyFindings", reports.inspectApprovedVatHistory(review).findings());
+                result.put("committed", commit);
+                if (commit) {
+                    if (!review.reviewId().equals(reviewId)) {
+                        throw new CliException("VAT_SETTLEMENT_REVIEW_CHANGED", "Settlement sources changed; generate a new preview");
+                    }
+                    result.put("voucherNumber", selection.postVatSettlement(review, actor));
+                }
+                root.output(result, commit ? "Posted VAT settlement voucher " + result.get("voucherNumber")
+                        : "VAT settlement review " + review.reviewId() + "\n" + jsonMapper().writeValueAsString(result));
+                return 0;
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
             }
         }
     }
