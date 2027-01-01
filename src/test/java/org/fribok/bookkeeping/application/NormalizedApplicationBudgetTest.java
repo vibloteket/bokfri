@@ -9,14 +9,54 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedBudgetStore.Row;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import se.swedsoft.bookkeeping.data.SSBudget;
+import se.swedsoft.bookkeeping.data.SSMonth;
 
 class NormalizedApplicationBudgetTest {
     private static final LocalDate FROM = LocalDate.of(2026, 3, 1);
     private static final LocalDate TO = FROM.plusMonths(1).minusDays(1);
     private static final BigDecimal EXACT = new BigDecimal("123.456789012345678901234567890123");
+
+    @Test
+    void monthlyAndYearlyTotalsMatchLegacyBudgetAfterReopen(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("budget-parity");
+        var clock = NormalizedApplicationOwnerTest.CLOCK;
+        LocalDate april = FROM.plusMonths(1);
+        LocalDate aprilEnd = april.plusMonths(1).minusDays(1);
+        var aprilAmount = new BigDecimal("-40.123456789012345678901234567890");
+        var entries = List.of(new Row(3010, FROM, TO, EXACT), new Row(3010, april, aprilEnd, aprilAmount));
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(url);
+                var owner = new NormalizedApplicationOwner(f::open, clock)) {
+            var active = owner.select(71, 11);
+            active.saveBudget(active.budget(), entries);
+        }
+        try (var connection = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "")) {
+            var store = new NormalizedAccountingStore(connection, clock);
+            store.setCurrentCompany(store.getCompanies().getFirst());
+            var year = store.getYears().getFirst();
+            year.getAccountPlan().setAccounts(store.getAccounts(year));
+            var account = year.getAccountPlan().getAccount(3010);
+            var legacy = new SSBudget();
+            legacy.setYear(year);
+            var march = new SSMonth(FROM, TO);
+            var aprilMonth = new SSMonth(april, aprilEnd);
+            legacy.setSaldoForAccountAndMonth(account, march, EXACT);
+            legacy.setSaldoForAccountAndMonth(account, aprilMonth, aprilAmount);
+            var reopened = store.getBudget(year);
+            assertEquals(legacy.getMonths(), reopened.getMonths());
+            for (var month : legacy.getMonths()) {
+                assertEquals(legacy.getValueForAccountAndMonth(account, month),
+                        reopened.getValueForAccountAndMonth(account, month));
+            }
+            assertEquals(legacy.getSumForAccount(account), reopened.getSumForAccount(account));
+            assertEquals(legacy.getSumForAccount(account, april, aprilEnd),
+                    reopened.getSumForAccount(account, april, aprilEnd));
+        }
+    }
 
     @Test
     void editsBudgetAtomicallyAndPreservesExactAmountAfterReopen(@TempDir Path temp) throws Exception {
