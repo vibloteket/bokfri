@@ -46,6 +46,10 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then builder=native-image.cmd; fi
           time "$builder" @packaging/native/bokfri.args -H:ConfigurationFileDirectories=target/native-meta \
             -cp target/*-jar-with-dependencies.jar org.fribok.bookkeeping.Launcher -o target/native-bin/bokfri
+          mkdir -p target/native-bin/{lib,conf}
+          if [[ $RUNNER_OS == Windows ]]; then
+            cp "$(cygpath -u "$JAVA_HOME")/lib/fontconfig.bfc" target/native-bin/lib/
+          fi
           du -ah target/native-bin
           echo "Native compilation: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
       - name: Native GUI smoke test

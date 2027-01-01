@@ -26,8 +26,6 @@ public final class NativePdfLocaleTest {
         }
         Path work = Files.createTempDirectory("bokfri-native-locale-");
         try {
-            Files.createDirectories(work.resolve("home/lib"));
-            Files.createDirectories(work.resolve("home/conf"));
             for (String tag : List.of("en-US", "sv-SE")) {
                 Locale locale = Locale.forLanguageTag(tag);
                 Path reference = render(work, args[0], locale, false);
@@ -49,7 +47,7 @@ public final class NativePdfLocaleTest {
         ProcessBuilder process = new ProcessBuilder(nativeImage ? launcher : java.toString(),
                 "-Duser.language=" + locale.getLanguage(), "-Duser.country=" + locale.getCountry());
         if (nativeImage) {
-            process.command().add("-Djava.home=" + work.resolve("home"));
+            process.command().add("-Djava.home=" + Path.of(launcher).toAbsolutePath().getParent());
         } else {
             process.command().addAll(List.of("-jar", launcher));
         }

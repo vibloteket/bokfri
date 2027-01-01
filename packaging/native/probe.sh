@@ -34,9 +34,9 @@ trace)
     "${agent[@]}" -jar "$jar" "${cli[@]}" --company-id 0 --year-id 1 balance-sheet --output "$base/demo.pdf"
     grep -q JasperDocument target/native-meta/predefined-classes-config.json
     ;;
-gui) "$exe" "${profile[@]}" -Djava.home="$base/home" --gui-smoke-test ;;
+gui) "$exe" "${profile[@]}" -Djava.home="${base%/*}/native-bin" --gui-smoke-test ;;
 cli)
-    native=("$exe" "${profile[@]}" -Djava.home="$base/home" "${cli[@]}")
+    native=("$exe" "${profile[@]}" -Djava.home="${base%/*}/native-bin" "${cli[@]}")
     "${native[@]}" version
     "${native[@]}" company list | grep -F 'Bokfri Demo AB'
     "${native[@]}" company use 0
