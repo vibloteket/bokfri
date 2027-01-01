@@ -64,6 +64,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JButton vatPeriod = new JButton(text("vatperiod"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton yearDates = new JButton(text("yeardates"));
@@ -231,6 +232,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(inputVatDefault);
         inputVatDefault.setName("workspace-input-vat-default");
         inputVatDefault.addActionListener(event -> editInputVatDefault());
+        actions.add(vatPeriod);
+        vatPeriod.setName("workspace-vat-period");
+        vatPeriod.addActionListener(event -> editVatPeriod());
         actions.add(deleteCompany);
         deleteCompany.setName("workspace-company-delete");
         deleteCompany.addActionListener(event -> deleteCompany());
@@ -719,7 +723,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private void editInputVatDefault() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
-        inputVatTask(lease, lease::inputVatDefault, review -> {
+        settingsTask(lease, "inputvatfailed", lease::inputVatDefault, review -> {
             var choices = review.accounts().stream().map(a -> a.number()).toArray(Integer[]::new);
             if (choices.length == 0) {
                 status.setText(text("inputvatnone"));
@@ -731,12 +735,27 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     new Object[] {text("inputvatcurrent") + " " + review.current(), text("inputvatnew"), picker},
                     text("inputvatdefault"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
                     || !(picker.getSelectedItem() instanceof Integer number) || !available() || selected != lease) return;
-            inputVatTask(lease, () -> { lease.saveInputVatDefault(review, number); return number; },
+            settingsTask(lease, "inputvatfailed", () -> { lease.saveInputVatDefault(review, number); return number; },
                     saved -> status.setText(text("inputvatsaved") + " " + saved));
         });
     }
 
-    private <T> void inputVatTask(Selection lease, java.util.concurrent.Callable<T> action,
+    private void editVatPeriod() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "vatperiodfailed", lease::vatPeriod, review -> {
+            var picker = new JComboBox<>(new Integer[] {1, 3, 12});
+            picker.setSelectedIndex(-1);
+            if (javax.swing.JOptionPane.showConfirmDialog(this,
+                    new Object[] {text("vatperiodcurrent") + " " + java.util.Objects.toString(review.months(), "–"), picker},
+                    text("vatperiod"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !(picker.getSelectedItem() instanceof Integer months) || !available() || selected != lease) return;
+            settingsTask(lease, "vatperiodfailed", () -> { lease.saveVatPeriod(review, months); return months; },
+                    saved -> status.setText(text("vatperiodsaved") + " " + saved));
+        });
+    }
+
+    private <T> void settingsTask(Selection lease, String failureKey, java.util.concurrent.Callable<T> action,
             java.util.function.Consumer<T> success) {
         busy = true;
         controls();
@@ -753,7 +772,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException failed) {
-                    if (!blocked) status.setText(text("inputvatfailed") + " " + failed.getCause().getMessage());
+                    if (!blocked) status.setText(text(failureKey) + " " + failed.getCause().getMessage());
                 }
             }
         }.execute();
@@ -982,6 +1001,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
         inputVatDefault.setEnabled(companyContact.isEnabled());
+        vatPeriod.setEnabled(companyContact.isEnabled());
         yearDates.setEnabled(active && selected != null && selected.isActive());
         deleteYear.setEnabled(active && selected != null && selected.isActive());
         restoreCopy.setEnabled(active);
