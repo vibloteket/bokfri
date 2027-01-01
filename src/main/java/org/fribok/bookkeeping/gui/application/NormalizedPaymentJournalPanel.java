@@ -46,6 +46,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
     private final JButton reviewPayment = new JButton(text("reviewpayment"));
     private final JButton deletePayment = new JButton(text("deletepayment"));
     private final JButton editPayment = new JButton(text("editpayment"));
+    private final JButton reverseJournal = new JButton(text("reverse"));
     private final JButton bankFee = new JButton(text("bankfee"));
     private final JButton savePayment = new JButton(text("savepayment"));
     private PaymentRegistrationPreview paymentToken;
@@ -94,6 +95,9 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         actions.add(deletePayment);
         actions.add(editPayment);
         actions.add(bankFee);
+        actions.add(reverseJournal);
+        reverseJournal.setName("payment-journal-reverse");
+        reverseJournal.addActionListener(event -> reverseJournal());
         bankFee.setName("payment-registration-bank-fee");
         bankFee.addActionListener(event -> bankFee());
         editPayment.setName("payment-registration-edit");
@@ -241,6 +245,49 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
             return payment.number() + " | " + payment.date() + " | " + oneLine(payment.text())
                     + (value.fee() == null ? "" : " | " + text("bankfeeexisting") + " " + GuiNumbers.display(value.fee().amount()));
         }
+    }
+
+    private void reverseJournal() {
+        if (!available()) return;
+        var lease = selection;
+        var family = (Choice) direction.getSelectedItem();
+        run(() -> lease.paymentReversalSources(family.direction()), sources -> {
+            if (sources.isEmpty()) { status.setText(text("reverseempty")); return; }
+            var chosen = (org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalReversal.Source)
+                    JOptionPane.showInputDialog(this, text("reversechoose"), text("reverse"),
+                            JOptionPane.PLAIN_MESSAGE, null, sources.toArray(), sources.getFirst());
+            if (chosen == null || !available() || selection != lease || direction.getSelectedItem() != family) return;
+            var date = new JTextField(chosen.date().toString());
+            var reason = new JTextField();
+            var form = new JPanel(new GridLayout(2, 2));
+            form.add(new JLabel(text("reversedate"))); form.add(date);
+            form.add(new JLabel(text("reversereason"))); form.add(reason);
+            if (JOptionPane.showConfirmDialog(this, form, text("reverse"), JOptionPane.OK_CANCEL_OPTION)
+                    != JOptionPane.OK_OPTION || !available() || selection != lease || direction.getSelectedItem() != family) return;
+            final LocalDate postingDate;
+            try { postingDate = LocalDate.parse(date.getText().strip()); }
+            catch (DateTimeParseException invalid) { status.setText(text("reversedate")); return; }
+            String explanation = reason.getText().strip();
+            run(() -> lease.previewPaymentReversal(family.direction(), chosen.id(), postingDate, explanation), reviewed -> {
+                var posting = reviewed.details().posting();
+                var summary = new StringBuilder(text("reverseconfirm")).append('\n').append(chosen)
+                        .append(" → ").append(posting.journalNumber()).append(" / ").append(posting.voucherNumber())
+                        .append(" | ").append(posting.to()).append('\n').append(oneLine(reviewed.details().reason())).append('\n');
+                for (var payment : posting.payments()) summary.append(payment.number()).append(" | ")
+                        .append(payment.date()).append(" | ").append(oneLine(payment.text())).append('\n');
+                summary.append('\n').append(text("columns")).append('\n');
+                for (var row : posting.rows()) summary.append(row.account()).append(" | ").append(oneLine(row.project()))
+                        .append(" | ").append(oneLine(row.resultUnit())).append(" | ")
+                        .append(row.debit() == null ? "" : row.debit().stripTrailingZeros().toPlainString()).append(" | ")
+                        .append(row.credit() == null ? "" : row.credit().stripTrailingZeros().toPlainString()).append('\n');
+                var details = new JTextArea(summary.toString(), 16, 62);
+                details.setEditable(false);
+                if (JOptionPane.showConfirmDialog(this, new JScrollPane(details), text("reverse"),
+                        JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
+                        || !available() || selection != lease || direction.getSelectedItem() != family) return;
+                run(() -> lease.confirmPaymentReversal(reviewed), number -> status.setText(text("posted") + " " + number));
+            });
+        });
     }
 
     private void bankFee() {
@@ -471,6 +518,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         deletePayment.setEnabled(active);
         editPayment.setEnabled(active);
         bankFee.setEnabled(active);
+        reverseJournal.setEnabled(active);
     }
 
     @Override public void close() {
