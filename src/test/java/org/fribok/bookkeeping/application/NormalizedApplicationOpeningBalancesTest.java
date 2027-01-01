@@ -102,7 +102,7 @@ class NormalizedApplicationOpeningBalancesTest {
             sql.executeUpdate("INSERT INTO account_plan(accounting_year_id,name,plan_type) "
                     + "SELECT id,'Next','BAS95' FROM accounting_year WHERE legacy_id=13");
             for (String year : List.of("11", "13")) {
-                for (int account : List.of(1930, 2081, 6570)) {
+                for (int account : List.of(1930, 2081, 2099, 6570)) {
                     sql.executeUpdate("INSERT INTO account(accounting_year_id,number,active,project_required,result_unit_required) "
                             + "SELECT id," + account + ",TRUE,FALSE,FALSE FROM accounting_year WHERE legacy_id=" + year);
                 }
@@ -162,6 +162,22 @@ class NormalizedApplicationOpeningBalancesTest {
                 sql.executeUpdate("UPDATE opening_balance SET amount=9850 WHERE accounting_year_id="
                         + "(SELECT id FROM accounting_year WHERE legacy_id=13) AND account_id IN "
                         + "(SELECT id FROM account WHERE number=1930)");
+            }
+            var matchingButUnbalanced = f.snapshot();
+            var refused = assertThrows(SQLException.class, close::reviewYearEnd);
+            assertTrue(refused.getMessage().contains("do not balance"));
+            assertEquals(matchingButUnbalanced, f.snapshot());
+            assertEquals(null, close.postingLockedThrough());
+
+            var commandsForResult = close.vouchers();
+            commandsForResult.post(commandsForResult.preview(new NormalizedManualVoucherCommands.Draft(
+                    end, "Annual result", List.of(
+                            new NormalizedManualVoucherCommands.Row(2099, BigDecimal.ONE, null),
+                            new NormalizedManualVoucherCommands.Row(6570, null, BigDecimal.ONE)))));
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("INSERT INTO opening_balance(accounting_year_id,account_id,amount) "
+                        + "SELECT accounting_year_id,id,1 FROM account WHERE number=2099 AND accounting_year_id="
+                        + "(SELECT id FROM accounting_year WHERE legacy_id=13)");
             }
             close.lockReconciledYear(close.reviewYearEnd(), "Operator");
             assertEquals(end, close.postingLockedThrough());
