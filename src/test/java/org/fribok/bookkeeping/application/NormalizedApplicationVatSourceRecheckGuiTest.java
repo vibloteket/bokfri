@@ -579,9 +579,9 @@ class NormalizedApplicationVatSourceRecheckGuiTest {
                 h.generate();
                 var before = f.snapshot();
                 h.click("record-evidence");
-                await(() -> evidenceDialog() != null);
+                await(() -> evidenceDialog("vatevidencerecord") != null);
                 edt(() -> {
-                    var pane = evidenceDialog();
+                    var pane = evidenceDialog("vatevidencerecord");
                     ((JTextField) find(pane, "vat-evidence-actor")).setText("Reviewer");
                     ((JTextField) find(pane, "vat-evidence-reference")).setText("Archive 27");
                     ((javax.swing.JCheckBox) find(pane, "vat-evidence-coverage")).setSelected(true);
@@ -593,6 +593,21 @@ class NormalizedApplicationVatSourceRecheckGuiTest {
                 assertEquals("Archive 27", claim.reference());
                 assertEquals(List.of(new org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period(FROM, TO)),
                         claim.claimedCoverage());
+                assertTrue(lease.vatEvidenceApprovals().isEmpty());
+                h.generate();
+                h.click("approve-evidence");
+                await(() -> evidenceDialog("vatevidenceapprove") != null);
+                edt(() -> {
+                    var pane = evidenceDialog("vatevidenceapprove");
+                    ((JComboBox<?>) find(pane, "vat-approval-claim")).setSelectedIndex(0);
+                    ((JTextField) find(pane, "vat-approval-actor")).setText("Approver");
+                    pane.setValue(javax.swing.JOptionPane.OK_OPTION);
+                    return null;
+                });
+                h.waitStatus("vatevidenceapproved");
+                var approval = lease.vatEvidenceApprovals().getFirst();
+                assertEquals(claim.id(), approval.evidenceId());
+                assertEquals("Approver", approval.actor());
                 var after = f.snapshot();
                 assertEquals(before.stream().filter(row -> row.startsWith("VOUCHER|") || row.startsWith("VOUCHER_ROW|")).toList(),
                         after.stream().filter(row -> row.startsWith("VOUCHER|") || row.startsWith("VOUCHER_ROW|")).toList());
@@ -601,10 +616,10 @@ class NormalizedApplicationVatSourceRecheckGuiTest {
         }
     }
 
-    private static javax.swing.JOptionPane evidenceDialog() {
+    private static javax.swing.JOptionPane evidenceDialog(String key) {
         for (var window : java.awt.Window.getWindows()) {
             if (window instanceof javax.swing.JDialog dialog && dialog.isShowing()
-                    && dialog.getTitle().equals(text("vatevidencerecord"))) {
+                    && dialog.getTitle().equals(text(key))) {
                 for (var child : dialog.getContentPane().getComponents()) {
                     if (child instanceof javax.swing.JOptionPane pane) return pane;
                 }
