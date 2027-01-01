@@ -31,6 +31,43 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CustomerDocumentGuiSessionTest {
     @Test
+    void reordersOnlyExistingRowKeysAndRejectsStaleOrPrintedDocuments() throws Exception {
+        try (var f = new CustomerCreditGuiFixture(); var docs = session(f, f::open)) {
+            var store = new NormalizedInvoiceStore(f.anchor);
+            var invoice = source(2, false);
+            invoice.getRows().getFirst().setDescription("First");
+            var second = new SSSaleRow();
+            second.setDescription("Second"); second.setQuantity(BigDecimal.ONE);
+            second.setUnitprice(new BigDecimal("13.25")); second.setAccountNr(3010);
+            invoice.getRows().add(second);
+            long id = store.addInvoice(71, invoice);
+            var credit = se.swedsoft.bookkeeping.data.SSCreditInvoice.forPersistence();
+            credit.copyFrom(invoice); credit.setNumber(3); credit.setCreditingNr(2);
+            long creditId = store.addCreditInvoice(71, credit);
+            f.anchor.commit();
+            for (boolean isCredit : List.of(false, true)) {
+                long target = isCredit ? creditId : id;
+                var review = docs.rowOrder(isCredit, target);
+                assertEquals(List.of("First", "Second"), review.rows().stream().map(r -> r.description()).toList());
+                int first = review.rows().get(0).key(), last = review.rows().get(1).key();
+                assertThrows(IllegalArgumentException.class, () -> docs.saveRowOrder(review, List.of(first, first)));
+                docs.saveRowOrder(review, List.of(last, first));
+                assertThrows(IllegalArgumentException.class, () -> docs.saveRowOrder(review, List.of(last, first)));
+                var stored = (isCredit ? store.findCreditInvoice(71, target) : store.findInvoice(71, target)).orElseThrow().document();
+                assertEquals(List.of("Second", "First"), stored.getRows().stream().map(SSSaleRow::getDescription).toList());
+                assertEquals(0, new BigDecimal("13.25").compareTo(stored.getRows().getFirst().getUnitprice()));
+                assertFalse(stored.isEntered());
+            }
+            var reviewed = docs.rowOrder(false, id);
+            var metadata = store.findInvoiceMetadata(71, id).orElseThrow();
+            store.updateInvoiceMetadata(71, id, metadata, new NormalizedInvoiceStore.Metadata(true, null, 0, false));
+            f.anchor.commit();
+            assertThrows(IllegalArgumentException.class, () -> docs.saveRowOrder(reviewed,
+                    reviewed.rows().reversed().stream().map(r -> r.key()).toList()));
+        }
+    }
+
+    @Test
     void onlySuccessfulUnchangedPrintSubmissionMarksInvoiceOrCreditPrinted() throws Exception {
         try (var f = new CustomerCreditGuiFixture(); var docs = session(f, f::open)) {
             var store = new NormalizedInvoiceStore(f.anchor);

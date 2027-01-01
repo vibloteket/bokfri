@@ -291,6 +291,24 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
                 document instanceof se.swedsoft.bookkeeping.data.SSCreditInvoice invoice ? invoice.getCreditingNr() : null, metadata);
     }
 
+    /** Reads a detached document row order in the active company/year. */
+    org.fribok.bookkeeping.service.invoice.NormalizedCustomerRowOrder.Review rowOrder(boolean credit, long id) throws SQLException {
+        var kind = credit ? org.fribok.bookkeeping.service.invoice.NormalizedCustomerReferenceEdit.Kind.CREDIT
+                : org.fribok.bookkeeping.service.invoice.NormalizedCustomerReferenceEdit.Kind.INVOICE;
+        return copyTransactions.run(false, true, sql -> new org.fribok.bookkeeping.service.invoice.NormalizedCustomerRowOrder(sql)
+                .load(company, year, kind, id));
+    }
+
+    /** Saves the confirmed order only in this selection. */
+    void saveRowOrder(org.fribok.bookkeeping.service.invoice.NormalizedCustomerRowOrder.Review review,
+            List<Integer> order) throws SQLException {
+        if (review.company() != company || review.year() != year) throw new SQLException("Företagsvalet har ändrats.");
+        copyTransactions.run(true, true, sql -> {
+            new org.fribok.bookkeeping.service.invoice.NormalizedCustomerRowOrder(sql).save(review, List.copyOf(order));
+            return null;
+        });
+    }
+
     /** Holds a single-use interest invoice review for this exact selection. */
     public final class InterestReview {
         private final org.fribok.bookkeeping.service.invoice.NormalizedInterestInvoice.Review details;
