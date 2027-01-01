@@ -1161,6 +1161,56 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Detached defaults, not text already copied onto documents. */
+        public final class StandardTextReview {
+            private final java.util.Map<se.swedsoft.bookkeeping.data.SSStandardText, String> texts;
+
+            private StandardTextReview(java.util.Map<se.swedsoft.bookkeeping.data.SSStandardText, String> texts) {
+                this.texts = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(texts));
+            }
+
+            public java.util.Map<se.swedsoft.bookkeeping.data.SSStandardText, String> texts() { return texts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public StandardTextReview standardTexts() throws SQLException {
+            return readSelection(connection -> new StandardTextReview(yearAccounting(connection, this, company.id())
+                    .getCurrentCompany().getStandardTexts()));
+        }
+
+        public void saveStandardText(StandardTextReview expected, se.swedsoft.bookkeeping.data.SSStandardText kind,
+                String value) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(kind);
+            if (value != null && value.length() > 16384) throw new IllegalArgumentException("Standard text is too long");
+            writeSelection(true, connection -> {
+                var saved = yearAccounting(connection, this, company.id()).getCurrentCompany().getStandardTexts();
+                if (!Objects.equals(saved.get(kind), expected.texts().get(kind))) {
+                    throw new SQLException("Standard text changed; reload it before saving");
+                }
+                try (var delete = connection.prepareStatement("""
+                        DELETE FROM company_standard_text WHERE text_type=?
+                        AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                        """)) {
+                    delete.setString(1, kind.name());
+                    delete.setInt(2, company.id());
+                    delete.executeUpdate();
+                }
+                if (value != null && !value.isEmpty()) {
+                    try (var insert = connection.prepareStatement("""
+                            INSERT INTO company_standard_text(company_id,text_type,text_value)
+                            SELECT id,?,? FROM company WHERE legacy_id=?
+                            """)) {
+                        insert.setString(1, kind.name());
+                        insert.setString(2, value);
+                        insert.setInt(3, company.id());
+                        if (insert.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                    }
+                }
+                return null;
+            });
+        }
+
         /** Company VAT reporting interval; null or a historical value may be read but not assigned. */
         public final class VatPeriodReview {
             private final Integer months;
