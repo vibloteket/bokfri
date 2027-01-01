@@ -42,7 +42,9 @@ jobs:
         run: |
           mkdir target/native-bin
           export MSYS2_ARG_CONV_EXCL="*"
-          time native-image @packaging/native/bokfri.args -H:ConfigurationFileDirectories=target/native-meta \
+          builder=native-image
+          if [[ $RUNNER_OS == Windows ]]; then builder=native-image.cmd; fi
+          time "$builder" @packaging/native/bokfri.args -H:ConfigurationFileDirectories=target/native-meta \
             -cp target/*-jar-with-dependencies.jar org.fribok.bookkeeping.Launcher -o target/native-bin/bokfri
           du -ah target/native-bin
           echo "Native compilation: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
