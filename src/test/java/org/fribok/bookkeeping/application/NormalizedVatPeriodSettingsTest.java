@@ -18,12 +18,17 @@ class NormalizedVatPeriodSettingsTest {
             var selection = owner.select(71, 11);
             var review = selection.vatPeriod();
             assertNull(review.months());
+            assertTrue(selection.suggestVatDates().isEmpty());
             assertThrows(IllegalArgumentException.class, () -> selection.saveVatPeriod(review, 2));
             selection.saveVatPeriod(review, 3);
             assertEquals(3, selection.vatPeriod().months());
+            var dates = selection.suggestVatDates().orElseThrow();
+            assertEquals("2026-07-01", dates.from().toString());
+            assertEquals("2026-09-30", dates.to().toString());
             assertThrows(IllegalArgumentException.class, () -> selection.saveVatPeriod(review, 12));
             var other = owner.select(72, 12);
             assertEquals(7, other.vatPeriod().months());
+            assertTrue(other.suggestVatDates().isEmpty());
             assertThrows(IllegalArgumentException.class, () -> other.saveVatPeriod(review, 12));
             var after = fixture.snapshot();
             after.put("COMPANY", before.get("COMPANY"));

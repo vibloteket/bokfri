@@ -70,6 +70,8 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
+import org.fribok.bookkeeping.service.vat.VatReportingPeriod;
+
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -1159,6 +1161,20 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
 
         public VatPeriodReview vatPeriod() throws SQLException {
             return readSelection(connection -> new VatPeriodReview(readVatPeriod(connection)));
+        }
+
+        /** Suggests a completed period only when it fits the explicitly selected year. */
+        public java.util.Optional<VatReportingPeriod.Range> suggestVatDates() throws SQLException {
+            return readSelection(connection -> {
+                var months = readVatPeriod(connection);
+                var years = new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader()
+                        .years(connection, company.id()).stream()
+                        .map(y -> new VatReportingPeriod.Range(y.getLocalFrom(), y.getLocalTo())).toList();
+                var selected = new VatReportingPeriod.Range(year.from(), year.to());
+                return VatReportingPeriod.suggest(months,
+                        LocalDate.now(clock.withZone(java.time.ZoneId.of("Europe/Stockholm"))), years)
+                        .filter(range -> VatReportingPeriod.within(range, selected));
+            });
         }
 
         private Integer readVatPeriod(Connection connection) throws SQLException {
