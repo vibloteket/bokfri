@@ -72,6 +72,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 - **Leverantörsregister i skyddat format 3-läge**: Granska ändringar i betalningsuppgifter och förval före sparning. Borttagning kräver separat bekräftelse och spärras om leverantören används av fakturor, inköpsorder eller artiklar (#450).
 
 ### Fixed
+- **Windows-CI**: Format 3-tester stänger HSQLDB även efter återöppning, så att temporära databasfiler inte förblir låsta (#75).
 - **Tal i GUI:t**: Skriv komma eller punkt för decimaler och mellanslag för tusental. Tal visas på svenskt sätt oavsett datorns region, och ogiltig inmatning avvisas utan felaktig omtolkning (#237).
 - **Datum och belopp i PDF**: Räkenskapsschemat och svenska standardrapporter använder svensk beloppsformatering och tydliga datum i gemensamma rapporthuvuden, oberoende av datorns språk (#304).
 - **Paketerad CLI**: Utvecklingsbyggets CLI använder samma separata datamapp som dess grafiska gränssnitt, inte den ordinarie utgåvans datamapp.

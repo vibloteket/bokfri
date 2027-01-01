@@ -2,6 +2,7 @@ package org.fribok.bookkeeping.application;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -40,6 +41,7 @@ class NormalizedMigratedPeriodicTextTest {
             after.put("PERIODIC_INVOICE_INSTANCE", before.get("PERIODIC_INVOICE_INSTANCE"));
             assertEquals(before, after);
         }
+        // Apply shutdown on both connection paths, either of which can reopen the database.
         try (var owner = new NormalizedApplicationOwner(
                 () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
                 NormalizedApplicationOwnerTest.CLOCK)) {
@@ -47,12 +49,13 @@ class NormalizedMigratedPeriodicTextTest {
             var pending = active.previewPeriodicInvoice(id, 1, LocalDate.of(2026, 3, 1));
             assertEquals(newText, pending.snapshot().details().text());
             var created = active.generatePeriodicInvoice(pending);
-            try (var db = DriverManager.getConnection(url + ";ifexists=true", "SA", "");
+            try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "");
                     var query = db.prepareStatement("SELECT invoice_text FROM customer_invoice WHERE id=?")) {
                 query.setLong(1, created.id());
                 try (var row = query.executeQuery()) { assertTrue(row.next()); assertEquals(newText, row.getString(1)); }
             }
         }
+        assertFalse(Files.exists(temp.resolve("periodic-text.lck")), "Reopened periodic database must shut down");
     }
 
     @Test

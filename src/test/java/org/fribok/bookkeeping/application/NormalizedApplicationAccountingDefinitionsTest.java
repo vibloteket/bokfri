@@ -3,6 +3,7 @@ package org.fribok.bookkeeping.application;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -96,9 +97,10 @@ class NormalizedApplicationAccountingDefinitionsTest {
             var foreign = owner.select(72, 12);
             assertThrows(IllegalArgumentException.class, () -> foreign.previewAutoDistribution(review, distribution, trigger));
         }
+        // HSQLDB takes the shutdown setting from the first connection to reopen the database.
         try (var owner = new NormalizedApplicationOwner(
                 () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""), clock);
-                var connection = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+                var connection = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "")) {
             var active = owner.select(71, 11);
             var distribution = active.accountingDefinitions().distributions().getFirst();
             assertEquals(0, distribution.rows().getFirst().percentage().compareTo(new BigDecimal("-50")));
@@ -110,6 +112,7 @@ class NormalizedApplicationAccountingDefinitionsTest {
             assertEquals(0, rows.get(0).getDebet().compareTo(new BigDecimal("100")));
             assertEquals(0, rows.get(1).getCredit().compareTo(new BigDecimal("100")));
         }
+        assertFalse(Files.exists(temp.resolve("distribution.lck")), "Reopened distribution database must shut down");
     }
 
     @Test
@@ -145,7 +148,7 @@ class NormalizedApplicationAccountingDefinitionsTest {
         }
         try (var owner = new NormalizedApplicationOwner(
                 () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""), clock);
-                var connection = DriverManager.getConnection(url + ";ifexists=true", "SA", "")) {
+                var connection = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "")) {
             var active = owner.select(71, 11);
             assertEquals("New description", active.accountingDefinitions().templates().getFirst().description());
             var store = new org.fribok.bookkeeping.dataformat.NormalizedAccountingStore(connection, clock);
@@ -156,6 +159,7 @@ class NormalizedApplicationAccountingDefinitionsTest {
             assertEquals(0, voucher.getRows().getFirst().getDebet().compareTo(new BigDecimal("100")));
             assertEquals(0, voucher.getRows().getLast().getCredit().compareTo(new BigDecimal("100")));
         }
+        assertFalse(Files.exists(temp.resolve("template.lck")), "Reopened template database must shut down");
     }
 
 }
