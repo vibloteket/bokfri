@@ -628,12 +628,23 @@ class BokfriCliTest {
         int firstAccount = accountList.get(0).path("number").asInt();
         int secondAccount = accountList.get(1).path("number").asInt();
 
+        try (var db = DriverManager.getConnection("jdbc:hsqldb:file:" + data.resolve("db/JFSDB")
+                + ";ifexists=true;shutdown=true", "sa", ""); var sql = db.createStatement()) {
+            sql.executeUpdate("UPDATE account SET project_required=TRUE WHERE number=" + firstAccount
+                    + " AND accounting_year_id=(SELECT id FROM accounting_year WHERE legacy_id=" + yearId + ")");
+            sql.executeUpdate("INSERT INTO project(company_id,number,name,concluded) "
+                    + "SELECT id,'CLI-TEST','Local project',FALSE FROM company WHERE legacy_id=" + companyId);
+        }
         Path voucherFile = temporaryDirectory.resolve("normalized-voucher.json");
-        Files.writeString(voucherFile, String.format(
-                "{\"date\":\"%s\",\"description\":\"Normalized voucher\",\"rows\":["
-                        + "{\"account\":%d,\"debit\":100.00},"
-                        + "{\"account\":%d,\"credit\":100.00}]}",
-                yearFrom, firstAccount, secondAccount));
+        var voucherJson = """
+                {"date":"%s","description":"Normalized voucher","rows":[
+                  {"account":%d,"debit":100.00,"project":"%s"},{"account":%d,"credit":100.00}]}
+                """;
+        Files.writeString(voucherFile, voucherJson.formatted(yearFrom, firstAccount, "UNKNOWN", secondAccount));
+        Result invalid = execute(concat(context, "voucher", "validate", "--file", voucherFile.toString()));
+        assertThat(invalid.exitCode()).isNotZero();
+        assertThat(invalid.stderr()).contains("PROJECT_REQUIRED");
+        Files.writeString(voucherFile, voucherJson.formatted(yearFrom, firstAccount, "CLI-TEST", secondAccount));
 
         Result created = execute(concat(context, "voucher", "create", "--file",
                 voucherFile.toString()));

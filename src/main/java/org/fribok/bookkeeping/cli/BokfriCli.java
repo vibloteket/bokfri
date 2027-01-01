@@ -5691,20 +5691,13 @@ public class BokfriCli implements Runnable {
                     runtime.database().init(false);
                 }
                 List<SSVoucher> vouchers = new VoucherSpreadsheetService().read(file);
-                if (runtime.isNormalized()) {
-                    List<SSAccount> accounts = runtime.getAccounts();
-                    for (SSVoucher voucher : vouchers) {
-                        for (SSVoucherRow row : voucher.getRows()) {
-                            row.getAccount(accounts);
-                        }
-                    }
-                }
+                var catalogue = runtime.isNormalized() ? VoucherCatalogue.load(runtime) : null;
                 java.util.Set<Integer> existingNumbers = runtime.getVouchers().stream()
                         .map(SSVoucher::getNumber).collect(java.util.stream.Collectors.toSet());
                 List<SSVoucher> additions = vouchers.stream()
                         .filter(voucher -> !existingNumbers.contains(voucher.getNumber())).toList();
                 List<SSVoucher> invalid = additions.stream()
-                        .filter(voucher -> !VoucherValidator.validate(voucher, year).valid())
+                        .filter(voucher -> !validateVoucher(voucher, year, catalogue).valid())
                         .toList();
                 if (apply && !invalid.isEmpty()) {
                     throw new CliException("VOUCHER_IMPORT_INVALID",
@@ -5873,8 +5866,10 @@ public class BokfriCli implements Runnable {
                 if (!runtime.isNormalized()) {
                     runtime.database().init(false);
                 }
-                SSVoucher voucher = toVoucher(input, runtime);
-                VoucherValidationResult validation = VoucherValidator.validate(voucher, year);
+                var catalogue = VoucherCatalogue.load(runtime);
+                SSVoucher voucher = toVoucher(input, catalogue);
+                VoucherValidationResult validation = validateVoucher(voucher, year,
+                        runtime.isNormalized() ? catalogue : null);
                 Map<String, Object> result = voucherResult(context, company, year, voucher,
                         validation, persist(), runtime.nextVoucherNumber());
                 if (!validation.valid()) {
@@ -6612,27 +6607,36 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    private static SSVoucher toVoucher(VoucherInput input, BokfriRuntime runtime)
-            throws java.sql.SQLException {
+    private record VoucherCatalogue(List<SSAccount> accounts, List<SSNewProject> projects,
+            List<SSNewResultUnit> units) {
+        static VoucherCatalogue load(BokfriRuntime runtime) throws java.sql.SQLException {
+            return new VoucherCatalogue(runtime.getAccounts(), runtime.getProjects(), runtime.getResultUnits());
+        }
+    }
+
+    private static VoucherValidationResult validateVoucher(SSVoucher voucher, SSNewAccountingYear year,
+            VoucherCatalogue catalogue) {
+        return catalogue == null ? VoucherValidator.validate(voucher, year)
+                : VoucherValidator.validate(voucher, year, catalogue.accounts(), catalogue.projects(), catalogue.units());
+    }
+
+    private static SSVoucher toVoucher(VoucherInput input, VoucherCatalogue catalogue) {
         SSVoucher voucher = new SSVoucher(0, input.getDate());
         voucher.setDescription(input.getDescription());
-        List<SSAccount> accounts = runtime.getAccounts();
-        List<SSNewProject> projects = runtime.getProjects();
-        List<SSNewResultUnit> resultUnits = runtime.getResultUnits();
         for (VoucherInput.Row inputRow : input.getRows()) {
             SSVoucherRow row = new SSVoucherRow();
-            row.setAccount(accounts.stream()
+            row.setAccount(catalogue.accounts().stream()
                     .filter(account -> account.getNumber().equals(inputRow.getAccount()))
                     .findFirst().orElse(null));
             row.setDebet(inputRow.getDebit());
             row.setCredit(inputRow.getCredit());
             if (inputRow.getProject() != null) {
-                row.setProject(projects.stream()
+                row.setProject(catalogue.projects().stream()
                         .filter(project -> inputRow.getProject().equals(project.getNumber()))
                         .findFirst().orElse(null));
             }
             if (inputRow.getResultUnit() != null) {
-                row.setResultUnit(resultUnits.stream()
+                row.setResultUnit(catalogue.units().stream()
                         .filter(unit -> inputRow.getResultUnit().equals(unit.getNumber()))
                         .findFirst().orElse(null));
             }
