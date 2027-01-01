@@ -86,6 +86,10 @@ kontrolleras med `bokfri database status`; en äldre databas migreras separat
 med `bokfri database migrate`, som först skapar och verifierar en full backup.
 För explicit normalisering och återställning av kontoplanskatalogen i äldre
 normaliserade databaser, se [dokumentationen för normaliserad lagring](docs/normalized-persistence.md).
+I en befintlig format 3-databas med aktuellt schema visar `bokfri company registration`
+valt företags säte och F-skatt. `--residence Malmö` och `--f-tax true` förhandsgranskar
+ändringar; lägg till `--commit` för att spara. Utelämnade fält ändras inte.
+
 I en befintlig format 3-databas (schema V18 eller senare) listas egna rapporter med
 `bokfri own-report list`. Använd rapportens ID, inte rapportnumret, för att visa
 budget, utfall och avvikelse för valt företag och räkenskapsår:
