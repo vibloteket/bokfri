@@ -98,7 +98,11 @@ class NormalizedApplicationOpeningBalancesTest {
             var fee = new NormalizedManualVoucherCommands.Draft(end, "Bank fee", List.of(
                     new NormalizedManualVoucherCommands.Row(6570, BigDecimal.ONE, null),
                     new NormalizedManualVoucherCommands.Row(1930, null, BigDecimal.ONE)));
+            var reconciled = previous.reviewYearEnd();
+            assertTrue(reconciled.differences().isEmpty());
             previous.vouchers().post(previous.vouchers().preview(fee));
+            assertThrows(SQLException.class, () -> previous.lockReconciledYear(reconciled, "Operator"));
+            assertEquals(null, previous.postingLockedThrough());
             var before = f.snapshot();
             var diff = owner.select(71, 13).reports().openingDifferences().orElseThrow();
             assertEquals(1, diff.size());
@@ -106,9 +110,18 @@ class NormalizedApplicationOpeningBalancesTest {
             assertEquals(0, new BigDecimal("9850").compareTo(diff.getFirst().previousClosing()));
             assertEquals(0, new BigDecimal("9851").compareTo(diff.getFirst().opening()));
             assertEquals(before, f.snapshot());
-            previous = owner.select(71, 11);
-            previous.advancePostingLock(null, end, "Operator");
-            var commands = previous.vouchers();
+            var close = owner.select(71, 11);
+            var unreconciled = close.reviewYearEnd();
+            assertEquals(diff, unreconciled.differences());
+            assertThrows(IllegalArgumentException.class, () -> close.lockReconciledYear(unreconciled, "Operator"));
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=9850 WHERE accounting_year_id="
+                        + "(SELECT id FROM accounting_year WHERE legacy_id=13) AND account_id IN "
+                        + "(SELECT id FROM account WHERE number=1930)");
+            }
+            close.lockReconciledYear(close.reviewYearEnd(), "Operator");
+            assertEquals(end, close.postingLockedThrough());
+            var commands = close.vouchers();
             assertThrows(SQLException.class, () -> commands.post(commands.preview(fee)));
         }
     }

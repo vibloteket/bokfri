@@ -199,6 +199,44 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        public final class YearEndReview {
+            private final LocalDate lockedThrough;
+            private final List<NormalizedFinancialReports.OpeningDifference> differences;
+
+            private YearEndReview(LocalDate lockedThrough, List<NormalizedFinancialReports.OpeningDifference> differences) {
+                this.lockedThrough = lockedThrough;
+                this.differences = List.copyOf(differences);
+            }
+
+            public List<NormalizedFinancialReports.OpeningDifference> differences() { return differences; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the current boundary and reconciles this year with its adjacent successor. */
+        public YearEndReview reviewYearEnd() throws SQLException {
+            if (year.to() == null) throw new SQLException("Selected year has no closing date");
+            return readSelection(connection -> new YearEndReview(
+                    org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.lockedThrough(
+                            connection, postingLockCompany(connection)), reports.successorOpeningDifferences(connection)));
+        }
+
+        /** Locks through year-end only if the balances still reconcile, without changing either year. */
+        public void lockReconciledYear(YearEndReview review, String actor) throws SQLException {
+            if (review.selection() != this || !review.differences().isEmpty()) {
+                throw new IllegalArgumentException("A reconciled review from the selected year is required");
+            }
+            writeSelection(true, connection -> {
+                org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.advance(
+                        connection, postingLockCompany(connection), review.lockedThrough, year.to(), actor, clock);
+                // The lock insert obtains the same company write lock used by ledger writes.
+                // Any failure below rolls back the lock in this transaction.
+                if (!reports.successorOpeningDifferences(connection).isEmpty()) {
+                    throw new SQLException("Year-end balances changed; reconcile and review again");
+                }
+                return null;
+            });
+        }
+
         private long postingLockCompany(Connection connection) throws SQLException {
             try (var query = connection.prepareStatement("""
                     SELECT c.id FROM company c JOIN accounting_year y ON y.company_id=c.id

@@ -753,18 +753,38 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                     && y.getLocalTo().equals(year.getLocalFrom().minusDays(1))).toList();
             if (adjacent.size() != 1) return Optional.empty();
             var previous = adjacent.getFirst();
-            hydrateAccountingYear(new NormalizedAccountingStore(connection, clock), previous);
-            var closing = new java.util.TreeMap<Integer, BigDecimal>();
-            se.swedsoft.bookkeeping.calc.SSBalanceCalculator.getOutBalance(previous,
-                    previous.getVouchers(), previous.getAccountPlan().getAccounts())
-                    .forEach((account, amount) -> closing.put(account.getNumber(), amount));
-            var opening = reader.openingBalances(connection, year.getId());
-            var numbers = new java.util.TreeSet<>(closing.keySet());
-            numbers.addAll(opening.keySet());
-            return Optional.of(numbers.stream().map(number -> new OpeningDifference(number,
-                    closing.getOrDefault(number, BigDecimal.ZERO), opening.getOrDefault(number, BigDecimal.ZERO)))
-                    .filter(row -> row.previousClosing().compareTo(row.opening()) != 0).toList());
+            return Optional.of(compareOpeningBalances(connection, reader, previous, year));
         });
+    }
+
+    /** Requires exactly one adjacent successor for the reconciled year-end lock. */
+    List<OpeningDifference> successorOpeningDifferences(Connection connection) throws SQLException {
+        requireOwnReportYear(connection);
+        var reader = new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader();
+        var years = reader.years(connection, selection.company().id());
+        var year = years.stream().filter(y -> y.getId() == selection.year().id()).findFirst().orElseThrow();
+        var successors = years.stream().filter(y -> !y.getId().equals(year.getId())
+                && y.getLocalFrom() != null && y.getLocalTo() != null
+                && !y.getLocalFrom().isAfter(y.getLocalTo())
+                && year.getLocalTo().equals(y.getLocalFrom().minusDays(1))).toList();
+        if (successors.size() != 1) throw new SQLException("Year-end reconciliation requires one adjacent successor year");
+        return compareOpeningBalances(connection, reader, year, successors.getFirst());
+    }
+
+    private List<OpeningDifference> compareOpeningBalances(Connection connection,
+            org.fribok.bookkeeping.dataformat.NormalizedAccountingReader reader,
+            SSNewAccountingYear previous, SSNewAccountingYear next) throws SQLException {
+        hydrateAccountingYear(new NormalizedAccountingStore(connection, clock), previous);
+        var closing = new java.util.TreeMap<Integer, BigDecimal>();
+        se.swedsoft.bookkeeping.calc.SSBalanceCalculator.getOutBalance(previous,
+                previous.getVouchers(), previous.getAccountPlan().getAccounts())
+                .forEach((account, amount) -> closing.put(account.getNumber(), amount));
+        var opening = reader.openingBalances(connection, next.getId());
+        var numbers = new java.util.TreeSet<>(closing.keySet());
+        numbers.addAll(opening.keySet());
+        return numbers.stream().map(number -> new OpeningDifference(number,
+                closing.getOrDefault(number, BigDecimal.ZERO), opening.getOrDefault(number, BigDecimal.ZERO)))
+                .filter(row -> row.previousClosing().compareTo(row.opening()) != 0).toList();
     }
 
     private <T> T read(Read<T> work) throws SQLException {

@@ -68,6 +68,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton standardText = new JButton(SSBundle.getBundle().getString("companyframe.pages.standardtexts"));
+    private final JButton yearEndLock = new JButton(text("yearendlock"));
     private final JButton postingLock = new JButton(text("postinglock"));
     private final JButton yearDates = new JButton(text("yeardates"));
     private final JButton deleteYear = new JButton(text("yeardelete"));
@@ -244,6 +245,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         deleteCompany.setName("workspace-company-delete");
         deleteCompany.addActionListener(event -> deleteCompany());
         actions.add(yearDates);
+        actions.add(yearEndLock);
+        yearEndLock.setName("workspace-year-end-lock");
+        yearEndLock.addActionListener(event -> lockReconciledYear());
         actions.add(postingLock);
         postingLock.setName("workspace-posting-lock");
         postingLock.addActionListener(event -> advancePostingLock());
@@ -802,6 +806,38 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void lockReconciledYear() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "postinglockfailed", lease::reviewYearEnd, review -> {
+            if (!review.differences().isEmpty()) {
+                var differences = new JTextArea(10, 48);
+                differences.setEditable(false);
+                differences.setText(review.differences().stream()
+                        .map(row -> row.account() + ": UB " + row.previousClosing().toPlainString()
+                                + " / IB " + row.opening().toPlainString())
+                        .collect(java.util.stream.Collectors.joining("\n")));
+                javax.swing.JOptionPane.showMessageDialog(this, new Object[] {
+                        text("yearenddifferences"), new javax.swing.JScrollPane(differences)},
+                        yearEndLock.getText(), javax.swing.JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            var actor = new javax.swing.JTextField(24);
+            actor.setName("year-end-lock-actor");
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {
+                    text("yearendreconciled"), text("postinglockwarning"),
+                    lease.company().name() + " / " + lease.year().to(), text("postinglockactor"), actor},
+                    yearEndLock.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available() || !lease.isActive()) return;
+            String operator = actor.getText().strip();
+            settingsTask(lease, "postinglockfailed", () -> {
+                lease.lockReconciledYear(review, operator);
+                return lease.year().to();
+            }, saved -> status.setText(text("postinglocksaved") + " " + saved));
+        });
+    }
+
     private void advancePostingLock() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1084,6 +1120,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         yearDates.setEnabled(active && selected != null && selected.isActive());
         deleteYear.setEnabled(active && selected != null && selected.isActive());
         postingLock.setEnabled(yearDates.isEnabled());
+        yearEndLock.setEnabled(yearDates.isEnabled());
         restoreCopy.setEnabled(active);
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
