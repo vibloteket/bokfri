@@ -5711,8 +5711,10 @@ public class BokfriCli implements Runnable {
                             invalid.size() + " imported vouchers failed validation");
                 }
                 if (apply) {
-                    for (SSVoucher voucher : additions) {
-                        runtime.addVoucher(voucher);
+                    if (runtime.isNormalized()) {
+                        runtime.addSpreadsheetVouchers(additions);
+                    } else {
+                        for (SSVoucher voucher : additions) runtime.addVoucher(voucher);
                     }
                 }
                 Map<String, Object> result = new LinkedHashMap<>();

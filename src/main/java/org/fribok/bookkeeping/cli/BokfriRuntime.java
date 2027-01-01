@@ -396,6 +396,27 @@ public final class BokfriRuntime implements AutoCloseable {
         database().addVoucher(voucher, false);
     }
 
+    /** Assigns new numbers to a normalized XLSX batch and commits it as one unit. */
+    void addSpreadsheetVouchers(List<SSVoucher> vouchers) throws SQLException {
+        if (!isNormalized()) throw new IllegalStateException("Batch import requires normalized storage");
+        if (vouchers.isEmpty()) return;
+        try {
+            int number = nextVoucherNumber();
+            for (var voucher : vouchers) {
+                voucher.setNumber(number++);
+                normalizedStore.addVoucher(voucher);
+            }
+            connection.commit();
+        } catch (SQLException | RuntimeException failure) {
+            try {
+                connection.rollback();
+            } catch (SQLException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+            }
+            throw failure;
+        }
+    }
+
     /** Lists the customers of the selected company from the active storage. */
     public List<SSCustomer> getCustomers() throws SQLException {
         return isNormalized()
