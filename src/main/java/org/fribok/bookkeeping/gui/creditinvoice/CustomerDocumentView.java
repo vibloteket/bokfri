@@ -39,6 +39,8 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
     private final JButton invoicePrint = new JButton(text("invoiceprint"));
     private final JButton creditPrint = new JButton(text("creditprint"));
     private final JButton interest = new JButton(text("interest"));
+    private final JButton invoiceOrder = new JButton(text("invoiceorder"));
+    private final JButton creditOrder = new JButton(text("creditorder"));
     private boolean copying;
     private final JButton invoiceReferences = new JButton(text("invoicereferences")),
             creditReferences = new JButton(text("creditreferences"));
@@ -82,6 +84,12 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         actions.add(interest);
         actions.add(invoicePrint);
         actions.add(creditPrint);
+        actions.add(invoiceOrder);
+        actions.add(creditOrder);
+        invoiceOrder.setName("invoice-row-order");
+        creditOrder.setName("credit-row-order");
+        invoiceOrder.addActionListener(event -> reorderRows(false));
+        creditOrder.addActionListener(event -> reorderRows(true));
         invoicePrint.setName("invoice-print");
         creditPrint.setName("credit-print");
         invoicePrint.addActionListener(event -> printDocument(false));
@@ -150,8 +158,47 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         creditJournal.setEnabled(active && yearFrom != null && yearTo != null);
         invoiceEdit.setEnabled(active && unbookedSelection(invoiceTable, invoices));
         creditEdit.setEnabled(active && unbookedSelection(creditTable, credits));
+        invoiceOrder.setEnabled(active && !copying && unbookedSelection(invoiceTable, invoices));
+        creditOrder.setEnabled(active && !copying && unbookedSelection(creditTable, credits));
         invoiceReferences.setEnabled(active && unbookedSelection(invoiceTable, invoices));
         creditReferences.setEnabled(active && unbookedSelection(creditTable, credits));
+    }
+
+    private void reorderRows(boolean creditDocument) {
+        var selected = session;
+        var id = selection(creditDocument ? creditTable : invoiceTable, creditDocument ? credits : invoices);
+        if (id == null || closed || copying || !selected.isActive()) return;
+        runDocumentAction(selected, () -> selected.rowOrder(creditDocument, id), reviewed -> {
+            if (reviewed.rows().size() < 2) { status.setText(text("orderempty")); return; }
+            var model = new DefaultListModel<org.fribok.bookkeeping.service.invoice.NormalizedCustomerRowOrder.Row>();
+            model.addAll(reviewed.rows());
+            var list = new JList<>(model);
+            list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            list.setSelectedIndex(0);
+            var up = new JButton(text("orderup"));
+            var down = new JButton(text("orderdown"));
+            up.addActionListener(event -> moveListRow(list, model, -1));
+            down.addActionListener(event -> moveListRow(list, model, 1));
+            var controls = new JPanel();
+            controls.add(up); controls.add(down);
+            var form = new JPanel(new BorderLayout());
+            form.add(new JLabel(text("orderconfirm")), BorderLayout.NORTH);
+            form.add(new JScrollPane(list));
+            form.add(controls, BorderLayout.SOUTH);
+            if (JOptionPane.showConfirmDialog(this, form, text(creditDocument ? "creditorder" : "invoiceorder"),
+                    JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION || closed || selectionChanged(selected)) return;
+            var order = java.util.Collections.list(model.elements()).stream().map(row -> row.key()).toList();
+            if (!order.equals(reviewed.rows().stream().map(row -> row.key()).toList())) {
+                runDocumentAction(selected, () -> { selected.saveRowOrder(reviewed, order); return true; }, ignored -> refresh());
+            }
+        });
+    }
+
+    private static <T> void moveListRow(JList<T> list, DefaultListModel<T> model, int offset) {
+        int from = list.getSelectedIndex(), to = from + offset;
+        if (from < 0 || to < 0 || to >= model.size()) return;
+        model.add(to, model.remove(from));
+        list.setSelectedIndex(to);
     }
 
     private void printDocument(boolean creditDocument) {
