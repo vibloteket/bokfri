@@ -343,7 +343,7 @@ class NormalizedPeriodicRecoveryServiceTest {
             if (!keepV20) {
                 // Simulate V19 in both the physical schema and the history.
                 for (String table : List.of("purchase_receipt_invoice", "purchase_receipt_line", "purchase_receipt", "vat_history_coverage", "vat_history_known_settlement",
-                        "posting_period_lock", "vat_history_approval", "vat_history_evidence", "periodic_invoice_added_state", "periodic_invoice_voucher_row",
+                        "vat_settlement_posting", "posting_period_lock", "vat_history_approval", "vat_history_evidence", "periodic_invoice_added_state", "periodic_invoice_voucher_row",
                         "periodic_invoice_voucher", "periodic_invoice_default_account", "periodic_invoice_address",
                         "periodic_invoice_snapshot")) statement.executeUpdate("DROP TABLE " + table);
                 statement.executeUpdate("DELETE FROM bokfri_schema_history WHERE version>=20");

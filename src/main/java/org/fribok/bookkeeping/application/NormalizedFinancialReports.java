@@ -162,6 +162,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         private final NormalizedFinancialReports issuer;
         private final VatSettlementPreview preview;
         private final SettlementSources sources;
+        private boolean used;
 
         private VatSettlementReview(
                 NormalizedFinancialReports issuer,
@@ -289,6 +290,58 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         return new VatHistoryScenario(
                 List.copyOf(chosen),
                 VatSettlementHistory.inspect(history.scope(), requested, assumptions));
+    }
+
+    /** Called only through the selection's atomic write path after explicit confirmation. */
+    int postVatSettlement(Connection connection, VatSettlementReview review, String actor) throws SQLException {
+        var history = capturedVatHistory(review);
+        if (actor == null || actor.isBlank() || actor.length() > 255) {
+            throw new IllegalArgumentException("Enter the posting operator's name");
+        }
+        if (review.used) throw new SQLException("VAT settlement review was already used");
+        review.used = true;
+        var from = review.preview.report().from();
+        var to = review.preview.report().to();
+        org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.requireOpen(connection, history.yearRow(), from, to);
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM vat_settlement_posting WHERE accounting_year_id=?
+                AND period_first<=? AND period_last>=? FETCH FIRST 1 ROWS ONLY
+                """)) {
+            query.setLong(1, history.yearRow());
+            query.setObject(2, to);
+            query.setObject(3, from);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("VAT period overlaps an existing settlement");
+            }
+        }
+        var fresh = load(connection, true, true);
+        if (!review.sources.equals(fresh.sources()) || !review.preview.equals(settlementPreview(fresh, from, to))) {
+            throw new SQLException("VAT settlement sources changed; review again");
+        }
+        if (!inspectApprovedVatHistory(review).findings().isEmpty()) {
+            throw new SQLException("VAT period has unknown coverage or known settlement overlap");
+        }
+        if (review.preview.rows().isEmpty() || !review.preview.findings().isEmpty() || !review.preview.amountFindings().isEmpty()) {
+            throw new SQLException("VAT settlement has no rows or has unresolved diagnostics");
+        }
+        var voucher = vatService(fresh, from, to).declarationPlan(from, to).voucher();
+        int number = Math.addExact(Math.max(0, Objects.requireNonNullElse(fresh.scope().maximumVoucher(), 0)), 1);
+        voucher.setNumber(number);
+        long id = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(clock)
+                .addVoucher(connection, selection.year().id(), voucher);
+        try (var insert = connection.prepareStatement("""
+                INSERT INTO vat_settlement_posting(accounting_year_id,voucher_id,period_first,period_last,posted_at,posted_by)
+                VALUES(?,?,?,?,?,?)
+                """)) {
+            insert.setLong(1, history.yearRow());
+            insert.setLong(2, id);
+            insert.setObject(3, from);
+            insert.setObject(4, to);
+            insert.setObject(5, java.time.OffsetDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+            insert.setString(6, actor);
+            if (insert.executeUpdate() != 1) throw new SQLException("VAT settlement receipt not saved");
+        }
+        return number;
     }
 
     private static VatSettlementPreview settlementPreview(

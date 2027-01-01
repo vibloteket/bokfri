@@ -356,6 +356,7 @@ public final class NormalizedAccountingWriter {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, voucher.getNumber());
         NormalizedPostingPeriods.requireOpen(connection, yearId, voucherDate(connection, voucherId), voucher.getLocalDate());
+        requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE voucher SET voucher_date=?,description=? WHERE id=?")) {
@@ -381,6 +382,7 @@ public final class NormalizedAccountingWriter {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, number);
         NormalizedPostingPeriods.requireOpen(connection, yearId, voucherDate(connection, voucherId));
+        requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
                 "DELETE FROM voucher_row WHERE voucher_id=?")) {
@@ -391,6 +393,19 @@ public final class NormalizedAccountingWriter {
                 "DELETE FROM voucher WHERE id=?")) {
             statement.setLong(1, voucherId);
             statement.executeUpdate();
+        }
+    }
+
+    /** A settlement voucher can neither be edited nor reversed as a standalone voucher. */
+    public static void requireNoVatSettlement(Connection connection, long voucherId) throws SQLException {
+        try (var tables = connection.getMetaData().getTables(null, "PUBLIC", "VAT_SETTLEMENT_POSTING", null)) {
+            if (!tables.next()) return;
+        }
+        try (var query = connection.prepareStatement("SELECT 1 FROM vat_settlement_posting WHERE voucher_id=?")) {
+            query.setLong(1, voucherId);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("Voucher belongs to a posted VAT settlement");
+            }
         }
     }
 

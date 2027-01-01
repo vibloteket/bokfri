@@ -41,7 +41,7 @@ public final class NormalizedPostingPeriods {
         }
     }
 
-    static void requireOpen(Connection sql, long year, LocalDate... dates) throws SQLException {
+    public static void requireOpen(Connection sql, long year, LocalDate... dates) throws SQLException {
         Long company = null;
         try (var query = sql.prepareStatement("SELECT company_id FROM accounting_year WHERE id=?")) {
             query.setLong(1, year);
