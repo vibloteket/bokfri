@@ -13,6 +13,7 @@ diverging from upstream Fribok after version 2.2-SNAPSHOT.
 ## [Unreleased]
 
 ### Added
+- **Räntefakturautkast i skyddat format 3-läge**: Granska dröjsmålsränta för en entydig, helt slutbetald kundfaktura och skapa ett obokfört utkast utan lagerpåverkan (#458).
 - **Granskade utkastreferenser**: Fyra textfält på obokförda, omarkerat utskrivna kundfakturor och krediter kan granskas och ändras i skyddat GUI utan att belopp, lager eller kopplingar skrivs om. Användaren bekräftar att dokumentet inte har utfärdats (#458).
 - **Kopiera kundkredit i skyddat format 3-läge**: Granska en lagerneutral obokförd kopia som behåller kopplingen till en entydig bokförd faktura och endast skapas inom återstående fordran (#458).
 - **Hypotetisk momshistorik**: Granska valda sparade täckningspåståenden och möjliga överlapp från ett fryst momsunderlag. Inga påståenden godkänns och ingen bokföring eller periodlåsning utförs (#465).

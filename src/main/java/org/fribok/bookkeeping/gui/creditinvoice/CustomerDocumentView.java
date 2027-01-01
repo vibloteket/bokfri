@@ -36,6 +36,7 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
     private final JButton creditCopy = new JButton(text("creditcopy"));
     private final JButton invoicePdf = new JButton(text("invoicepdf"));
     private final JButton creditPdf = new JButton(text("creditpdf"));
+    private final JButton interest = new JButton(text("interest"));
     private boolean copying;
     private final JButton invoiceReferences = new JButton(text("invoicereferences")),
             creditReferences = new JButton(text("creditreferences"));
@@ -76,6 +77,9 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         actions.add(creditCopy);
         actions.add(invoicePdf);
         actions.add(creditPdf);
+        actions.add(interest);
+        interest.setName("invoice-interest");
+        interest.addActionListener(event -> createInterest());
         invoicePdf.setName("invoice-pdf");
         creditPdf.setName("credit-pdf");
         invoicePdf.addActionListener(event -> exportDocument(false));
@@ -124,6 +128,7 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
     private void selectionEnablement() {
         boolean active = !closed && session != null && session.isActive();
         invoicePdf.setEnabled(active && !copying && invoiceTable.getSelectedRow() >= 0);
+        interest.setEnabled(active && !copying && yearTo != null && invoiceTable.getSelectedRow() >= 0);
         creditPdf.setEnabled(active && !copying && creditTable.getSelectedRow() >= 0);
         invoiceCopy.setEnabled(active && !copying && invoiceTable.getSelectedRow() >= 0 && yearTo != null);
         creditCopy.setEnabled(active && !copying && creditTable.getSelectedRow() >= 0 && yearTo != null);
@@ -171,6 +176,47 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
 
     private boolean selectionChanged(CustomerDocumentGuiSession selected) {
         return session != selected || !selected.isActive();
+    }
+
+    private void createInterest() {
+        var selected = session;
+        var id = selection(invoiceTable, invoices);
+        if (!interest.isEnabled() || id == null) return;
+        var input = JOptionPane.showInputDialog(this, text("interestdate"), yearTo.toString());
+        if (input == null || closed || selectionChanged(selected)) return;
+        final java.time.LocalDate date;
+        try { date = java.time.LocalDate.parse(input.strip()); }
+        catch (java.time.format.DateTimeParseException invalid) { status.setText(text("interestdate")); return; }
+        interestWorker(selected, () -> selected.previewInterest(id, date), review -> {
+            var d = review.details();
+            var message = MessageFormat.format(text("interestconfirm"), d.sourceNumber(), d.dueDate(),
+                    d.paidDate(), d.issueDate(), d.principal().stripTrailingZeros().toPlainString(),
+                    d.rate().stripTrailingZeros().toPlainString(), d.interest().toPlainString(),
+                    Objects.toString(d.currency(), ""), d.account());
+            if (JOptionPane.showConfirmDialog(this, message, text("interest"), JOptionPane.OK_CANCEL_OPTION)
+                    == JOptionPane.OK_OPTION && !closed && !selectionChanged(selected)) {
+                interestWorker(selected, () -> selected.confirmInterest(review), number -> refresh());
+            }
+        });
+    }
+
+    private <T> void interestWorker(CustomerDocumentGuiSession selected, java.util.concurrent.Callable<T> work,
+            java.util.function.Consumer<T> success) {
+        copying = true;
+        selectionEnablement();
+        new SwingWorker<T, Void>() {
+            @Override protected T doInBackground() throws Exception { return work.call(); }
+            @Override protected void done() {
+                copying = false;
+                selectionEnablement();
+                if (closed || selectionChanged(selected)) return;
+                try { success.accept(get()); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+                catch (ExecutionException failed) {
+                    status.setText(MessageFormat.format(text("failed"), failed.getCause().getMessage()));
+                }
+            }
+        }.execute();
     }
 
     private void copyInvoice() {
