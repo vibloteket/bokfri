@@ -42,6 +42,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
     private final JButton add = new JButton(text("add"));
     private final JButton remove = new JButton(text("remove"));
     private final JButton preview = new JButton(text("preview"));
+    private final JButton carry = new JButton(text("carry"));
     private final JButton compare = new JButton(text("compare"));
     private final JButton confirm = new JButton(text("confirm"));
     private final JTextArea header = new JTextArea(7, 80);
@@ -74,6 +75,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         remove.setName("opening-remove");
         preview.setName("opening-preview");
         compare.setName("opening-compare");
+        carry.setName("opening-carry");
         confirm.setName("opening-confirm");
         rows.setName("opening-rows");
         header.setName("opening-header");
@@ -98,6 +100,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         add(new JScrollPane(rows));
         JPanel actions = new JPanel();
         actions.add(compare);
+        actions.add(carry);
         actions.add(preview);
         actions.add(confirm);
         JPanel bottom = new JPanel(new BorderLayout());
@@ -108,6 +111,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         add.addActionListener(e -> addEntry());
         remove.addActionListener(e -> removeEntry());
         compare.addActionListener(e -> compare());
+        carry.addActionListener(e -> carryForward());
         preview.addActionListener(e -> preview());
         confirm.addActionListener(e -> confirm());
         account.addActionListener(e -> invalidatePreview());
@@ -172,6 +176,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
     }
 
     private void invalidatePreview() {
+        if (token != null && token.sourceYearId() != null) model.setRowCount(0);
         token = null;
         header.setText("");
         controls();
@@ -269,6 +274,28 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         controls();
     }
 
+    private void carryForward() {
+        if (!available()) return;
+        reset();
+        run(selection.openingBalances()::previewCarryForward, value -> {
+            for (var row : value.plan().balances()) {
+                model.addRow(new Object[] {row.account(), literal(row.description()),
+                        GuiNumbers.format(2, 2).format(row.amount())});
+            }
+            String summary = text("scope") + " " + value.companyId() + " / " + value.yearId()
+                    + " (" + value.startsOn() + " – " + value.endsOn() + ")\n"
+                    + text("carrysource") + " " + value.sourceYearId() + "\n" + text("carrywarning");
+            var adjustment = value.plan().adjustment();
+            if (adjustment != null) {
+                summary += "\n" + text("carryadjustment") + " " + adjustment.account() + ": "
+                        + adjustment.before().toPlainString() + " → " + adjustment.after().toPlainString();
+            }
+            header.setText(summary);
+            token = value;
+            status.setText(text("previewready"));
+        });
+    }
+
     private void preview() {
         if (!available()) {
             return;
@@ -320,7 +347,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
             return;
         }
         var accepted = token;
-        token = null;
+        invalidatePreview();
         var commands = selection.openingBalances();
         run(
                 () -> commands.create(accepted),
@@ -369,6 +396,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
         boolean enabled = available();
         load.setEnabled(enabled);
         compare.setEnabled(enabled);
+        carry.setEnabled(enabled);
         account.setEnabled(enabled);
         amount.setEnabled(enabled);
         add.setEnabled(
@@ -376,7 +404,7 @@ public final class NormalizedOpeningBalancesPanel extends JPanel implements Auto
                         && account.getSelectedIndex() > 0
                         && !amount.getText().isBlank()
                         && entries.size() < 200);
-        remove.setEnabled(enabled && rows.getSelectedRow() >= 0);
+        remove.setEnabled(enabled && rows.getSelectedRow() >= 0 && rows.getSelectedRow() < entries.size());
         preview.setEnabled(enabled && entries.size() >= 2);
         confirm.setEnabled(enabled && token != null);
         rows.setEnabled(enabled);

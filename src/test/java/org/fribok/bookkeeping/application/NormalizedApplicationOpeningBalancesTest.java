@@ -110,12 +110,30 @@ class NormalizedApplicationOpeningBalancesTest {
                         sql.executeUpdate("INSERT INTO account(accounting_year_id,number,active,project_required,result_unit_required) "
                                 + "SELECT id," + account + ",TRUE,FALSE,FALSE FROM accounting_year WHERE legacy_id=" + year);
                     }
-                    sql.executeUpdate("INSERT INTO opening_balance(accounting_year_id,account_id,amount) "
-                            + "SELECT accounting_year_id,id,CASE WHEN number=1930 THEN 9851 ELSE -9851 END FROM account "
-                            + "WHERE accounting_year_id=(SELECT id FROM accounting_year WHERE legacy_id=" + year + ") AND number IN (1930,2081)");
                 }
+                sql.executeUpdate("INSERT INTO opening_balance(accounting_year_id,account_id,amount) "
+                        + "SELECT accounting_year_id,id,CASE WHEN number=1930 THEN 9851 ELSE -9851 END FROM account "
+                        + "WHERE accounting_year_id=(SELECT id FROM accounting_year WHERE legacy_id=11) AND number IN (1930,2081)");
             }
-            assertTrue(owner.select(71, 13).reports().openingDifferences().orElseThrow().isEmpty());
+            var target = owner.select(71, 13);
+            var transfer = target.openingBalances();
+            var beforeTransfer = f.snapshot();
+            var stale = transfer.previewCarryForward();
+            assertEquals(Integer.valueOf(11), stale.sourceYearId());
+            assertEquals(beforeTransfer, f.snapshot());
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=amount*2");
+            }
+            var changed = f.snapshot();
+            assertThrows(SQLException.class, () -> transfer.create(stale));
+            assertEquals(changed, f.snapshot());
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=amount/2");
+            }
+            assertEquals(2, transfer.create(transfer.previewCarryForward()));
+            assertEquals(null, target.postingLockedThrough());
+            assertThrows(SQLException.class, transfer::previewCarryForward);
+            assertTrue(target.reports().openingDifferences().orElseThrow().isEmpty());
             var previous = owner.select(71, 11);
             var fee = new NormalizedManualVoucherCommands.Draft(end, "Bank fee", List.of(
                     new NormalizedManualVoucherCommands.Row(6570, BigDecimal.ONE, null),

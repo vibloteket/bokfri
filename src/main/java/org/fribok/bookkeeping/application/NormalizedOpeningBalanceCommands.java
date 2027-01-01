@@ -37,17 +37,23 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
         private final OpeningBalancePlan plan;
         private final List<List<Object>> snapshot;
         private final String planType;
+        private final Integer sourceYearId;
         private boolean consumed;
 
         private Preview(
                 Draft draft,
                 OpeningBalancePlan plan,
                 List<List<Object>> snapshot,
-                String planType) {
+                String planType, Integer sourceYearId) {
+            this.sourceYearId = sourceYearId;
             this.draft = draft;
             this.plan = plan;
             this.snapshot = snapshot;
             this.planType = planType;
+        }
+
+        public Integer sourceYearId() {
+            return sourceYearId;
         }
 
         public Draft draft() {
@@ -127,8 +133,45 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
                     var context = context(c);
                     requireEmpty(c, context.sqlYear());
                     return new Preview(
-                            draft, validate(c, context, draft), snapshot(c), context.planType());
+                            draft, validate(c, context, draft), snapshot(c), context.planType(), null);
                 });
+    }
+
+    /** Reviews a preliminary transfer into an empty year without closing the predecessor. */
+    public Preview previewCarryForward() throws SQLException {
+        return run(false, c -> {
+            var target = context(c);
+            requireEmpty(c, target.sqlYear());
+            org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.requireOpen(
+                    c, target.sqlYear(), target.year().getLocalFrom());
+            return carryForward(c, target);
+        });
+    }
+
+    private Preview carryForward(Connection c, Context target) throws SQLException {
+        var lastDay = target.year().getLocalFrom().minusDays(1);
+        var predecessors = target.store().getYears().stream()
+                .filter(year -> lastDay.equals(year.getLocalTo()) && year.getLocalFrom() != null
+                        && !year.getLocalFrom().isAfter(lastDay)).toList();
+        if (predecessors.size() != 1) {
+            throw new SQLException("Opening balance transfer requires one adjacent predecessor");
+        }
+        var source = predecessors.getFirst();
+        try (var query = c.prepareStatement("""
+                SELECT p.plan_type FROM account_plan p JOIN accounting_year y ON y.id=p.accounting_year_id
+                WHERE y.legacy_id=?
+                """)) {
+            query.setInt(1, source.getId());
+            try (var result = query.executeQuery()) {
+                if (!result.next() || result.getString(1) == null || SSAccountPlanType.get(result.getString(1)) == null) {
+                    throw new SQLException("Known explicit predecessor account-plan type required");
+                }
+            }
+        }
+        var plan = new OpeningBalanceService(target.store()).carryForward(source, target.year(), false);
+        var draft = new Draft(plan.balances().stream().map(row -> new Entry(row.account(), row.amount())).toList());
+        validate(c, target, draft);
+        return new Preview(draft, plan, snapshot(c), target.planType(), source.getId());
     }
 
     /** Single-use atomic initial insert. Does not call the service's replacement/commit method. */
@@ -152,6 +195,12 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
                         requireEmpty(c, context.sqlYear());
                         if (!preview.snapshot.equals(snapshot(c))) {
                             throw new SQLException("Opening-balance inputs changed; preview again");
+                        }
+                        if (preview.sourceYearId != null) {
+                            var fresh = carryForward(c, context);
+                            if (!Objects.equals(preview.sourceYearId, fresh.sourceYearId) || !preview.plan.equals(fresh.plan)) {
+                                throw new SQLException("Predecessor closing balances changed; preview again");
+                            }
                         }
                         var plan = validate(c, context, preview.draft);
                         try (var insert =
