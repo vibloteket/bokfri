@@ -74,6 +74,28 @@ class NormalizedApplicationOpeningBalancesTest {
     }
 
     @Test
+    void explicitClosingBalanceDoesNotResolveAccountsThroughLegacyGetters() {
+        var year = new se.swedsoft.bookkeeping.data.SSNewAccountingYear();
+        var plan = new se.swedsoft.bookkeeping.data.SSAccountPlan();
+        plan.setType("BAS95");
+        year.setAccountPlan(plan);
+        year.setInBalance(java.util.Map.of());
+        var account = new se.swedsoft.bookkeeping.data.SSAccount(1930);
+        var voucher = new se.swedsoft.bookkeeping.data.SSVoucher(1);
+        var row = new se.swedsoft.bookkeeping.data.SSVoucherRow() {
+            @Override public se.swedsoft.bookkeeping.data.SSAccount getAccount() {
+                throw new AssertionError("Legacy account lookup");
+            }
+        };
+        row.setAccountNr(1930);
+        row.setDebet(BigDecimal.ONE);
+        voucher.addVoucherRow(row);
+        var balances = se.swedsoft.bookkeeping.calc.SSBalanceCalculator.getOutBalance(
+                year, List.of(voucher), List.of(account));
+        assertEquals(BigDecimal.ONE, balances.get(account));
+    }
+
+    @Test
     void detectsBankFeeAfterPreliminaryTransferWithoutChangingOpeningBalances() throws Exception {
         try (var f = new Fixture(); var owner = f.owner();
                 var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
