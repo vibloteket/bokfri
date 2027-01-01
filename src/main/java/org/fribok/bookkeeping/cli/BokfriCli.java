@@ -3608,7 +3608,7 @@ public class BokfriCli implements Runnable {
                         ? planSupplierInvoiceJournal(runtime, from, to) : normalizedPlan.invoicePlan();
                 if (plan.invoices().isEmpty()) throw new CliException("SUPPLIER_INVOICE_JOURNAL_EMPTY",
                         "No unbooked supplier invoices exist in the selected period");
-                Map<String, Object> result = supplierInvoiceJournalDetails(plan);
+                Map<String, Object> result = supplierInvoiceJournalDetails(plan, normalizedPlan == null ? null : runtime.getAccounts());
                 result.put("committed", commit);
                 result.put("selection", selectedContext(context, company, year));
                 if (output != null) {
@@ -3844,8 +3844,9 @@ public class BokfriCli implements Runnable {
                 result.put("journalNumber", plan.journalNumber());
                 result.put("supplierCreditInvoiceNumbers", plan.invoices().stream()
                         .map(SSSupplierCreditInvoice::getNumber).toList());
-                result.put("debitTotal", money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getDebetSum(plan.voucher())));
-                result.put("creditTotal", money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getCreditSum(plan.voucher())));
+                var totals = voucherSummary(plan.voucher(), normalizedPlan == null ? null : runtime.getAccounts());
+                result.put("debitTotal", totals.get("debitTotal"));
+                result.put("creditTotal", totals.get("creditTotal"));
                 result.put("committed", commit);
                 result.put("selection", selectedContext(context, company, year));
                 if (output != null) {
@@ -6715,7 +6716,15 @@ public class BokfriCli implements Runnable {
 
     private static Map<String,Object> supplierInvoiceDetails(SSSupplierInvoice i,BokfriRuntime runtime){Map<String,Object>x=new LinkedHashMap<>();x.put("number",i.getNumber());x.put("date",i.getLocalDate());x.put("dueDate",i.getLocalDueDate());x.put("supplierNumber",i.getSupplierNr());x.put("supplierName",i.getSupplierName());x.put("reference",i.getReferencenumber());x.put("entered",i.isEntered());x.put("net",money(se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath.getNetSum(i)));x.put("vat",money(i.getTaxSum()));x.put("total",money(se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath.getTotalSum(i)));x.put("balance",i.getNumber()==null?null:money(supplierInvoiceBalance(i,runtime)));x.put("rows",i.getRows().stream().map(r->Map.of("description",r.getDescription(),"quantity",r.getQuantity(),"unitPrice",money(r.getUnitprice()),"account",r.getAccountNr())).toList());return x;}
     private static java.math.BigDecimal supplierInvoiceBalance(SSSupplierInvoice invoice,BokfriRuntime runtime){try{if(!runtime.isNormalized())return se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath.getSaldo(invoice);return runtime.supplierInvoiceBalance(invoice);}catch(java.sql.SQLException e){throw new IllegalStateException(e);}}
-    private static Map<String,Object> supplierInvoiceJournalDetails(SupplierInvoiceJournalPlan p){Map<String,Object>x=new LinkedHashMap<>();x.put("journalNumber",p.journalNumber());x.put("invoiceNumbers",p.invoices().stream().map(SSSupplierInvoice::getNumber).toList());x.put("debitTotal",money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getDebetSum(p.voucher())));x.put("creditTotal",money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getCreditSum(p.voucher())));return x;}
+    private static Map<String, Object> supplierInvoiceJournalDetails(SupplierInvoiceJournalPlan plan, List<SSAccount> accounts) {
+        var totals = voucherSummary(plan.voucher(), accounts);
+        var result = new LinkedHashMap<String, Object>();
+        result.put("journalNumber", plan.journalNumber());
+        result.put("invoiceNumbers", plan.invoices().stream().map(SSSupplierInvoice::getNumber).toList());
+        result.put("debitTotal", totals.get("debitTotal"));
+        result.put("creditTotal", totals.get("creditTotal"));
+        return result;
+    }
     private static Map<String,Object> supplierCreditInvoiceDetails(SSSupplierCreditInvoice i,BokfriRuntime r){Map<String,Object>x=supplierInvoiceDetails(i,r);x.put("creditingSupplierInvoiceNumber",i.getCreditingNr());return x;}
 
     private static Map<String, Object> supplierDetails(SSSupplier supplier) {
