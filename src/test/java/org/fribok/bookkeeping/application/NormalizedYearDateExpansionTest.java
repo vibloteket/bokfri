@@ -15,6 +15,20 @@ class NormalizedYearDateExpansionTest {
     private static final LocalDate TO = LocalDate.of(2027, 1, 31);
 
     @Test
+    void lockAddedAfterReviewPreventsChangingFiscalBounds() throws Exception {
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture();
+                var owner = new NormalizedApplicationOwner(fixture::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            var selection = owner.select(71, 11);
+            var review = selection.previewYearDateExpansion(FROM, TO);
+            selection.advancePostingLock(null, selection.year().from(), "Operator");
+            var before = fixture.snapshot();
+            assertThrows(IllegalArgumentException.class, () -> selection.expandYearDates(review));
+            assertThrows(IllegalArgumentException.class, () -> selection.previewYearDateExpansion(FROM, TO));
+            assertEquals(before, fixture.snapshot());
+        }
+    }
+
+    @Test
     void previewIsReadOnlyAndConfirmedExpansionRetiresSelectionAndPersists(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("year-dates");
         var clock = NormalizedApplicationOwnerTest.CLOCK;
