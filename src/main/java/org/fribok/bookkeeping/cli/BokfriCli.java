@@ -5593,8 +5593,10 @@ public class BokfriCli implements Runnable {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 VoucherService service = runtime.isNormalized() ? null : new VoucherService(runtime.database());
+                if (runtime.isNormalized()) runtime.hydrateYear(year);
+                List<SSAccount> accounts = runtime.isNormalized() ? year.getAccounts() : null;
                 List<SSVoucher> listed = runtime.isNormalized()
-                        ? runtime.getVouchers().stream()
+                        ? year.getVouchers().stream()
                                 .sorted(Comparator.comparingInt(SSVoucher::getNumber)).toList()
                         : service.list();
                 java.util.stream.Stream<SSVoucher> filtered = listed.stream()
@@ -5603,15 +5605,16 @@ public class BokfriCli implements Runnable {
                 if (limit != null) {
                     filtered = filtered.limit(limit);
                 }
-                List<Map<String, Object>> vouchers = filtered.map(BokfriCli::voucherSummary).toList();
+                List<Map<String, Object>> vouchers = filtered.map(voucher -> voucherSummary(voucher, accounts)).toList();
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("selection", selectedContext(context, company, year));
                 result.put("count", vouchers.size());
                 result.put("vouchers", vouchers);
                 if (output != null) {
                     List<SSVoucher> selectedVouchers = filteredVouchers(listed, from, to, limit);
-                    SSVoucherListPrinter printer = new SSVoucherListPrinter(
-                            new java.util.ArrayList<>(selectedVouchers));
+                    SSVoucherListPrinter printer = runtime.isNormalized()
+                            ? new SSVoucherListPrinter(new ArrayList<>(selectedVouchers), company, year)
+                            : new SSVoucherListPrinter(new ArrayList<>(selectedVouchers));
                     addPdf(result, exportPdf(printer, output, overwrite));
                 }
                 String text = table(vouchers, "No vouchers found", right("Number", "number"),
