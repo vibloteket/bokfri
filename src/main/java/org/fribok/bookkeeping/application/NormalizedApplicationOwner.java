@@ -1024,7 +1024,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
 
         /** Editable contact settings; legal identity, tax and financial defaults are untouched. */
         public record CompanyContact(String person, String phone, String email, String website,
-                CompanyPostalAddress postalAddress, CompanyPostalAddress deliveryAddress) {}
+                CompanyPostalAddress postalAddress, CompanyPostalAddress deliveryAddress, String phone2, String fax) {}
 
         /** Address fields used by the separately stored postal and delivery addresses. */
         public record CompanyPostalAddress(String name, String line1, String line2, String postalCode,
@@ -1047,20 +1047,24 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             var draft = new CompanyContact(companyText(input.person(), 255), companyText(input.phone(), 255),
                     companyText(input.email(), 1024), companyText(input.website(), 4096),
                     normalizePostalAddress(input.postalAddress()),
-                    normalizePostalAddress(input.deliveryAddress()));
+                    normalizePostalAddress(input.deliveryAddress()),
+                    Objects.equals(expected.contact().phone2(), input.phone2()) ? input.phone2() : companyText(input.phone2(), 255),
+                    Objects.equals(expected.contact().fax(), input.fax()) ? input.fax() : companyText(input.fax(), 255));
             writeSelection(true, connection -> {
                 yearAccounting(connection, this, company.id());
                 if (!expected.contact().equals(readCompanyContact(connection))) {
                     throw new IllegalArgumentException("Företagets kontaktuppgifter har ändrats. Läs in dem igen.");
                 }
                 try (var update = connection.prepareStatement("""
-                        UPDATE company SET contact_person=?,phone=?,email=?,web_address=? WHERE legacy_id=?
+                        UPDATE company SET contact_person=?,phone=?,email=?,web_address=?,phone_2=?,telefax=? WHERE legacy_id=?
                         """)) {
                     update.setString(1, draft.person());
                     update.setString(2, draft.phone());
                     update.setString(3, draft.email());
                     update.setString(4, draft.website());
-                    update.setInt(5, company.id());
+                    update.setString(5, draft.phone2());
+                    update.setString(6, draft.fax());
+                    update.setInt(7, company.id());
                     if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
                 }
                 if (!Objects.equals(expected.contact().postalAddress(), input.postalAddress())) {
@@ -1144,7 +1148,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             try (var query = connection.prepareStatement("""
                     SELECT c.contact_person,c.phone,c.email,c.web_address,a.company_id,a.name,
                            a.address_line_1,a.address_line_2,a.postal_code,a.city,a.country,
-                           d.company_id,d.name,d.address_line_1,d.address_line_2,d.postal_code,d.city,d.country
+                           d.company_id,d.name,d.address_line_1,d.address_line_2,d.postal_code,d.city,d.country,c.phone_2,c.telefax
                     FROM company c LEFT JOIN company_address a ON a.company_id=c.id AND a.address_type='postal'
                     LEFT JOIN company_address d ON d.company_id=c.id AND d.address_type='delivery'
                     WHERE c.legacy_id=?
@@ -1156,7 +1160,8 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                             rows.getString(7), rows.getString(8), rows.getString(9), rows.getString(10), rows.getString(11));
                     var delivery = rows.getObject(12) == null ? null : new CompanyPostalAddress(rows.getString(13),
                             rows.getString(14), rows.getString(15), rows.getString(16), rows.getString(17), rows.getString(18));
-                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4), address, delivery);
+                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4),
+                            address, delivery, rows.getString(19), rows.getString(20));
                 }
             }
         }
