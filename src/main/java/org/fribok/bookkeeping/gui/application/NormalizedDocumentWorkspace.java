@@ -67,6 +67,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton vatPeriod = new JButton(text("vatperiod"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
+    private final JButton registration = new JButton(text("registration"));
     private final JButton paymentDetails = new JButton(text("paymentdetails"));
     private final JButton standardText = new JButton(SSBundle.getBundle().getString("companyframe.pages.standardtexts"));
     private final JButton yearEndLock = new JButton(text("yearendlock"));
@@ -237,6 +238,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         var actions = new JPanel();
         actions.add(createInvoice);
         actions.add(companyContact);
+        actions.add(registration);
+        registration.setName("workspace-company-registration");
+        registration.addActionListener(event -> editCompanyRegistration());
         actions.add(paymentDetails);
         paymentDetails.setName("workspace-company-payment-details");
         paymentDetails.addActionListener(event -> editCompanyPaymentDetails());
@@ -774,6 +778,31 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyRegistration() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "registrationfailed", lease::companyRegistration, review -> {
+            var current = review.registration();
+            var bundle = SSBundle.getBundle();
+            var residence = new javax.swing.JTextField(current.residence(), 26);
+            var label = new JLabel(bundle.getString("companypanel.basic.residence"));
+            label.setLabelFor(residence);
+            var registered = new javax.swing.JCheckBox(bundle.getString("companypanel.basic.taxregistered"),
+                    current.taxRegistered());
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {label, residence, registered},
+                    registration.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            String value = Objects.toString(current.residence(), "").equals(residence.getText())
+                    ? current.residence() : residence.getText();
+            var next = new Selection.CompanyRegistration(value, registered.isSelected());
+            if (next.equals(current)) return;
+            settingsTask(lease, "registrationfailed", () -> {
+                lease.saveCompanyRegistration(review, next);
+                return next;
+            }, saved -> status.setText(text("registrationsaved")));
+        });
+    }
+
     private void editCompanyPaymentDetails() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1159,6 +1188,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reload.setEnabled(active);
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
+        registration.setEnabled(companyContact.isEnabled());
         paymentDetails.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
