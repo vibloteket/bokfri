@@ -919,6 +919,7 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         run(() -> lease.postVatSettlement(review, postedBy), number -> {
             clear();
             status.setText(text("vatposted") + " " + number);
+            firePropertyChange("voucherPosted", null, lease);
         }, false);
     }
 
