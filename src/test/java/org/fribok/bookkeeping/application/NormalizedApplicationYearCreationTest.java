@@ -78,6 +78,38 @@ class NormalizedApplicationYearCreationTest {
     }
 
     @Test
+    void changingTemplateDoesNotChangeHistoricalAccountsAfterReopen(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+        String url = "jdbc:hsqldb:file:" + directory.resolve("JFSDB") + ";shutdown=true";
+        try (var f = new Fixture(true, url);
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            int copiedYear;
+            try (var owner = f.owner()) {
+                var selected = owner.select(71, 11);
+                copiedYear = owner.createYear(owner.previewYear(selected, FROM, TO, f.planId)).id();
+            }
+            try (var c = f.open();
+                    var edit = c.prepareStatement("""
+                            UPDATE account_plan_catalog_account SET description='Updated template'
+                            WHERE plan_legacy_id=? AND number=1910
+                            """)) {
+                edit.setInt(1, f.planId);
+                assertEquals(1, edit.executeUpdate());
+            }
+            try (var owner = f.owner()) {
+                for (int yearId : List.of(11, copiedYear)) {
+                    var historical = owner.select(71, yearId).reports().accounts();
+                    assertEquals(List.of(new NormalizedFinancialReports.Account(1910, "Cash")), historical);
+                }
+                var selected = owner.select(71, copiedYear);
+                var next = owner.createYear(owner.previewYear(selected, FROM.plusYears(1), TO.plusYears(1), f.planId));
+                assertEquals(List.of(new NormalizedFinancialReports.Account(1910, "Updated template")),
+                        owner.select(71, next.id()).reports().accounts());
+            }
+        }
+    }
+
+    @Test
     void invalidDatesOverlapMissingPlanAndUnavailableLeaseNeverWrite() throws Exception {
         try (var f = new Fixture();
                 var owner = f.owner()) {
