@@ -975,12 +975,51 @@ public class BokfriCli implements Runnable {
     }
 
     @Command(mixinStandardHelpOptions = true, name = "year", description = "Inspect, create, and select accounting years",
-            subcommands = {YearList.class, YearUse.class, YearCreate.class,
+            subcommands = {YearList.class, YearUse.class, YearCreate.class, YearPostingLock.class,
                     CliInputSchemas.Year.class})
     static class YearCommand extends CliCommand implements Runnable {
         @CliMetadata.Spec CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A year command is required");
+        }
+    }
+
+    @Command(mixinStandardHelpOptions = true, name = "posting-lock",
+            description = "Show or advance the company-wide format 3 posting lock")
+    static class YearPostingLock implements Callable<Integer> {
+        @CliMetadata.ParentCommand YearCommand command;
+        @Option(names = "--through", description = "Inclusive closing date (YYYY-MM-DD)") java.time.LocalDate through;
+        @Option(names = "--actor", description = "Operator name recorded with the lock") String actor;
+        @Option(names = "--commit", description = "Advance the lock; this cannot be undone") boolean commit;
+
+        @Override public Integer call() {
+            if (commit && (through == null || actor == null || actor.isBlank())) {
+                throw new CliException("POSTING_LOCK_CONFIRMATION_REQUIRED", "Provide --through and --actor with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemDefaultZone())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var current = selection.postingLockedThrough();
+                if (through != null && (selection.year().from() == null || selection.year().to() == null
+                        || through.isBefore(selection.year().from()) || through.isAfter(selection.year().to())
+                        || current != null && !through.isAfter(current))) {
+                    throw new CliException("POSTING_LOCK_DATE_INVALID", "Closing date must advance the lock and be in the selected year");
+                }
+                if (commit) selection.advancePostingLock(current, through, actor);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("previousLockedThrough", current);
+                result.put("proposedLockedThrough", through);
+                result.put("lockedThrough", commit ? through : current);
+                result.put("committed", commit);
+                root.output(result, "Company posting lock through: " + (commit ? through : current)
+                        + (through != null && !commit ? " (preview: " + through + ")" : ""));
+                return 0;
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
         }
     }
 
