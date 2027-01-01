@@ -43,6 +43,19 @@ class BokfriCliPostingLockTest {
         assertTrue(json.readTree(saved.out()).required("committed").booleanValue());
         assertEquals("2026-03-31", json.readTree(run(data).out()).required("lockedThrough").asText());
         assertTrue(run(data, "--through", "2026-03-30").error().contains("POSTING_LOCK_DATE_INVALID"));
+        try (var runtime = BokfriRuntime.open(data)) {
+            var company = runtime.selectCompany(71);
+            runtime.selectYear(company, 11);
+            var open = new se.swedsoft.bookkeeping.data.SSVoucher(1, java.time.LocalDate.of(2026, 4, 1));
+            var closed = new se.swedsoft.bookkeeping.data.SSVoucher(2, java.time.LocalDate.of(2026, 3, 31));
+            var failure = assertThrows(java.sql.SQLException.class, () -> runtime.addSieVouchers(List.of(open, closed)));
+            assertTrue(failure.getMessage().contains("Posting period locked"));
+        }
+        try (var runtime = BokfriRuntime.open(data)) {
+            var company = runtime.selectCompany(71);
+            runtime.selectYear(company, 11);
+            assertTrue(runtime.getVouchers().isEmpty());
+        }
     }
 
     private static Result run(Path data, String... options) {
