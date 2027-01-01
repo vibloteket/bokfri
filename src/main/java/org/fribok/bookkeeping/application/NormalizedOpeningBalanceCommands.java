@@ -147,6 +147,8 @@ public final class NormalizedOpeningBalanceCommands implements AutoCloseable {
                     true,
                     c -> {
                         var context = context(c);
+                        org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.requireOpen(
+                                c, context.sqlYear(), context.year().getLocalFrom());
                         requireEmpty(c, context.sqlYear());
                         if (!preview.snapshot.equals(snapshot(c))) {
                             throw new SQLException("Opening-balance inputs changed; preview again");

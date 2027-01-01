@@ -415,6 +415,13 @@ public final class NormalizedAccountingWriter {
                                        java.util.Map<Integer, java.math.BigDecimal> balances)
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
+        try (var query = connection.prepareStatement("SELECT starts_on FROM accounting_year WHERE id=?")) {
+            query.setLong(1, yearId);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Accounting year not found");
+                NormalizedPostingPeriods.requireOpen(connection, yearId, rows.getObject(1, java.time.LocalDate.class));
+            }
+        }
         try (PreparedStatement statement = connection.prepareStatement(
                 "DELETE FROM opening_balance WHERE accounting_year_id=?")) {
             statement.setLong(1, yearId);
