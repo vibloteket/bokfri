@@ -1087,7 +1087,11 @@ public final class BokfriRuntime implements AutoCloseable {
     public org.fribok.bookkeeping.service.vat.VatService vatService(SSNewAccountingYear year)
             throws SQLException {
         if (isNormalized()) {
-            return new org.fribok.bookkeeping.service.vat.VatService(hydrateYear(year), this::addVoucher);
+            return new org.fribok.bookkeeping.service.vat.VatService(hydrateYear(year), voucher -> {
+                throw new CliException("VAT_SETTLEMENT_APPROVAL_REQUIRED",
+                        "Format 3 VAT settlement posting requires reviewed history and overlap protection. "
+                                + "Preview remains available; no voucher was written.");
+            });
         }
         database().init(false);
         return new org.fribok.bookkeeping.service.vat.VatService(database());
