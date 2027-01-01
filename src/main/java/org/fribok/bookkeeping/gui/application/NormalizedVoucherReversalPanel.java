@@ -250,6 +250,7 @@ public final class NormalizedVoucherReversalPanel extends JPanel implements Auto
                 number -> {
                     reset();
                     status.setText(text("posted") + " " + number);
+                    firePropertyChange("voucherPosted", null, selection);
                 });
     }
 
