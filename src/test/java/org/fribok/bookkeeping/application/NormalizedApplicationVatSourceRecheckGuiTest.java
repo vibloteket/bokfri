@@ -616,6 +616,38 @@ class NormalizedApplicationVatSourceRecheckGuiTest {
         }
     }
 
+    @Test
+    void vatPostingNeedsSeparateConfirmationAndRecordsOperator() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var owner = f.owner()) {
+            prepared(f, owner);
+            var lease = owner.select(71, 11);
+            var period = new org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period(FROM, TO);
+            var claim = lease.recordVatEvidence(lease.reviewVatEvidence(), "Recorder", "Archive", List.of(period), List.of());
+            lease.approveVatEvidence(lease.reviewVatEvidence(), claim.id(), "Reviewer");
+            try (var h = new Host(lease, dir.resolve("unused.pdf"))) {
+                h.generate();
+                var before = f.snapshot();
+                SwingUtilities.invokeLater(() -> h.button("post-vat").doClick());
+                await(() -> evidenceDialog("vatpost") != null);
+                edt(() -> { evidenceDialog("vatpost").setValue(javax.swing.JOptionPane.CANCEL_OPTION); return null; });
+                assertEquals(before, f.snapshot());
+                SwingUtilities.invokeLater(() -> h.button("post-vat").doClick());
+                await(() -> evidenceDialog("vatpost") != null);
+                edt(() -> {
+                    var pane = evidenceDialog("vatpost");
+                    ((JTextField) find(pane, "vat-post-actor")).setText("Posting operator");
+                    pane.setValue(javax.swing.JOptionPane.OK_OPTION);
+                    return null;
+                });
+                h.waitStatus("vatposted");
+                assertTrue(f.snapshot().stream().anyMatch(row -> row.startsWith("VAT_SETTLEMENT_POSTING|")
+                        && row.endsWith("|Posting operator")));
+                assertFalse(edt(() -> h.button("post-vat").isEnabled()));
+            }
+        }
+    }
+
     private static javax.swing.JOptionPane evidenceDialog(String key) {
         for (var window : java.awt.Window.getWindows()) {
             if (window instanceof javax.swing.JDialog dialog && dialog.isShowing()
