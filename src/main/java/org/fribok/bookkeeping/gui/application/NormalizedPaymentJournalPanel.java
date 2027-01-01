@@ -285,7 +285,7 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
                 if (JOptionPane.showConfirmDialog(this, new JScrollPane(details), text("reverse"),
                         JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
                         || !available() || selection != lease || direction.getSelectedItem() != family) return;
-                run(() -> lease.confirmPaymentReversal(reviewed), number -> status.setText(text("posted") + " " + number));
+                run(() -> lease.confirmPaymentReversal(reviewed), number -> voucherPosted(lease, number));
             });
         });
     }
@@ -459,8 +459,12 @@ final class NormalizedPaymentJournalPanel extends JPanel implements AutoCloseabl
         if (!available() || token == null) return;
         var accepted = token;
         var lease = selection;
-        run(() -> lease.postPaymentJournal(accepted), posted ->
-                status.setText(text("posted") + " " + posted.voucherNumber()));
+        run(() -> lease.postPaymentJournal(accepted), posted -> voucherPosted(lease, posted.voucherNumber()));
+    }
+
+    private void voucherPosted(Selection lease, int number) {
+        status.setText(text("posted") + " " + number);
+        firePropertyChange("voucherPosted", null, lease);
     }
 
     private <T> void run(Callable<T> action, Consumer<T> success) {

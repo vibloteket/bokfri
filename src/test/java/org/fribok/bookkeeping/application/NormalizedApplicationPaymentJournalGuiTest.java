@@ -117,8 +117,15 @@ class NormalizedApplicationPaymentJournalGuiTest {
                     edt(() -> { button(frame, "payment-journal-preview").doClick(); return null; });
                     await(() -> button(frame, "payment-journal-post").isEnabled());
                 }
+                var refresh = button(frame, "voucher-register-refresh");
+                var register = (JTable) find(frame, "voucher-register-list");
+                edt(() -> { refresh.doClick(); return null; });
+                await(() -> register.getRowCount() == index && refresh.isEnabled());
                 edt(() -> { button(frame, "payment-journal-post").doClick(); return null; });
                 await(() -> status(frame).equals("Posted voucher " + (index + 1)));
+                assertThat(edt(register::getRowCount)).isZero();
+                edt(() -> { refresh.doClick(); return null; });
+                await(() -> register.getRowCount() == index + 1 && refresh.isEnabled());
             }
         } finally {
             edt(() -> {
