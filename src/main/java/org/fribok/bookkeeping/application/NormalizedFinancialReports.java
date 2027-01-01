@@ -173,6 +173,37 @@ public final class NormalizedFinancialReports implements AutoCloseable {
             this.sources = sources;
         }
 
+        /** Comparison identifier for a separately reviewed CLI preview; not authorization. */
+        public String reviewId() {
+            var digest = new org.fribok.bookkeeping.dataformat.CanonicalFingerprintWriter()
+                    .writeBoundary("VAT posting review v1").writeDate(preview.report().from()).writeDate(preview.report().to());
+            digest.writeBoundary("proposal").writeDate(preview.date()).writeString(preview.description())
+                    .writeDecimal(preview.report().vatToPayOrRefund());
+            for (var box : preview.report().boxes()) {
+                digest.writeBoundary("box").writeInteger(box.number()).writeString(box.vatCodes()).writeDecimal(box.amount());
+            }
+            for (var row : preview.rows()) {
+                digest.writeBoundary("voucher row").writeInteger(row.account()).writeString(row.description())
+                        .writeDecimal(row.debit()).writeDecimal(row.credit()).writeString(row.project()).writeString(row.resultUnit());
+            }
+            for (var row : sources.accounting().rows()) {
+                digest.writeBoundary("accounting");
+                row.forEach(digest::writeString);
+            }
+            for (var evidence : sources.history().evidence()) {
+                digest.writeBoundary("evidence").writeLong(evidence.id()).writeInstant(evidence.recordedAt())
+                        .writeString(evidence.recordedBy()).writeString(evidence.reference());
+                digest.writeBoundary("coverage");
+                evidence.claimedCoverage().forEach(p -> digest.writeDate(p.first()).writeDate(p.last()));
+                digest.writeBoundary("known");
+                evidence.knownSettlements().forEach(p -> digest.writeDate(p.first()).writeDate(p.last()));
+            }
+            for (var approval : sources.approvals()) {
+                digest.writeBoundary("approval").writeLong(approval.evidenceId()).writeInstant(approval.at()).writeString(approval.actor());
+            }
+            return digest.finish();
+        }
+
         /** Returns the original immutable proposal, never a refreshed or authorized plan. */
         public VatSettlementPreview preview() {
             return preview;

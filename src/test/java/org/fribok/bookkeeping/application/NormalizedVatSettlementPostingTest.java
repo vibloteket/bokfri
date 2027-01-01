@@ -11,6 +11,47 @@ import org.junit.jupiter.api.Test;
 
 class NormalizedVatSettlementPostingTest {
     @Test
+    void cliRequiresAnEarlierMatchingPreviewAndPostsThroughTheOwner(@org.junit.jupiter.api.io.TempDir java.nio.file.Path data)
+            throws Exception {
+        var db = java.nio.file.Files.createDirectory(data.resolve("db"));
+        var url = "jdbc:hsqldb:file:" + db.resolve("JFSDB");
+        try (var f = new Fixture(true, url); var owner = f.owner()) {
+            prepared(f, owner);
+            var selection = owner.select(71, 11);
+            var claim = selection.recordVatEvidence(selection.reviewVatEvidence(), "Recorder", "Archive",
+                    List.of(new Period(FROM, TO)), List.of());
+            selection.approveVatEvidence(selection.reviewVatEvidence(), claim.id(), "Reviewer");
+        }
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var id = json.readTree(cli(data, 0)).required("reviewId").asText();
+        assertTrue(cli(data, 1, "--commit", "--actor", "Operator").contains("VAT_SETTLEMENT_REVIEW_REQUIRED"));
+        try (var sql = java.sql.DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "");
+                var statement = sql.createStatement()) {
+            statement.executeUpdate("UPDATE voucher SET description='Changed since preview'");
+        }
+        assertTrue(cli(data, 1, "--commit", "--actor", "Operator", "--review-id", id)
+                .contains("VAT_SETTLEMENT_REVIEW_CHANGED"));
+        var fresh = json.readTree(cli(data, 0)).required("reviewId").asText();
+        assertNotEquals(id, fresh);
+        assertEquals(2, json.readTree(cli(data, 0, "--commit", "--actor", "Operator", "--review-id", fresh))
+                .required("voucherNumber").asInt());
+        assertTrue(cli(data, 1, "--commit", "--actor", "Operator", "--review-id", fresh)
+                .contains("VAT_SETTLEMENT_REVIEW_CHANGED"));
+    }
+
+    private static String cli(java.nio.file.Path data, int expected, String... options) {
+        var args = new java.util.ArrayList<>(List.of("--data-dir", data.toString(), "--company-id", "71", "--year-id", "11",
+                "--format", "json", "vat", "settle", "--reviewed", "--from", FROM.toString(), "--to", TO.toString()));
+        args.addAll(List.of(options));
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args.toArray(String[]::new),
+                new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return code == 0 ? out.toString() : err.toString();
+    }
+
+    @Test
     void settlementAndOverlapProtectionSurviveFileReopen(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)
             throws Exception {
         var url = "jdbc:hsqldb:file:" + temp.resolve("vat");
