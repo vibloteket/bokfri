@@ -28,8 +28,8 @@ public final class NormalizedMigratedPeriodicShift {
         if (source == null || !new NormalizedPeriodicLifecycle(sql, company, year).list().contains(source)) {
             throw invalid("Serien har ändrats. Läs in den igen.");
         }
-        if (source.managed() || source.closed() || days < 1 || days > 3650) {
-            throw invalid("Välj en öppen migrerad serie och 1–3650 dagar framåt.");
+        if (source.managed() || source.closed() || days == 0 || days < -3650 || days > 3650) {
+            throw invalid("Välj en öppen migrerad serie och 1–3650 dagar framåt eller bakåt.");
         }
         try (var query = sql.prepareStatement("""
                 SELECT COUNT(*) FROM periodic_invoice_added_state s
@@ -78,8 +78,12 @@ public final class NormalizedMigratedPeriodicShift {
                     try {
                         var shifted = date.plusDays(days);
                         var shiftedDue = due == null ? null : due.plusDays(days);
-                        if (shifted.getYear() > 9999 || shiftedDue != null && shiftedDue.getYear() > 9999) {
+                        if (shifted.getYear() < 1 || shifted.getYear() > 9999
+                                || shiftedDue != null && (shiftedDue.getYear() < 1 || shiftedDue.getYear() > 9999)) {
                             throw invalid("De nya datumen ligger utanför lagringsintervallet.");
+                        }
+                        if (source.lastIssuedSlot() != null && !shifted.isAfter(source.lastIssuedSlot())) {
+                            throw invalid("Nya schemadatum måste ligga efter senast utgivna delfakturan.");
                         }
                         result.add(new Slot(rows.getInt(1), number, date, due, shifted, shiftedDue));
                     } catch (DateTimeException | ArithmeticException overflow) {
