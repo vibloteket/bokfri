@@ -30,6 +30,42 @@ import javax.swing.SwingUtilities;
 @Tag("integration")
 class NormalizedApplicationVoucherRegisterGuiTest {
     @Test
+    void cliCorrectionLinksAppearInDesktopAfterFileRestart(@org.junit.jupiter.api.io.TempDir java.nio.file.Path data)
+            throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var catalog = java.nio.file.Files.createDirectories(data.resolve("db")).resolve("JFSDB");
+        String url = "jdbc:hsqldb:file:" + catalog;
+        try (var fixture = new Fixture(true, url); var owner = fixture.owner()) {
+            NormalizedApplicationVoucherReversalTest.source(fixture, owner);
+        }
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            assertEquals(0, org.fribok.bookkeeping.cli.BokfriCli.execute(new String[] {
+                "--data-dir", data.toString(), "--company-id", "71", "--year-id", "11", "voucher",
+                "correct", "1", "--date", NormalizedApplicationVoucherReversalTest.DATE.toString(),
+                "--reason", "Duplicate posting", "--commit"
+            }, new java.io.PrintWriter(out), new java.io.PrintWriter(err)), () -> out + "\n" + err);
+            try (var owner = NormalizedFileApplication.openExisting(data, java.time.Clock.systemUTC());
+                 var host = new Host(owner)) {
+                var register = edt(() -> host.workspace.selection().orElseThrow()).voucherRegister();
+                var original = register.byNumber(1);
+                var reversal = register.byNumber(2);
+                host.refresh();
+                assertEquals(2, edt(() -> list(host).getRowCount()));
+                assertEquals(2, edt(() -> list(host).getValueAt(0, 0)));
+                host.open(0);
+                assertTrue(edt(() -> area(host, "header").getText())
+                        .contains(text("corrects") + " : " + original.id() + " / 1"));
+                assertEquals(1, edt(() -> list(host).getValueAt(1, 0)));
+                host.open(1);
+                assertTrue(edt(() -> area(host, "header").getText())
+                        .contains(text("correctedby") + " : " + reversal.id() + " / 2"));
+            }
+        }
+    }
+
+    @Test
     void explicitRefreshSelectionAndOpenShowRawReadOnlyRowsWithoutChangingContextOrSql()
             throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
