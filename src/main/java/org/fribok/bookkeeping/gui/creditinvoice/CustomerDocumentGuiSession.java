@@ -243,6 +243,35 @@ public final class CustomerDocumentGuiSession implements AutoCloseable {
         return snapshot.export(destination);
     }
 
+    /** Holds a single-use interest invoice review for this exact selection. */
+    public final class InterestReview {
+        private final org.fribok.bookkeeping.service.invoice.NormalizedInterestInvoice.Review details;
+        private boolean used;
+        private InterestReview(org.fribok.bookkeeping.service.invoice.NormalizedInterestInvoice.Review details) {
+            this.details = details;
+        }
+        /** Returns the immutable amounts and dates shown before confirmation. */
+        public org.fribok.bookkeeping.service.invoice.NormalizedInterestInvoice.Review details() { return details; }
+        private CustomerDocumentGuiSession session() { return CustomerDocumentGuiSession.this; }
+    }
+
+    /** Reads the proposed interest invoice without changing the source or reserving a number. */
+    public InterestReview previewInterest(long id, LocalDate date) throws SQLException {
+        return copyTransactions.run(false, true, sql -> new InterestReview(
+                new org.fribok.bookkeeping.service.invoice.NormalizedInterestInvoice(sql).preview(company, year, id, date)));
+    }
+
+    /** Creates the draft and marks the source in the same commit, once per review. */
+    public int confirmInterest(InterestReview review) throws SQLException {
+        requireActive();
+        if (review.session() != this) throw new IllegalArgumentException("Företagsvalet har ändrats.");
+        return copyTransactions.run(true, true, sql -> {
+            if (review.used) throw new IllegalArgumentException("Förhandsgranskningen har redan använts.");
+            review.used = true;
+            return new org.fribok.bookkeeping.service.invoice.NormalizedInterestInvoice(sql).confirm(review.details());
+        });
+    }
+
     /** Selection-bound approval of a detached, stock-neutral invoice copy. */
     public final class InvoiceCopyReview {
         private final long id;
