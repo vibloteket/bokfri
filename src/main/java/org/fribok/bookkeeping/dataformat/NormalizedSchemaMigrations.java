@@ -33,7 +33,8 @@ public final class NormalizedSchemaMigrations {
             "/db/normalized/V25__link_receipt_invoice_drafts.sql",
             "/db/normalized/V26__link_stock_corrections.sql",
             "/db/normalized/V27__guard_periodic_lifecycle.sql",
-            "/db/normalized/V28__link_payment_journals.sql");
+            "/db/normalized/V28__link_payment_journals.sql",
+            "/db/normalized/V29__approve_vat_history_claims.sql");
 
     private NormalizedSchemaMigrations() {}
 
