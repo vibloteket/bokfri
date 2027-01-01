@@ -34,7 +34,6 @@ import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.service.report.NormalizedOwnReportCalculation;
 import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
-import se.swedsoft.bookkeeping.print.ReportService;
 import se.swedsoft.bookkeeping.util.SSException;
 
 final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
@@ -189,32 +188,14 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException(target.toString());
         }
-        var rendered = pdf.render();
         Files.createDirectories(target.getParent());
-        Path staged = Files.createTempFile(target.getParent(), ".bokfri-own-report-", ".part");
         try {
-            new ReportService().exportPdf(rendered, staged, true);
-            // As for displayed report snapshots, a hard link publishes a complete file without clobbering.
-            try {
-                Files.createLink(target, staged);
-            } catch (UnsupportedOperationException exception) {
-                throw new IOException("PDF destination must support hard links", exception);
-            }
-        } catch (IOException | RuntimeException | Error failure) {
-            try {
-                Files.deleteIfExists(staged);
-            } catch (IOException cleanup) {
-                failure.addSuppressed(cleanup);
-            }
-            throw failure;
+            return pdf.export(target);
+        } catch (net.sf.jasperreports.engine.JRException exception) {
+            throw new IOException("Could not export PDF to " + target, exception);
+        } catch (UnsupportedOperationException exception) {
+            throw new IOException("PDF destination must support hard links", exception);
         }
-        try {
-            Files.deleteIfExists(staged);
-        } catch (IOException cleanup) {
-            org.slf4j.LoggerFactory.getLogger(OwnReportCommand.class)
-                    .warn("PDF published but temporary-file cleanup failed: {}", staged, cleanup);
-        }
-        return target;
     }
 
     private static String decimal(Map<Integer, BigDecimal> amounts, int account) {
