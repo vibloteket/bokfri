@@ -74,6 +74,25 @@ class NormalizedApplicationOpeningBalancesTest {
     }
 
     @Test
+    void lockAddedAfterReviewPreventsBothDesktopAndDirectOpeningBalanceWrites() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner()) {
+            accounts(f);
+            var lease = owner.select(71, 11);
+            var commands = lease.openingBalances();
+            var review = commands.preview(draft());
+            lease.advancePostingLock(null, lease.year().from(), "Operator");
+            assertThrows(SQLException.class, () -> commands.create(review));
+            try (var sql = f.open()) {
+                sql.setAutoCommit(false);
+                var writer = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(java.time.Clock.systemUTC());
+                assertThrows(SQLException.class, () -> writer.replaceOpeningBalances(sql, 11, java.util.Map.of()));
+                sql.rollback();
+            }
+            assertEquals(0, count(f, 11));
+        }
+    }
+
+    @Test
     void
             cataloguePreviewAndAtomicInitialInsertPreserveEveryOldRowAndReopenInReportsWithoutLegacySql()
                     throws Exception {
