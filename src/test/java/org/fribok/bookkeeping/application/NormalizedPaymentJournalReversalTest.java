@@ -18,6 +18,56 @@ import org.junit.jupiter.api.io.TempDir;
 
 class NormalizedPaymentJournalReversalTest {
     @Test
+    void incompleteAndUnlinkedJournalsAreNotReconstructedAfterReopen(@TempDir Path temp) throws Exception {
+        var date = LocalDate.of(2026, 3, 10);
+        var clock = NormalizedApplicationOwnerTest.CLOCK;
+        String url = "jdbc:hsqldb:file:" + temp.resolve("unlinked-payments");
+        long incomingSource;
+        long outgoingSource;
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(url);
+                var owner = new NormalizedApplicationOwner(f::open, clock)) {
+            NormalizedPaymentBankFeeTest.prepare(f);
+            var active = owner.select(71, 11);
+            for (var direction : NormalizedPaymentJournalService.Direction.values()) {
+                var draft = new NormalizedPaymentRegistrationService.Draft(
+                        NormalizedPaymentRegistrationService.Direction.valueOf(direction.name()), date, "Settlement",
+                        List.of(new NormalizedPaymentRegistrationService.Allocation(
+                                direction == NormalizedPaymentJournalService.Direction.IN ? f.customer : f.supplier,
+                                new BigDecimal("40.00"), null)));
+                active.registerPayment(active.previewPayment(draft));
+                active.registerPayment(active.previewPayment(draft));
+                active.postPaymentJournal(active.previewPaymentJournal(direction, date, date));
+            }
+            incomingSource = active.paymentReversalSources(NormalizedPaymentJournalService.Direction.IN).getFirst().id();
+            outgoingSource = active.paymentReversalSources(NormalizedPaymentJournalService.Direction.OUT).getFirst().id();
+            try (var sql = f.anchor.createStatement()) {
+                assertEquals(1, sql.executeUpdate("DELETE FROM inpayment_journal_link WHERE inpayment_id="
+                        + "(SELECT MIN(inpayment_id) FROM inpayment_journal_link)"));
+                assertEquals(2, sql.executeUpdate("DELETE FROM outpayment_journal_link"));
+            }
+            f.anchor.commit();
+        }
+        try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "")) {
+            var service = new org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalReversal(db, clock, 71, 11);
+            var in = NormalizedPaymentJournalService.Direction.IN;
+            var out = NormalizedPaymentJournalService.Direction.OUT;
+            assertEquals(incomingSource, service.sources(in).getFirst().id());
+            assertTrue(service.sources(out).isEmpty());
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.preview(in, incomingSource, date.plusDays(1), "Incomplete links"));
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.preview(out, outgoingSource, date.plusDays(1), "No history link"));
+            var expected = new BigDecimal("80");
+            assertEquals(0, expected.compareTo(new NormalizedInvoiceStore(db).inpaymentSum(71, 1)));
+            assertEquals(0, expected.compareTo(new NormalizedOutpaymentStore(db).outpaymentSum(71, 1)));
+            try (var sql = db.createStatement(); var rows = sql.executeQuery("SELECT COUNT(*) FROM voucher")) {
+                assertTrue(rows.next());
+                assertEquals(2, rows.getInt(1));
+            }
+        }
+    }
+
+    @Test
     void counterJournalsRestoreBothBalancesAfterRestartAndLateFailureRollsBack(@TempDir Path temp) throws Exception {
         var date = LocalDate.of(2026, 3, 10);
         var correction = date.plusDays(1);
