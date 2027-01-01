@@ -4114,7 +4114,7 @@ public class BokfriCli implements Runnable {
                     throw new CliException("INVOICE_JOURNAL_EMPTY",
                             "No unbooked invoices exist in the selected period");
                 }
-                Map<String, Object> result = invoiceJournalDetails(plan);
+                Map<String, Object> result = invoiceJournalDetails(plan, normalizedPlan == null ? null : runtime.getAccounts());
                 result.put("committed", commit);
                 result.put("selection", selectedContext(context, company, year));
                 if (output != null) {
@@ -4150,8 +4150,8 @@ public class BokfriCli implements Runnable {
                                 + result.get("voucherNumber") + " for " + plan.invoices().size() + " invoices"
                         : "Invoice journal " + plan.journalNumber() + " preview\nInvoices: "
                                 + plan.invoices().size() + "\nDebit: "
-                                + money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getDebetSum(plan.voucher()))
-                                + "\nCredit: " + money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getCreditSum(plan.voucher()))
+                                + result.get("debitTotal")
+                                + "\nCredit: " + result.get("creditTotal")
                                 + "\nNo changes written");
                 return 0;
             } catch (org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService.EmptyJournalException exception) {
@@ -7006,15 +7006,16 @@ public class BokfriCli implements Runnable {
                 runtime.compressVoucher(combined));
     }
 
-    private static Map<String, Object> invoiceJournalDetails(InvoiceJournalPlan plan) {
+    private static Map<String, Object> invoiceJournalDetails(InvoiceJournalPlan plan, List<SSAccount> accounts) {
+        var totals = voucherSummary(plan.voucher(), accounts);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("journalNumber", plan.journalNumber());
         result.put("from", plan.from());
         result.put("to", plan.to());
         result.put("invoiceNumbers", plan.invoices().stream().map(SSInvoice::getNumber).toList());
         result.put("invoiceCount", plan.invoices().size());
-        result.put("debitTotal", money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getDebetSum(plan.voucher())));
-        result.put("creditTotal", money(se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getCreditSum(plan.voucher())));
+        result.put("debitTotal", totals.get("debitTotal"));
+        result.put("creditTotal", totals.get("creditTotal"));
         result.put("voucherRows", plan.voucher().getRows().stream().map(row -> {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("account", row.getAccountNr());
