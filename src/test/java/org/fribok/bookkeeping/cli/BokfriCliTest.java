@@ -2419,6 +2419,8 @@ class BokfriCliTest {
 
         JsonNode invoiceJournal = checkedJson(context, "supplier-invoice", "journal",
                 "--from", yearFrom, "--to", yearFrom, "--commit");
+        assertThat(invoiceJournal.required("debitTotal").asText()).isEqualTo("250.00");
+        assertThat(invoiceJournal.required("creditTotal").asText()).isEqualTo("250.00");
         Path payment = Files.writeString(temporaryDirectory.resolve("supplier-payment.json"), """
                 {"date":"%s","text":"Partial payment","rows":[{"invoiceNumber":%d,"amount":25}]}
                 """.formatted(yearFrom, invoiceNumber));
@@ -2480,6 +2482,8 @@ class BokfriCliTest {
         assertThat(duplicate.stderr()).contains("SUPPLIER_CREDIT_INVOICE_INVALID", "remaining invoice balance");
         JsonNode creditJournal = checkedJson(context, "supplier-credit-invoice", "journal",
                 "--from", yearFrom, "--to", yearFrom, "--commit");
+        assertThat(creditJournal.required("debitTotal").asText()).isEqualTo("225.00");
+        assertThat(creditJournal.required("creditTotal").asText()).isEqualTo("225.00");
         assertThat(creditJournal.required("supplierCreditInvoiceNumbers").get(0).asInt()).isEqualTo(creditNumber);
         JsonNode persistedCredit = checkedJson(context, "supplier-credit-invoice", "show", Integer.toString(creditNumber));
         assertThat(persistedCredit.required("entered").asBoolean()).isTrue();
