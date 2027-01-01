@@ -31,6 +31,47 @@ import javax.swing.SwingUtilities;
 @Tag("integration")
 class NormalizedApplicationManualVoucherGuiTest {
     @Test
+    void explicitAdjustmentPreservesTheOriginalAndLinksBothVouchers() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var host = new Host(f)) {
+            var selection = edt(() -> host.workspace.selection().orElseThrow());
+            host.preview();
+            click(host.frame, "voucher-create-post");
+            host.posted();
+            var register = selection.voucherRegister();
+            long originalId = register.byNumber(1).id();
+            var before = register.detail(originalId).rows();
+            host.fill();
+            edt(() -> {
+                field(host.frame, "voucher-create-correction-source").setText("1");
+                table(host.frame).setValueAt("5.00", 0, 1);
+                table(host.frame).setValueAt("5.00", 1, 2);
+                return null;
+            });
+            click(host.frame, "voucher-create-preview");
+            await(() -> button(host.frame, "voucher-create-post").isEnabled());
+            assertTrue(edt(() -> status(host.frame).getText().contains("Linked adjustment")));
+            assertEquals(1, NormalizedApplicationManualVoucherTest.count(f, 11));
+            edt(() -> {
+                field(host.frame, "voucher-create-correction-source").setText("2");
+                assertFalse(button(host.frame, "voucher-create-post").isEnabled());
+                field(host.frame, "voucher-create-correction-source").setText("1");
+                return null;
+            });
+            click(host.frame, "voucher-create-preview");
+            await(() -> button(host.frame, "voucher-create-post").isEnabled());
+            click(host.frame, "voucher-create-post");
+            host.posted();
+            var corrected = register.detail(originalId);
+            assertEquals(before, corrected.rows());
+            assertEquals(2, corrected.header().correctedByNumber());
+            var adjustment = register.detail(register.byNumber(2).id());
+            assertEquals(originalId, adjustment.header().correctsId());
+            assertEquals(0, java.math.BigDecimal.valueOf(5).compareTo(adjustment.rows().getFirst().debit()));
+        }
+    }
+
+    @Test
     void explicitRowsPreviewAndPostPreserveContextAndClearDraftWithoutDuplicateRetry()
             throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());

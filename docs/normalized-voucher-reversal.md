@@ -88,3 +88,8 @@ as a replacement for the original. Omit `--file` for an exact reversal. Preview 
 default; use `--format json` to inspect original rows, proposed rows and net debit by
 account, and `--commit` to post. Both modes use the same source eligibility and atomic
 linking rules. The desktop reversal editor still only generates exact reversals.
+
+In the desktop manual voucher tab, enter the original voucher number in the optional
+adjustment field and supply the new rows. Preview shows both the unchanged original and
+the new rows. Changing the original number or any draft field invalidates confirmation.
+The separate reversal tab still creates exact reversals only.

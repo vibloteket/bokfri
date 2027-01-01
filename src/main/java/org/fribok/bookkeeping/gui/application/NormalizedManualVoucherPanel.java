@@ -3,7 +3,6 @@ package org.fribok.bookkeeping.gui.application;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Account;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Draft;
-import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Preview;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Project;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Row;
 import org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Unit;
@@ -115,7 +114,8 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
             };
     private final JTable rows = new JTable(model);
     private Selection selection;
-    private Preview token;
+    private Callable<Integer> token;
+    private final JTextField correctionSource = new JTextField();
     private boolean busy;
     private boolean hostAvailable = true;
     private boolean closed;
@@ -129,6 +129,7 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         date.setName("voucher-create-date");
         description.setName("voucher-create-description");
         rows.setName("voucher-create-rows");
+        correctionSource.setName("voucher-create-correction-source");
         accounts.setName("voucher-create-account");
         projects.setName("voucher-create-project");
         units.setName("voucher-create-unit");
@@ -143,11 +144,13 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         status.setEditable(false);
         status.setLineWrap(true);
         status.setWrapStyleWord(true);
-        JPanel fields = new JPanel(new GridLayout(2, 2, 8, 8));
+        JPanel fields = new JPanel(new GridLayout(2, 3, 8, 8));
         fields.add(new JLabel(text("date")));
         fields.add(new JLabel(text("description")));
+        fields.add(new JLabel(text("correctionsource")));
         fields.add(date);
         fields.add(description);
+        fields.add(correctionSource);
         JPanel actions = new JPanel();
         actions.add(load);
         actions.add(add);
@@ -200,6 +203,7 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
                     }
                 };
         date.getDocument().addDocumentListener(edits);
+        correctionSource.getDocument().addDocumentListener(edits);
         description.getDocument().addDocumentListener(edits);
         load.addActionListener(event -> load());
         add.addActionListener(
@@ -253,6 +257,7 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
     private void reset() {
         if (rows.isEditing()) rows.getCellEditor().cancelCellEditing();
         date.setText("");
+        correctionSource.setText("");
         description.setText("");
         model.setRowCount(0);
         for (int index = 0; index < 2; index++) {
@@ -499,70 +504,34 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         try {
             var first = LocalDate.parse(date.getText().trim());
             var input = new ArrayList<Row>();
-            for (int index = 0; index < model.getRowCount(); index++) {
-                var choice = model.getValueAt(index, 0);
-                if (!(choice instanceof Choice value) || value.value() == null) {
-                    throw new IllegalArgumentException(text("chooseactiveaccount"));
-                }
-                input.add(
-                        new Row(
-                                value.value().number(),
-                                amount(model.getValueAt(index, 1)),
-                                amount(model.getValueAt(index, 2)),
-                                projectKey(model.getValueAt(index, 3)),
-                                unitKey(model.getValueAt(index, 4))));
-            }
+            for (int index = 0; index < model.getRowCount(); index++) input.add(draftRow(index));
             var draft = new Draft(first, description.getText(), input);
             var commands = selection.vouchers();
-            run(
-                    () -> commands.preview(draft),
-                    value -> {
-                        token = value;
-                        StringBuilder summary = new StringBuilder(text("dimensionsummary"));
-                        summary.append("\n")
-                                .append(value.companyId())
-                                .append(" / ")
-                                .append(value.yearId())
-                                .append(" / ")
-                                .append(value.number())
-                                .append("\n")
-                                .append(value.draft().date())
-                                .append(" : ")
-                                .append(literal(value.draft().description()));
-                        for (var row : value.draft().rows()) {
-                            summary.append("\n")
-                                    .append(row.account())
-                                    .append(" ")
-                                    .append(
-                                            literal(
-                                                    value.accounts().stream()
-                                                            .filter(
-                                                                    account ->
-                                                                            account.number()
-                                                                                    == row
-                                                                                            .account())
-                                                            .findFirst()
-                                                            .orElseThrow()
-                                                            .description()))
-                                    .append(" : ")
-                                    .append(money(row.debit()))
-                                    .append(" / ")
-                                    .append(money(row.credit()));
-                            summary.append("\n")
-                                    .append(text("project"))
-                                    .append(" : ")
-                                    .append(projectLabel(value, row.project()));
-                            summary.append("\n")
-                                    .append(text("unit"))
-                                    .append(" : ")
-                                    .append(unitLabel(value, row.unit()));
-                        }
-                        summary.append("\n")
-                                .append(text("total"))
-                                .append(" ")
-                                .append(money(value.total()));
-                        status.setText(summary.toString());
-                    });
+            String source = correctionSource.getText().strip();
+            if (source.isEmpty()) {
+                run(() -> commands.preview(draft), value -> {
+                    token = () -> commands.post(value);
+                    showPreview(text("dimensionsummary"), value.companyId(), value.yearId(), value.number(),
+                            value.draft(), value.accounts(), value.projects(), value.units(), value.total());
+                });
+            } else {
+                int number = Integer.parseInt(source);
+                var register = selection.voucherRegister();
+                run(() -> commands.previewAdjustment(register.byNumber(number).id(), draft), value -> {
+                    var original = value.source();
+                    var summary = new StringBuilder(text("adjustmentsummary")).append("\n")
+                            .append(original.number()).append(" / ").append(original.date()).append(" : ")
+                            .append(literal(original.description()));
+                    for (var row : original.rows()) {
+                        summary.append("\n").append(row.account()).append(" : ")
+                                .append(String.valueOf(row.debit())).append(" / ").append(String.valueOf(row.credit()))
+                                .append(" | ").append(literal(row.project())).append(" / ").append(literal(row.unit()));
+                    }
+                    token = () -> commands.postReversal(value);
+                    showPreview(summary + "\n" + text("adjustmentrows"), value.companyId(), value.yearId(),
+                            value.number(), value.draft(), value.accounts(), value.projects(), value.units(), value.total());
+                });
+            }
         } catch (IllegalArgumentException | java.time.format.DateTimeParseException failure) {
             token = null;
             status.setText(text("failed") + " " + failure.getMessage());
@@ -570,13 +539,28 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         }
     }
 
+    private void showPreview(String title, int company, int year, int number, Draft draft,
+            java.util.List<Account> accountList, java.util.List<Project> projectList,
+            java.util.List<Unit> unitList, BigDecimal total) {
+        var summary = new StringBuilder(title).append("\n").append(company).append(" / ")
+                .append(year).append(" / ").append(number).append("\n").append(draft.date())
+                .append(" : ").append(literal(draft.description()));
+        for (var row : draft.rows()) {
+            var account = accountList.stream().filter(a -> a.number() == row.account()).findFirst().orElseThrow();
+            summary.append("\n").append(row.account()).append(" ").append(literal(account.description()))
+                    .append(" : ").append(money(row.debit())).append(" / ").append(money(row.credit()))
+                    .append("\n").append(text("project")).append(" : ").append(projectLabel(projectList, row.project()))
+                    .append("\n").append(text("unit")).append(" : ").append(unitLabel(unitList, row.unit()));
+        }
+        status.setText(summary.append("\n").append(text("total")).append(" ").append(money(total)).toString());
+    }
+
     private void post() {
         if (!available() || token == null) return;
         var accepted = token;
         token = null;
-        var commands = selection.vouchers();
         run(
-                () -> commands.post(accepted),
+                accepted,
                 number -> {
                     reset();
                     status.setText(text("posted") + " " + number);
@@ -620,6 +604,7 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
     private void controls() {
         boolean enabled = available();
         date.setEnabled(enabled);
+        correctionSource.setEnabled(enabled);
         description.setEnabled(enabled);
         rows.setEnabled(enabled);
         accounts.setEnabled(enabled);
@@ -638,20 +623,20 @@ public final class NormalizedManualVoucherPanel extends JPanel implements AutoCl
         post.setEnabled(enabled && token != null);
     }
 
-    private static String projectLabel(Preview preview, String key) {
+    private static String projectLabel(java.util.List<Project> projects, String key) {
         if (key == null) return text("nodimension");
         var value =
-                preview.projects().stream()
+                projects.stream()
                         .filter(project -> project.number().equals(key))
                         .findFirst()
                         .orElseThrow();
         return literal(key) + " " + literal(value.name()) + " / " + literal(value.description());
     }
 
-    private static String unitLabel(Preview preview, String key) {
+    private static String unitLabel(java.util.List<Unit> units, String key) {
         if (key == null) return text("nodimension");
         var value =
-                preview.units().stream()
+                units.stream()
                         .filter(unit -> unit.number().equals(key))
                         .findFirst()
                         .orElseThrow();
