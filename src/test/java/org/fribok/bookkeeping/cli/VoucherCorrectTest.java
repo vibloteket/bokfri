@@ -62,7 +62,7 @@ class VoucherCorrectTest {
     }
 
     @Test
-    void postsExplicitAdjustmentWithoutRewritingOriginal(@TempDir Path temp) throws Exception {
+    void postsExplicitAdjustmentInOpenPeriodWithoutRewritingLockedOriginal(@TempDir Path temp) throws Exception {
         var db = Files.createDirectories(temp.resolve("db")).resolve("JFSDB");
         var url = "jdbc:hsqldb:file:" + db + ";shutdown=true";
         var clock = Clock.systemUTC();
@@ -85,14 +85,27 @@ class VoucherCorrectTest {
         assertNotEquals(0, command(temp, "correct", "1", "--date", date.toString(), "--reason", "Partial refund",
                 "--file", file.toString(), "--commit").code());
         Files.writeString(file, draft.formatted(4));
-        var preview = command(temp, "correct", "1", "--date", date.toString(), "--reason", "Partial refund",
+        var lock = date.plusDays(1);
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), clock)) {
+            owner.select(71, 11).advancePostingLock(null, lock, "Operator");
+        }
+        for (var closedDate : List.of(date, lock)) {
+            Files.writeString(file, draft.formatted(4).replace(date.toString(), closedDate.toString()));
+            var refused = command(temp, "correct", "1", "--date", closedDate.toString(), "--reason", "Partial refund",
+                    "--file", file.toString(), "--commit");
+            assertNotEquals(0, refused.code());
+            assertTrue(refused.error().contains("Posting period locked"), refused.error());
+        }
+        var openDate = lock.plusDays(1);
+        Files.writeString(file, draft.formatted(4).replace(date.toString(), openDate.toString()));
+        var preview = command(temp, "correct", "1", "--date", openDate.toString(), "--reason", "Partial refund",
                 "--file", file.toString(), "--dry-run");
         assertEquals(0, preview.code(), preview.error());
         var json = BokfriCli.jsonMapper().readTree(preview.output());
         assertTrue(json.has("adjustment"));
         assertEquals(-4, json.required("netDebitByAccount").required("1930").intValue());
         assertNotEquals(0, command(temp, "show", "2").code());
-        var posted = command(temp, "correct", "1", "--date", date.toString(), "--reason", "Partial refund",
+        var posted = command(temp, "correct", "1", "--date", openDate.toString(), "--reason", "Partial refund",
                 "--file", file.toString(), "--commit");
         assertEquals(0, posted.code(), posted.error());
         try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), clock)) {
