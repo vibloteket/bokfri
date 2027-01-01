@@ -568,6 +568,51 @@ class NormalizedApplicationVatSourceRecheckGuiTest {
         }
     }
 
+    @Test
+    void recordsAttributedClaimWithoutPostingAndRequiresNewPreview() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var owner = f.owner()) {
+            prepared(f, owner);
+            var lease = owner.select(71, 11);
+            try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                    var h = new Host(lease, dir.resolve("unused.pdf"))) {
+                h.generate();
+                var before = f.snapshot();
+                h.click("record-evidence");
+                await(() -> evidenceDialog() != null);
+                edt(() -> {
+                    var pane = evidenceDialog();
+                    ((JTextField) find(pane, "vat-evidence-actor")).setText("Reviewer");
+                    ((JTextField) find(pane, "vat-evidence-reference")).setText("Archive 27");
+                    ((javax.swing.JCheckBox) find(pane, "vat-evidence-coverage")).setSelected(true);
+                    pane.setValue(javax.swing.JOptionPane.OK_OPTION);
+                    return null;
+                });
+                h.waitStatus("vatevidencesaved");
+                var claim = lease.reports().vatHistoryEvidence().evidence().getFirst();
+                assertEquals("Archive 27", claim.reference());
+                assertEquals(List.of(new org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period(FROM, TO)),
+                        claim.claimedCoverage());
+                var after = f.snapshot();
+                assertEquals(before.stream().filter(row -> row.startsWith("VOUCHER|") || row.startsWith("VOUCHER_ROW|")).toList(),
+                        after.stream().filter(row -> row.startsWith("VOUCHER|") || row.startsWith("VOUCHER_ROW|")).toList());
+                assertFalse(edt(() -> h.button("record-evidence").isEnabled()));
+            }
+        }
+    }
+
+    private static javax.swing.JOptionPane evidenceDialog() {
+        for (var window : java.awt.Window.getWindows()) {
+            if (window instanceof javax.swing.JDialog dialog && dialog.isShowing()
+                    && dialog.getTitle().equals(text("vatevidencerecord"))) {
+                for (var child : dialog.getContentPane().getComponents()) {
+                    if (child instanceof javax.swing.JOptionPane pane) return pane;
+                }
+            }
+        }
+        return null;
+    }
+
     private static final class Host implements AutoCloseable {
         final JFrame frame;
         final NormalizedFinancialReportsPanel panel;

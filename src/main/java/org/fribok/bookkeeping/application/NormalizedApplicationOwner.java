@@ -39,6 +39,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryApprovals;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryWriter;
 import org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
@@ -1105,6 +1106,59 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4), address);
                 }
             }
+        }
+
+        /** The input VAT default and eligible accounts in the selected year. */
+        public final class InputVatDefaultReview {
+            private final Integer current;
+            private final List<NormalizedAccountMaintenance.Account> accounts;
+            private InputVatDefaultReview(Integer current, List<NormalizedAccountMaintenance.Account> accounts) {
+                this.current = current;
+                this.accounts = accounts;
+            }
+            public Integer current() { return current; }
+            public List<NormalizedAccountMaintenance.Account> accounts() { return accounts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public InputVatDefaultReview inputVatDefault() throws SQLException {
+            return readSelection(this::readInputVatDefault);
+        }
+
+        private InputVatDefaultReview readInputVatDefault(Connection connection) throws SQLException {
+            var accounting = yearAccounting(connection, this, company.id());
+            var current = accounting.getCurrentCompany().getDefaultAccount(
+                    se.swedsoft.bookkeeping.data.common.SSDefaultAccount.IncommingTax);
+            var accounts = new NormalizedAccountMaintenance(connection, company.id(), year.id()).list().stream()
+                    .filter(a -> a.active() && !a.projectRequired() && !a.unitRequired() && "I".equals(a.vat())).toList();
+            return new InputVatDefaultReview(current, accounts);
+        }
+
+        /** Sets only the company input VAT default, not any existing document snapshot. */
+        public void saveInputVatDefault(InputVatDefaultReview review, int number) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("Kontounderlaget tillhör inte detta företagsval.");
+            }
+            writeSelection(true, connection -> {
+                var fresh = readInputVatDefault(connection);
+                if (!Objects.equals(review.current(), fresh.current()) || !review.accounts().equals(fresh.accounts())
+                        || fresh.accounts().stream().noneMatch(a -> a.number() == number)) {
+                    throw new IllegalArgumentException("Kontot kan inte användas eller underlaget har ändrats. Läs in igen.");
+                }
+                if (Objects.equals(fresh.current(), number)) return null;
+                try (var sql = connection.prepareStatement("""
+                        MERGE INTO company_default_account a USING (SELECT id FROM company WHERE legacy_id=?) c
+                        ON a.company_id=c.id AND a.account_type='IncommingTax'
+                        WHEN MATCHED THEN UPDATE SET account_number=?
+                        WHEN NOT MATCHED THEN INSERT (company_id,account_type,account_number) VALUES(c.id,'IncommingTax',?)
+                        """)) {
+                    sql.setInt(1, company.id());
+                    sql.setInt(2, number);
+                    sql.setInt(3, number);
+                    if (sql.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
         }
 
         /** Company/year-bound review of account definitions. */

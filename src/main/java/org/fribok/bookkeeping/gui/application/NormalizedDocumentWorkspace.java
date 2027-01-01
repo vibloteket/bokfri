@@ -64,6 +64,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton yearDates = new JButton(text("yeardates"));
     private final JButton deleteYear = new JButton(text("yeardelete"));
@@ -227,6 +228,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         var actions = new JPanel();
         actions.add(createInvoice);
         actions.add(companyContact);
+        actions.add(inputVatDefault);
+        inputVatDefault.setName("workspace-input-vat-default");
+        inputVatDefault.addActionListener(event -> editInputVatDefault());
         actions.add(deleteCompany);
         deleteCompany.setName("workspace-company-delete");
         deleteCompany.addActionListener(event -> deleteCompany());
@@ -712,6 +716,49 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         }.execute();
     }
 
+    private void editInputVatDefault() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        inputVatTask(lease, lease::inputVatDefault, review -> {
+            var choices = review.accounts().stream().map(a -> a.number()).toArray(Integer[]::new);
+            if (choices.length == 0) {
+                status.setText(text("inputvatnone"));
+                return;
+            }
+            var picker = new JComboBox<>(choices);
+            picker.setSelectedIndex(-1);
+            if (javax.swing.JOptionPane.showConfirmDialog(this,
+                    new Object[] {text("inputvatcurrent") + " " + review.current(), text("inputvatnew"), picker},
+                    text("inputvatdefault"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !(picker.getSelectedItem() instanceof Integer number) || !available() || selected != lease) return;
+            inputVatTask(lease, () -> { lease.saveInputVatDefault(review, number); return number; },
+                    saved -> status.setText(text("inputvatsaved") + " " + saved));
+        });
+    }
+
+    private <T> void inputVatTask(Selection lease, java.util.concurrent.Callable<T> action,
+            java.util.function.Consumer<T> success) {
+        busy = true;
+        controls();
+        new SwingWorker<T, Void>() {
+            @Override protected T doInBackground() throws Exception { return action.call(); }
+            @Override protected void done() {
+                if (closed || selected != lease) return;
+                busy = false;
+                checkHealth();
+                controls();
+                try {
+                    T result = get();
+                    if (available() && lease.isActive()) success.accept(result);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException failed) {
+                    if (!blocked) status.setText(text("inputvatfailed") + " " + failed.getCause().getMessage());
+                }
+            }
+        }.execute();
+    }
+
     private void refreshStockViews(Selection lease) {
         if (selected == lease && !closed && lease.isActive()) {
             stockOverview.replaceSelection(lease);
@@ -934,6 +981,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reload.setEnabled(active);
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
+        inputVatDefault.setEnabled(companyContact.isEnabled());
         yearDates.setEnabled(active && selected != null && selected.isActive());
         deleteYear.setEnabled(active && selected != null && selected.isActive());
         restoreCopy.setEnabled(active);
