@@ -30,7 +30,7 @@ jobs:
           mvn -B -ntp -Dmaven.test.skip=true package dependency:build-classpath
           -Dmdep.includeScope=test -Dmdep.outputFile=target/native-cp.txt
       - name: Trace platform GUI, CLI and Jasper evaluator
-        timeout-minutes: 3
+        timeout-minutes: 8
         run: |
           if [[ $RUNNER_OS == Linux ]]; then
             xvfb-run -a bash packaging/native/probe.sh trace
@@ -66,3 +66,9 @@ jobs:
       - name: Compare native and JVM balance sheet in both locales
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: bash packaging/native/probe.sh pdf
+      - name: Full native CLI smoke suite
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: time bash packaging/native/probe.sh smoke
+      - name: Full native PDF gallery
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: time bash packaging/native/probe.sh gallery

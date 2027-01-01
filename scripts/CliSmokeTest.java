@@ -1374,6 +1374,10 @@ public final class CliSmokeTest {
             command.add("-jar");
         }
         command.add(launcher.toString());
+        if (!jarLauncher && Boolean.getBoolean("bokfri.native")) {
+            command.add("-Djava.home=" + launcher.getParent());
+        }
+        int argumentStart = command.size();
         command.add("--config");
         command.add(config.toString());
         boolean overridesDataDirectory = java.util.Arrays.stream(arguments)
@@ -1383,6 +1387,17 @@ public final class CliSmokeTest {
             command.add(data.toString());
         }
         command.addAll(List.of(arguments));
+        // Training only. Verification still launches a fresh executable for every command.
+        if (jarLauncher && Boolean.getBoolean("bokfri.traceInProcess")) {
+            var out = new java.io.StringWriter();
+            var err = new java.io.StringWriter();
+            int code = (int) Class.forName("org.fribok.bookkeeping.cli.BokfriCli")
+                    .getMethod("execute", String[].class, java.io.PrintWriter.class, java.io.PrintWriter.class)
+                    .invoke(null, command.subList(argumentStart, command.size()).toArray(String[]::new),
+                            new java.io.PrintWriter(out, true), new java.io.PrintWriter(err, true));
+            Result traced = new Result(code, out.toString().trim(), err.toString().trim(), command);
+            return traced;
+        }
         Process process = new ProcessBuilder(command).start();
         String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
         String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();

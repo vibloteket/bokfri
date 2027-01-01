@@ -19,6 +19,7 @@ fi
 profile=(-Duser.home="$base/home")
 agent=(java "${profile[@]}" -agentlib:native-image-agent=config-merge-dir=target/native-meta,experimental-class-define-support)
 cli=(--config "$base/config/demo.config" --data-dir "$base/data/demo" --format json)
+classpath="$jar$sep$(tr -d '\r\n' <target/native-cp.txt)"
 case ${1:-} in
 trace)
     mkdir target/native-meta
@@ -26,12 +27,11 @@ trace)
     "${agent[@]}" -jar "$jar" --gui-smoke-test
     javac -cp "$jar" -d "$work" scripts/NativeDesktopTrace.java
     "${agent[@]}" -cp "$work$sep$jar" NativeDesktopTrace
-    for command in version 'company list' 'company use 0' 'database status' 'voucher schema' \
-            '--company-id 0 --year-id 1 trial-balance'; do
-        read -ra args <<<"$command"
-        "${agent[@]}" -jar "$jar" "${cli[@]}" "${args[@]}" >/dev/null
-    done
-    "${agent[@]}" -jar "$jar" "${cli[@]}" --company-id 0 --year-id 1 balance-sheet --output "$base/demo.pdf"
+    javac -cp "$classpath" -d "$work" scripts/CliSmokeTest.java scripts/PdfGallery.java
+    training=("${agent[@]}" -Djava.awt.headless=true -Dbokfri.traceInProcess=true
+        -Dlogback.configurationFile=logback-cli.xml -cp "$work$sep$classpath")
+    time "${training[@]}" CliSmokeTest "$jar"
+    time "${training[@]}" -Dbokfri.reportDate=2026-03-15 PdfGallery "$jar" target/jvm-gallery
     grep -q JasperDocument target/native-meta/predefined-classes-config.json
     ;;
 gui) "$exe" "${profile[@]}" -Djava.home="${base%/*}/native-bin" --gui-smoke-test ;;
@@ -44,6 +44,11 @@ cli)
     ;;
 pdf)
     java -cp "$jar$sep$(tr -d '\r\n' <target/native-cp.txt)" scripts/NativePdfLocaleTest.java "$jar" "$exe"
+    ;;
+smoke) java -Dbokfri.native=true scripts/CliSmokeTest.java "$exe" ;;
+gallery)
+    java -Dbokfri.native=true -cp "$classpath" scripts/PdfGallery.java "$exe" target/native-gallery
+    java scripts/PdfGalleryImages.java compare target/native-gallery target/jvm-gallery
     ;;
 *) exit 2 ;;
 esac
