@@ -726,6 +726,7 @@ public class BokfriCli implements Runnable {
                     CompanyCreate::definition,
                     CompanyInputVat::definition,
                     CompanyVatPeriod::definition,
+                    CompanyRegistration::definition,
                     CliInputSchemas.Company::definition);
         }
 
@@ -738,6 +739,61 @@ public class BokfriCli implements Runnable {
         CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A company command is required");
+        }
+    }
+
+    static class CompanyRegistration implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("registration", "Show or preview format 3 company registration details",
+                    CompanyRegistration::new, CompanyRegistration::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext context) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--residence", "residence", STRING, value -> residence = value,
+                    "Proposed registered office; an empty value clears it");
+            args.option("--f-tax", "registered", STRING, value -> fTax = value,
+                    "F-tax registration: true or false");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed changes");
+        }
+
+        CompanyCommand command;
+        String residence;
+        String fTax;
+        boolean commit;
+
+        @Override public Integer call() {
+            if (fTax != null && !fTax.equals("true") && !fTax.equals("false")) {
+                throw new CliException("COMPANY_REGISTRATION_INVALID", "--f-tax must be true or false");
+            }
+            boolean proposed = residence != null || fTax != null;
+            if (commit && !proposed) {
+                throw new CliException("COMPANY_REGISTRATION_INVALID", "Provide --residence or --f-tax with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyRegistration();
+                var current = review.registration();
+                var next = proposed ? selection.proposeCompanyRegistration(review,
+                        residence == null ? current.residence() : residence,
+                        fTax == null ? current.taxRegistered() : Boolean.parseBoolean(fTax)) : null;
+                if (commit) selection.saveCompanyRegistration(review, next);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("current", current);
+                result.put("proposed", next);
+                result.put("committed", commit);
+                root.output(result, "Company registration: " + current + (next == null ? ""
+                        : " → " + next + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_REGISTRATION_INVALID", failure.getMessage(), failure);
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
         }
     }
 

@@ -1226,19 +1226,23 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
-        public void saveCompanyRegistration(RegistrationReview review, CompanyRegistration input) throws SQLException {
+        public CompanyRegistration proposeCompanyRegistration(RegistrationReview review, String residence, boolean taxRegistered) {
             if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            return new CompanyRegistration(Objects.equals(review.registration().residence(), residence)
+                    ? residence : companyText(residence, 255), taxRegistered);
+        }
+
+        public void saveCompanyRegistration(RegistrationReview review, CompanyRegistration input) throws SQLException {
             Objects.requireNonNull(input);
+            var proposed = proposeCompanyRegistration(review, input.residence(), input.taxRegistered());
             var expected = review.registration();
-            String residence = Objects.equals(expected.residence(), input.residence())
-                    ? expected.residence() : companyText(input.residence(), 255);
             writeSelection(true, connection -> {
                 try (var update = connection.prepareStatement("""
                         UPDATE company SET residence=?, tax_registered=? WHERE legacy_id=?
                         AND residence IS NOT DISTINCT FROM CAST(? AS VARCHAR(255)) AND tax_registered=?
                         """)) {
-                    update.setString(1, residence);
-                    update.setBoolean(2, input.taxRegistered());
+                    update.setString(1, proposed.residence());
+                    update.setBoolean(2, proposed.taxRegistered());
                     update.setInt(3, company.id());
                     update.setString(4, expected.residence());
                     update.setBoolean(5, expected.taxRegistered());
