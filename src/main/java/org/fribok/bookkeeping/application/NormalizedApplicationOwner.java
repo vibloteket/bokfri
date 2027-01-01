@@ -172,6 +172,41 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             private Selection selection() { return Selection.this; }
         }
 
+        /** Reads the company's inclusive posting boundary for explicit review. */
+        public LocalDate postingLockedThrough() throws SQLException {
+            return readSelection(connection -> org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods
+                    .lockedThrough(connection, postingLockCompany(connection)));
+        }
+
+        /** Advances the posting boundary; no reopening or shortening is supported. */
+        public void advancePostingLock(LocalDate expected, LocalDate through, String actor) throws SQLException {
+            if (through == null || year.from() == null || year.to() == null
+                    || through.isBefore(year.from()) || through.isAfter(year.to())) {
+                throw new IllegalArgumentException("Closing date must be in the selected year");
+            }
+            writeSelection(true, connection -> {
+                org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.advance(
+                        connection, postingLockCompany(connection), expected, through, actor, clock);
+                return null;
+            });
+        }
+
+        private long postingLockCompany(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT c.id FROM company c JOIN accounting_year y ON y.company_id=c.id
+                    WHERE c.legacy_id=? AND y.legacy_id=? AND y.starts_on=? AND y.ends_on=?
+                    """)) {
+                query.setInt(1, company.id());
+                query.setInt(2, year.id());
+                query.setObject(3, year.from());
+                query.setObject(4, year.to());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected year changed");
+                    return rows.getLong(1);
+                }
+            }
+        }
+
         /** Loads existing claims and scope before recording another claim. */
         public VatEvidenceReview reviewVatEvidence() throws SQLException {
             return readSelection(connection -> new VatEvidenceReview(readVatEvidence(connection)));
