@@ -1204,6 +1204,50 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        public record CompanyRegistration(String residence, boolean taxRegistered) {}
+
+        public final class RegistrationReview {
+            private final CompanyRegistration registration;
+            private RegistrationReview(CompanyRegistration registration) { this.registration = registration; }
+            public CompanyRegistration registration() { return registration; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public RegistrationReview companyRegistration() throws SQLException {
+            return readSelection(connection -> {
+                try (var query = connection.prepareStatement(
+                        "SELECT residence, tax_registered FROM company WHERE legacy_id=?")) {
+                    query.setInt(1, company.id());
+                    try (var rows = query.executeQuery()) {
+                        if (!rows.next()) throw new SQLException("Selected company no longer exists");
+                        return new RegistrationReview(new CompanyRegistration(rows.getString(1), rows.getBoolean(2)));
+                    }
+                }
+            });
+        }
+
+        public void saveCompanyRegistration(RegistrationReview review, CompanyRegistration input) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(input);
+            var expected = review.registration();
+            String residence = Objects.equals(expected.residence(), input.residence())
+                    ? expected.residence() : companyText(input.residence(), 255);
+            writeSelection(true, connection -> {
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET residence=?, tax_registered=? WHERE legacy_id=?
+                        AND residence IS NOT DISTINCT FROM CAST(? AS VARCHAR(255)) AND tax_registered=?
+                        """)) {
+                    update.setString(1, residence);
+                    update.setBoolean(2, input.taxRegistered());
+                    update.setInt(3, company.id());
+                    update.setString(4, expected.residence());
+                    update.setBoolean(5, expected.taxRegistered());
+                    if (update.executeUpdate() != 1) throw new SQLException("Company registration changed; reload it before saving");
+                }
+                return null;
+            });
+        }
+
         /** Payment instructions for the selected company, not historical document snapshots. */
         public record CompanyPaymentDetails(String bank, String bankgiro, String plusgiro, String iban, String bic) {}
 
