@@ -67,6 +67,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton vatPeriod = new JButton(text("vatperiod"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
+    private final JButton postingLock = new JButton(text("postinglock"));
     private final JButton yearDates = new JButton(text("yeardates"));
     private final JButton deleteYear = new JButton(text("yeardelete"));
     private final JButton deleteCompany = new JButton(text("companydelete"));
@@ -239,6 +240,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         deleteCompany.setName("workspace-company-delete");
         deleteCompany.addActionListener(event -> deleteCompany());
         actions.add(yearDates);
+        actions.add(postingLock);
+        postingLock.setName("workspace-posting-lock");
+        postingLock.addActionListener(event -> advancePostingLock());
         actions.add(deleteYear);
         deleteYear.setName("workspace-year-delete");
         deleteYear.addActionListener(event -> deleteYear());
@@ -755,6 +759,37 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void advancePostingLock() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "postinglockfailed", lease::postingLockedThrough, current -> {
+            var through = new javax.swing.JTextField(12);
+            through.setName("posting-lock-through");
+            var actor = new javax.swing.JTextField(24);
+            actor.setName("posting-lock-actor");
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {
+                    text("postinglockwarning"),
+                    lease.company().name() + " / " + lease.year().from() + " – " + lease.year().to(),
+                    text("postinglockcurrent") + " " + Objects.toString(current, "–"),
+                    text("postinglockthrough"), through, text("postinglockactor"), actor},
+                    text("postinglock"), javax.swing.JOptionPane.OK_CANCEL_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.OK_OPTION
+                    || !available() || selected != lease || !lease.isActive()) return;
+            final java.time.LocalDate date;
+            try {
+                date = java.time.LocalDate.parse(through.getText().strip());
+            } catch (java.time.format.DateTimeParseException invalid) {
+                status.setText(text("postinglockthrough"));
+                return;
+            }
+            String operator = actor.getText().strip();
+            settingsTask(lease, "postinglockfailed", () -> {
+                lease.advancePostingLock(current, date, operator);
+                return date;
+            }, saved -> status.setText(text("postinglocksaved") + " " + saved));
+        });
+    }
+
     private <T> void settingsTask(Selection lease, String failureKey, java.util.concurrent.Callable<T> action,
             java.util.function.Consumer<T> success) {
         busy = true;
@@ -1004,6 +1039,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         vatPeriod.setEnabled(companyContact.isEnabled());
         yearDates.setEnabled(active && selected != null && selected.isActive());
         deleteYear.setEnabled(active && selected != null && selected.isActive());
+        postingLock.setEnabled(yearDates.isEnabled());
         restoreCopy.setEnabled(active);
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));
