@@ -35,25 +35,7 @@ class VoucherCorrectTest {
         var url = "jdbc:hsqldb:file:" + db + ";shutdown=true";
         var clock = Clock.systemUTC();
         var date = LocalDate.of(2026, 3, 5);
-        try (var connection = DriverManager.getConnection(url, "sa", "")) {
-            connection.setAutoCommit(false);
-            new SchemaMigrationRunner(clock).migrate(connection, NormalizedSchemaMigrations.load());
-            DataFormatManager.recordVersion(connection, 3);
-            var writer = new NormalizedAccountingWriter(clock);
-            var company = new SSNewCompany();
-            company.setId(71);
-            company.setName("Reversal test");
-            writer.addCompany(connection, company);
-            var year = new SSNewAccountingYear();
-            year.setId(11);
-            year.setLocalFrom(LocalDate.of(2026, 1, 1));
-            year.setLocalTo(LocalDate.of(2026, 12, 31));
-            var plan = new SSAccountPlan();
-            plan.setAccounts(new ArrayList<>(List.of(new SSAccount(1930), new SSAccount(3010))));
-            year.setAccountPlan(plan);
-            writer.addAccountingYear(connection, company.getId(), year);
-            connection.commit();
-        }
+        initialize(url, clock);
         long originalId;
         try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), clock)) {
             var selection = owner.select(71, 11);
@@ -76,6 +58,74 @@ class VoucherCorrectTest {
         try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), clock)) {
             var register = owner.select(71, 11).voucherRegister();
             assertEquals(2, register.detail(originalId).header().correctedByNumber());
+        }
+    }
+
+    @Test
+    void postsExplicitAdjustmentWithoutRewritingOriginal(@TempDir Path temp) throws Exception {
+        var db = Files.createDirectories(temp.resolve("db")).resolve("JFSDB");
+        var url = "jdbc:hsqldb:file:" + db + ";shutdown=true";
+        var clock = Clock.systemUTC();
+        initialize(url, clock);
+        var date = LocalDate.of(2026, 3, 5);
+        long originalId;
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), clock)) {
+            var selection = owner.select(71, 11);
+            var vouchers = selection.vouchers();
+            vouchers.post(vouchers.preview(new Draft(date, "Original", List.of(
+                    new Row(1930, BigDecimal.TEN, null), new Row(3010, null, BigDecimal.TEN)))));
+            originalId = selection.voucherRegister().byNumber(1).id();
+        }
+        var file = temp.resolve("adjustment.json");
+        var draft = """
+                {"date":"2026-03-05","description":"Partial refund","rows":[
+                  {"account":1930,"credit":4},{"account":3010,"debit":%d}]}
+                """;
+        Files.writeString(file, draft.formatted(3));
+        assertNotEquals(0, command(temp, "correct", "1", "--date", date.toString(), "--reason", "Partial refund",
+                "--file", file.toString(), "--commit").code());
+        Files.writeString(file, draft.formatted(4));
+        var preview = command(temp, "correct", "1", "--date", date.toString(), "--reason", "Partial refund",
+                "--file", file.toString(), "--dry-run");
+        assertEquals(0, preview.code(), preview.error());
+        var json = BokfriCli.jsonMapper().readTree(preview.output());
+        assertTrue(json.has("adjustment"));
+        assertEquals(-4, json.required("netDebitByAccount").required("1930").intValue());
+        assertNotEquals(0, command(temp, "show", "2").code());
+        var posted = command(temp, "correct", "1", "--date", date.toString(), "--reason", "Partial refund",
+                "--file", file.toString(), "--commit");
+        assertEquals(0, posted.code(), posted.error());
+        try (var owner = new NormalizedApplicationOwner(() -> DriverManager.getConnection(url, "sa", ""), clock)) {
+            var selection = owner.select(71, 11);
+            var register = selection.voucherRegister();
+            var original = register.detail(originalId);
+            var adjustment = register.detail(register.byNumber(2).id());
+            assertEquals(2, original.header().correctedByNumber());
+            assertEquals(originalId, adjustment.header().correctsId());
+            assertEquals(0, BigDecimal.TEN.compareTo(original.rows().getFirst().debit()));
+            assertEquals(0, BigDecimal.valueOf(4).compareTo(adjustment.rows().getFirst().credit()));
+        }
+    }
+
+    private static void initialize(String url, Clock clock) throws Exception {
+        try (var connection = DriverManager.getConnection(url, "sa", "")) {
+            connection.setAutoCommit(false);
+            new SchemaMigrationRunner(clock).migrate(connection, NormalizedSchemaMigrations.load());
+            DataFormatManager.recordVersion(connection, 3);
+            var writer = new NormalizedAccountingWriter(clock);
+            var company = new SSNewCompany();
+            company.setId(71);
+            company.setName("Reversal test");
+            writer.addCompany(connection, company);
+            var year = new SSNewAccountingYear();
+            year.setId(11);
+            year.setLocalFrom(LocalDate.of(2026, 1, 1));
+            year.setLocalTo(LocalDate.of(2026, 12, 31));
+            var plan = new SSAccountPlan();
+            plan.setAccounts(new ArrayList<>(List.of(new SSAccount(1930), new SSAccount(3010))));
+            year.setAccountPlan(plan);
+            writer.addAccountingYear(connection, company.getId(), year);
+            connection.commit();
         }
     }
 
