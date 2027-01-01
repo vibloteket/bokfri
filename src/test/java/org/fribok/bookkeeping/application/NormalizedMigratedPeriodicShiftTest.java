@@ -75,6 +75,41 @@ class NormalizedMigratedPeriodicShiftTest {
     }
 
     @Test
+    void changesOnlyPendingIntervalAndPreservesIssuedAndTemplateAcrossRestart(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + temp.resolve("pending-interval");
+        long id;
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(url);
+                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            var active = owner.select(71, 11);
+            id = seed(f, active);
+            var source = active.periodicLifecycle().getFirst();
+            var before = f.snapshot();
+            assertThrows(IllegalArgumentException.class, () -> active.previewMigratedPeriodicInterval(source, 1));
+            assertThrows(IllegalArgumentException.class, () -> active.previewMigratedPeriodicInterval(source, 121));
+            var review = active.previewMigratedPeriodicInterval(source, 2);
+            assertEquals(List.of(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 5, 1)),
+                    review.plan().slots().stream().map(slot -> slot.after()).toList());
+            assertEquals(before, f.snapshot());
+            active.confirmMigratedPeriodicShift(review);
+            assertThrows(IllegalArgumentException.class, () -> active.confirmMigratedPeriodicShift(review));
+            assertEquals("2026-02-01", f.value("SELECT invoice_date FROM periodic_invoice_instance "
+                    + "WHERE periodic_invoice_id=" + id + " AND row_number=0"));
+            var after = f.snapshot();
+            after.put("PERIODIC_INVOICE_INSTANCE", before.get("PERIODIC_INVOICE_INSTANCE"));
+            assertEquals(before, after);
+        }
+        try (var owner = new NormalizedApplicationOwner(
+                () -> DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
+                NormalizedApplicationOwnerTest.CLOCK)) {
+            var active = owner.select(71, 11);
+            var may = LocalDate.of(2026, 5, 1);
+            assertEquals(List.of(LocalDate.of(2026, 3, 1), may), active.pendingPeriodicInvoices(may).stream()
+                    .map(pending -> pending.scheduledDate()).toList());
+            assertEquals("Preserved", active.previewPeriodicInvoice(id, 1, may).snapshot().details().customerContact());
+        }
+    }
+
+    @Test
     void advancesPendingDatesButCannotCrossAnIssuedInstallment() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture();
                 var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {

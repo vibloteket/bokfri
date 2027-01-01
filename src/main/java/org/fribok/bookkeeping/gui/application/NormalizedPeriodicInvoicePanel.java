@@ -40,6 +40,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
 
     private final JButton manage = new JButton(text("manage"));
     private final JButton shiftMigrated = new JButton(text("shiftmigrated"));
+    private final JButton intervalMigrated = new JButton(text("intervalmigrated"));
     private final JButton editMigratedText = new JButton(text("editmigratedtext"));
     private final JTextField date = new JTextField(10);
     private final JComboBox<Choice> pending = new JComboBox<>();
@@ -80,11 +81,14 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         actions.add(create);
         actions.add(manage);
         actions.add(shiftMigrated);
+        actions.add(intervalMigrated);
+        intervalMigrated.setName("periodic-interval-migrated");
+        intervalMigrated.addActionListener(event -> rescheduleMigrated(true));
         actions.add(editMigratedText);
         editMigratedText.setName("periodic-edit-migrated-text");
         editMigratedText.addActionListener(event -> editMigratedText());
         shiftMigrated.setName("periodic-shift-migrated");
-        shiftMigrated.addActionListener(event -> shiftMigrated());
+        shiftMigrated.addActionListener(event -> rescheduleMigrated(false));
         var choices = new JPanel(new BorderLayout(8, 8));
         choices.add(pendingLabel, BorderLayout.WEST);
         choices.add(pending, BorderLayout.CENTER);
@@ -178,24 +182,26 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
     }
 
     /** Shows each old/new date before the only write; existing template and issued rows stay intact. */
-    private void shiftMigrated() {
+    private void rescheduleMigrated(boolean interval) {
+        String title = text(interval ? "intervalmigrated" : "shiftmigrated");
         if (!available()) return;
         var lease = selection;
         run(lease::periodicLifecycle, series -> {
             var choices = series.stream().filter(item -> !item.value().managed() && !item.value().closed())
                     .map(MigratedChoice::new).toArray(MigratedChoice[]::new);
             if (choices.length == 0) { status.setText(text("shiftempty")); return; }
-            var chosen = (MigratedChoice) JOptionPane.showInputDialog(this, text("shiftchoose"), text("shiftmigrated"),
+            var chosen = (MigratedChoice) JOptionPane.showInputDialog(this, text("shiftchoose"), title,
                     JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
             if (chosen == null) { status.setText(text("shiftcancelled")); return; }
             if (selection != lease || !available()) return;
-            var input = JOptionPane.showInputDialog(this, text("shiftdays"));
+            var input = JOptionPane.showInputDialog(this, text(interval ? "intervalmonths" : "shiftdays"));
             if (input == null) { status.setText(text("shiftcancelled")); return; }
             if (selection != lease || !available()) return;
             final int days;
             try { days = Integer.parseInt(input.strip()); }
-            catch (NumberFormatException invalid) { status.setText(text("shiftinvalid")); return; }
-            run(() -> lease.previewMigratedPeriodicShift(chosen.review(), days), reviewed -> {
+            catch (NumberFormatException invalid) { status.setText(text(interval ? "intervalmonths" : "shiftinvalid")); return; }
+            run(() -> interval ? lease.previewMigratedPeriodicInterval(chosen.review(), days)
+                    : lease.previewMigratedPeriodicShift(chosen.review(), days), reviewed -> {
                 var summary = new StringBuilder(text("shiftconfirm"));
                 summary.append("\n").append(chosen);
                 for (var slot : reviewed.plan().slots()) {
@@ -203,7 +209,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
                             .append(slot.before()).append(" → ").append(slot.after())
                             .append(" | ").append(value(slot.beforeDue())).append(" → ").append(value(slot.afterDue()));
                 }
-                if (JOptionPane.showConfirmDialog(this, summary.toString(), text("shiftmigrated"),
+                if (JOptionPane.showConfirmDialog(this, summary.toString(), title,
                         JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
                     status.setText(text("shiftcancelled"));
                     return;
@@ -394,6 +400,7 @@ final class NormalizedPeriodicInvoicePanel extends JPanel implements AutoCloseab
         boolean active = available();
         manage.setEnabled(active);
         shiftMigrated.setEnabled(active);
+        intervalMigrated.setEnabled(active);
         editMigratedText.setEnabled(active);
         date.setEnabled(active);
         load.setEnabled(active && !date.getText().isBlank());
