@@ -1855,32 +1855,24 @@ class BokfriCliTest {
         JsonNode before = new ObjectMapper().readTree(execute(concat(context, "voucher", "list"))
                 .stdout()).path("vouchers");
         int count = before.size();
-        int maxNumber = 0;
-        for (JsonNode row : before) maxNumber = Math.max(maxNumber, row.path("number").asInt());
         Result preview = execute(concat(context, "vat", "settle", "--from", from, "--to", to));
         assertThat(preview.exitCode()).as(preview.stderr()).isZero();
         assertThat(new ObjectMapper().readTree(preview.stdout()))
                 .isEqualTo(new ObjectMapper().readTree(legacyPlan.stdout()));
         assertThat(new ObjectMapper().readTree(execute(concat(context, "voucher", "list"))
                 .stdout()).path("vouchers").size()).isEqualTo(count);
-        Result committed = execute(concat(context, "vat", "settle",
-                "--from", from, "--to", to, "--commit"));
-        assertThat(committed.exitCode()).as(committed.stderr()).isZero();
-        JsonNode result = new ObjectMapper().readTree(committed.stdout());
-        assertThat(result.path("committed").asBoolean()).isTrue();
-        assertThat(result.path("voucherNumber").asInt()).isEqualTo(maxNumber + 1);
-        assertThat(result.path("debitTotal").decimalValue())
-                .isEqualByComparingTo(result.path("creditTotal").decimalValue());
-        assertThat(new ObjectMapper().readTree(execute(concat(context, "voucher", "list"))
-                .stdout()).path("vouchers").size()).isEqualTo(count + 1);
-        Result settled = execute(concat(context, "vat", "settle", "--from", from, "--to", to));
-        assertThat(settled.exitCode()).as(settled.stderr()).isZero();
-        assertThat(new ObjectMapper().readTree(settled.stdout()).path("voucherRows").size()).isZero();
-        Result emptyCommit = execute(concat(context, "vat", "settle",
-                "--from", from, "--to", to, "--commit"));
-        assertThat(emptyCommit.exitCode()).isEqualTo(1);
-        assertThat(new ObjectMapper().readTree(emptyCommit.stderr()).path("error").path("code").asText())
-                .isEqualTo("VAT_SETTLEMENT_INVALID");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Result refused = execute(concat(context, "vat", "settle", "--from", from, "--to", to, "--commit"));
+            assertThat(refused.exitCode()).isEqualTo(1);
+            assertThat(new ObjectMapper().readTree(refused.stderr()).at("/error/code").asText())
+                    .isEqualTo("VAT_SETTLEMENT_APPROVAL_REQUIRED");
+            assertThat(new ObjectMapper().readTree(execute(concat(context, "voucher", "list"))
+                    .stdout()).path("vouchers")).isEqualTo(before);
+        }
+        Result afterRefusal = execute(concat(context, "vat", "settle", "--from", from, "--to", to));
+        assertThat(afterRefusal.exitCode()).as(afterRefusal.stderr()).isZero();
+        assertThat(new ObjectMapper().readTree(afterRefusal.stdout()))
+                .isEqualTo(new ObjectMapper().readTree(preview.stdout()));
         for (String command : List.of("report", "control")) {
             Path output = temporaryDirectory.resolve("vat-" + command + ".pdf");
             Result pdf = execute(concat(context, "vat", command, "--output", output.toString()));

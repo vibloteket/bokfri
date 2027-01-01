@@ -37,6 +37,9 @@ import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryHea
 import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryKind;
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryWriter;
+import org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentGuiSession;
 import org.fribok.bookkeeping.service.order.NormalizedTenders;
@@ -152,6 +155,51 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         /** Financial reports and own-report definition commands bound to this company/year lease. */
         public NormalizedFinancialReports reports() {
             return reports;
+        }
+
+        /** Frozen recorded evidence for this selection; not accepted VAT history. */
+        public final class VatEvidenceReview {
+            private final NormalizedVatHistoryReader.History history;
+            private boolean used;
+
+            private VatEvidenceReview(NormalizedVatHistoryReader.History history) {
+                this.history = history;
+            }
+
+            public NormalizedVatHistoryReader.History history() { return history; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Loads existing claims and scope before recording another claim. */
+        public VatEvidenceReview reviewVatEvidence() throws SQLException {
+            return readSelection(connection -> new VatEvidenceReview(readVatEvidence(connection)));
+        }
+
+        /** Appends claims atomically; neither approves them nor writes a settlement voucher. */
+        public NormalizedVatHistoryReader.Evidence recordVatEvidence(VatEvidenceReview review,
+                String actor, String reference, List<Period> coverage, List<Period> settlements) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("VAT evidence review belongs to another selection");
+            }
+            var history = review.history();
+            var draft = new NormalizedVatHistoryWriter.Draft(new NormalizedVatHistoryWriter.Target(
+                    history.companyRow(), history.yearRow(), history.scope()), actor, reference, coverage, settlements);
+            return writeSelection(true, connection -> {
+                if (review.used || !history.equals(readVatEvidence(connection))) {
+                    throw new IllegalArgumentException("VAT evidence review was used or the underlying claims changed");
+                }
+                review.used = true;
+                return new NormalizedVatHistoryWriter(clock).record(connection, draft);
+            });
+        }
+
+        private NormalizedVatHistoryReader.History readVatEvidence(Connection connection) throws SQLException {
+            var history = new NormalizedVatHistoryReader().read(connection, company.id(), year.id());
+            var bounds = history.scope().fiscalYear();
+            if (!year.from().equals(bounds.first()) || !year.to().equals(bounds.last())) {
+                throw new SQLException("Selected year bounds changed since selection");
+            }
+            return history;
         }
 
         /** Initial-only opening balances bound to this immutable company/year lease. */
@@ -912,7 +960,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         /** Editable contact settings; legal identity, tax and financial defaults are untouched. */
-        public record CompanyContact(String person, String phone, String email, String website) {}
+        public record CompanyContact(String person, String phone, String email, String website,
+                CompanyPostalAddress postalAddress) {}
+
+        /** Postal address only; the separately stored delivery address is not editable here. */
+        public record CompanyPostalAddress(String name, String line1, String line2, String postalCode,
+                String city, String country) {}
 
         public final class CompanyContactReview {
             private final CompanyContact contact;
@@ -929,7 +982,8 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             if (expected.selection() != this) throw new IllegalArgumentException("Aktivt företagsval har ändrats.");
             Objects.requireNonNull(input);
             var draft = new CompanyContact(companyText(input.person(), 255), companyText(input.phone(), 255),
-                    companyText(input.email(), 1024), companyText(input.website(), 4096));
+                    companyText(input.email(), 1024), companyText(input.website(), 4096),
+                    normalizePostalAddress(input.postalAddress()));
             writeSelection(true, connection -> {
                 yearAccounting(connection, this, company.id());
                 if (!expected.contact().equals(readCompanyContact(connection))) {
@@ -945,8 +999,48 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     update.setInt(5, company.id());
                     if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
                 }
+                if (!Objects.equals(expected.contact().postalAddress(), input.postalAddress())) {
+                    savePostalAddress(connection, draft.postalAddress());
+                }
                 return null;
             });
+        }
+
+        private static CompanyPostalAddress normalizePostalAddress(CompanyPostalAddress address) {
+            if (address == null) return null;
+            var normalized = new CompanyPostalAddress(companyText(address.name(), 255),
+                    companyText(address.line1(), 1024), companyText(address.line2(), 1024),
+                    companyText(address.postalCode(), 64), companyText(address.city(), 255),
+                    companyText(address.country(), 255));
+            return normalized.equals(new CompanyPostalAddress(null, null, null, null, null, null)) ? null : normalized;
+        }
+
+        private void savePostalAddress(Connection connection, CompanyPostalAddress address) throws SQLException {
+            if (address == null) {
+                try (var delete = connection.prepareStatement("""
+                        DELETE FROM company_address WHERE address_type='postal'
+                        AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                        """)) {
+                    delete.setInt(1, company.id());
+                    delete.executeUpdate();
+                }
+                return;
+            }
+            try (var merge = connection.prepareStatement("""
+                    MERGE INTO company_address a USING (SELECT id FROM company WHERE legacy_id=?) c
+                    ON a.company_id=c.id AND a.address_type='postal'
+                    WHEN MATCHED THEN UPDATE SET name=?, address_line_1=?, address_line_2=?, postal_code=?, city=?, country=?
+                    WHEN NOT MATCHED THEN INSERT (company_id,address_type,name,address_line_1,address_line_2,postal_code,city,country)
+                    VALUES (c.id,'postal',?,?,?,?,?,?)
+                    """)) {
+                merge.setInt(1, company.id());
+                String[] fields = {address.name(), address.line1(), address.line2(), address.postalCode(), address.city(), address.country()};
+                for (int i = 0; i < fields.length; i++) {
+                    merge.setString(i + 2, fields[i]);
+                    merge.setString(i + 8, fields[i]);
+                }
+                if (merge.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+            }
         }
 
         /** Catalogue review bound to the exact active selection. */
@@ -979,12 +1073,17 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
 
         private CompanyContact readCompanyContact(Connection connection) throws SQLException {
             try (var query = connection.prepareStatement("""
-                    SELECT contact_person,phone,email,web_address FROM company WHERE legacy_id=?
+                    SELECT c.contact_person,c.phone,c.email,c.web_address,a.company_id,a.name,
+                           a.address_line_1,a.address_line_2,a.postal_code,a.city,a.country
+                    FROM company c LEFT JOIN company_address a ON a.company_id=c.id AND a.address_type='postal'
+                    WHERE c.legacy_id=?
                     """)) {
                 query.setInt(1, company.id());
                 try (var rows = query.executeQuery()) {
                     if (!rows.next()) throw new SQLException("Selected company no longer exists");
-                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4));
+                    var address = rows.getObject(5) == null ? null : new CompanyPostalAddress(rows.getString(6),
+                            rows.getString(7), rows.getString(8), rows.getString(9), rows.getString(10), rows.getString(11));
+                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4), address);
                 }
             }
         }

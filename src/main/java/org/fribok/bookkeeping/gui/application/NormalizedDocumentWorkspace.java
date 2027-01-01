@@ -650,10 +650,15 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     var reviewed = get();
                     if (!available() || !lease.isActive()) return;
                     var current = reviewed.contact();
-                    var fields = new JPanel(new GridLayout(4, 2));
-                    var inputs = new javax.swing.JTextField[4];
-                    String[] keys = {"contactperson", "contactphone", "contactemail", "contactwebsite"};
-                    String[] values = {current.person(), current.phone(), current.email(), current.website()};
+                    var address = current.postalAddress();
+                    String[] keys = {"contactperson", "contactphone", "contactemail", "contactwebsite",
+                        "postalname", "postalline1", "postalline2", "postalcode", "postalcity", "postalcountry"};
+                    String[] values = {current.person(), current.phone(), current.email(), current.website(),
+                        address == null ? null : address.name(), address == null ? null : address.line1(),
+                        address == null ? null : address.line2(), address == null ? null : address.postalCode(),
+                        address == null ? null : address.city(), address == null ? null : address.country()};
+                    var fields = new JPanel(new GridLayout(keys.length, 2));
+                    var inputs = new javax.swing.JTextField[keys.length];
                     for (int i = 0; i < inputs.length; i++) {
                         var label = new JLabel(text(keys[i]));
                         inputs[i] = new javax.swing.JTextField(values[i], 25);
@@ -664,8 +669,13 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     if (javax.swing.JOptionPane.showConfirmDialog(NormalizedDocumentWorkspace.this, fields,
                             text("contactedit"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
                             || selected != lease || !available()) return;
+                    boolean addressChanged = java.util.stream.IntStream.range(4, inputs.length)
+                            .anyMatch(i -> !java.util.Objects.toString(values[i], "").equals(inputs[i].getText()));
+                    var postal = addressChanged ? new Selection.CompanyPostalAddress(inputs[4].getText(),
+                            inputs[5].getText(), inputs[6].getText(), inputs[7].getText(), inputs[8].getText(),
+                            inputs[9].getText()) : address;
                     var proposal = new Selection.CompanyContact(inputs[0].getText(), inputs[1].getText(),
-                            inputs[2].getText(), inputs[3].getText());
+                            inputs[2].getText(), inputs[3].getText(), postal);
                     saveCompanyContact(lease, reviewed, proposal);
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();

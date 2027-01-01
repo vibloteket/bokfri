@@ -111,7 +111,7 @@ class NormalizedActivationIntegrationTest {
             staged = new AccountingCoreStagingCatalogService(clock).create(data, source);
             source.rollback();
         }
-        byte[] sourceScript = Files.readAllBytes(data.resolve("db/JFSDB.script"));
+        var sourceHashes = NormalizedCatalogRecoveryService.catalogHashes(data.resolve("db"));
         Path log = data.resolve("interrupt.log");
         Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", System.getProperty("java.class.path"), InterruptedActivation.class.getName(),
@@ -135,7 +135,23 @@ class NormalizedActivationIntegrationTest {
         assertThatThrownBy(() -> MigrationRecoveryInspector.requireClean(data))
                 .isInstanceOf(IOException.class).hasMessageContaining(state.kind().name());
         Path retained = state.retainedSourceDirectories().getFirst();
-        assertThat(Files.readAllBytes(retained.resolve("JFSDB.script"))).isEqualTo(sourceScript);
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(retained)).isEqualTo(sourceHashes);
+        Path archive;
+        try (var files = Files.list(data.resolve("backups"))) {
+            var archives = files.filter(path -> path.getFileName().toString()
+                    .matches("bokfri-before-normalized-.*[.]zip")).toList();
+            assertThat(archives).hasSize(1);
+            archive = archives.getFirst();
+        }
+        String archiveBefore = NormalizedCatalogRecoveryService.sha256(archive);
+        Path recovered = data.resolve("isolated-recovery");
+        NormalizedCatalogRecoveryService.extractCatalog(archive, recovered);
+        assertThat(NormalizedCatalogRecoveryService.catalogHashes(recovered)).isEqualTo(sourceHashes);
+        try (var db = DriverManager.getConnection("jdbc:hsqldb:file:" + recovered.resolve("JFSDB")
+                + ";ifexists=true;shutdown=true", "sa", "")) {
+            assertThat(original.differences(converter.fingerprintLegacy(db))).isEmpty();
+        }
+        assertThat(NormalizedCatalogRecoveryService.sha256(archive)).isEqualTo(archiveBefore);
         try (var source = DriverManager.getConnection("jdbc:hsqldb:file:" + retained.resolve("JFSDB")
                 + ";ifexists=true;shutdown=true", "sa", "")) {
             assertThat(original.differences(converter.fingerprintLegacy(source))).isEmpty();
