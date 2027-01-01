@@ -137,6 +137,7 @@ public final class NormalizedAccountingWriter {
     /** Deletes the company and everything beneath it in dependency order. */
     public void deleteCompany(Connection connection, int companyLegacyId) throws SQLException {
         long companyId = companyId(connection, companyLegacyId);
+        NormalizedPostingPeriods.requireNoLock(connection, companyId);
         NormalizedCompanyDeletion.deleteDocumentsAndRegisters(connection, companyId);
         deleteWhere(connection,
                 "DELETE FROM voucher_row WHERE voucher_id IN "
@@ -239,6 +240,20 @@ public final class NormalizedAccountingWriter {
     /** Replaces only the selected year's accounting graph, retaining its identity and company. */
     public void replaceAccountingYear(Connection connection, SSNewAccountingYear year) throws SQLException {
         long yearId = yearId(connection, year.getId());
+        try (var query = connection.prepareStatement("""
+                SELECT y.starts_on, MIN(v.voucher_date), COUNT(v.id), COUNT(v.voucher_date)
+                FROM accounting_year y LEFT JOIN voucher v ON v.accounting_year_id=y.id
+                WHERE y.id=? GROUP BY y.starts_on
+                """)) {
+            query.setLong(1, yearId);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Accounting year not found");
+                var from = rows.getObject(1, java.time.LocalDate.class);
+                var earliest = rows.getLong(3) == 0 ? from : rows.getObject(2, java.time.LocalDate.class);
+                if (rows.getLong(3) != rows.getLong(4)) earliest = null;
+                NormalizedPostingPeriods.requireOpen(connection, yearId, from, earliest, year.getLocalFrom());
+            }
+        }
         requireNoPaymentJournalLinks(connection, "accounting_year_id", yearId);
         for (String table : List.of("voucher_row", "voucher", "budget_entry", "opening_balance", "account")) {
             try (var delete = connection.prepareStatement("DELETE FROM " + table + " WHERE accounting_year_id=?")) {
@@ -287,6 +302,7 @@ public final class NormalizedAccountingWriter {
     public long addVoucher(Connection connection, int yearLegacyId, SSVoucher voucher)
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
+        NormalizedPostingPeriods.requireOpen(connection, yearId, voucher.getLocalDate());
         long voucherId;
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO voucher (accounting_year_id,number,voucher_date,description) "
@@ -339,6 +355,7 @@ public final class NormalizedAccountingWriter {
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, voucher.getNumber());
+        NormalizedPostingPeriods.requireOpen(connection, yearId, voucherDate(connection, voucherId), voucher.getLocalDate());
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE voucher SET voucher_date=?,description=? WHERE id=?")) {
@@ -363,6 +380,7 @@ public final class NormalizedAccountingWriter {
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, number);
+        NormalizedPostingPeriods.requireOpen(connection, yearId, voucherDate(connection, voucherId));
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
                 "DELETE FROM voucher_row WHERE voucher_id=?")) {
@@ -487,6 +505,16 @@ public final class NormalizedAccountingWriter {
 
     private long yearId(Connection connection, int legacyId) throws SQLException {
         return requireId(connection, "accounting_year", legacyId);
+    }
+
+    private java.time.LocalDate voucherDate(Connection connection, long id) throws SQLException {
+        try (var query = connection.prepareStatement("SELECT voucher_date FROM voucher WHERE id=?")) {
+            query.setLong(1, id);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Voucher not found");
+                return rows.getObject(1, java.time.LocalDate.class);
+            }
+        }
     }
 
     private long voucherId(Connection connection, long yearId, int number) throws SQLException {

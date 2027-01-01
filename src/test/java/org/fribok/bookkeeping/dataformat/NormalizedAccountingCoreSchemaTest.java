@@ -57,7 +57,7 @@ class NormalizedAccountingCoreSchemaTest {
                     "periodic_invoice_added_state", "periodic_invoice_address", "periodic_invoice_default_account",
                     "periodic_invoice_instance", "periodic_invoice_instance_row", "periodic_invoice_snapshot",
                     "periodic_invoice_template_row", "periodic_invoice_voucher", "periodic_invoice_voucher_row",
-                    "product", "product_component",
+                    "posting_period_lock", "product", "product_component",
                     "product_default_account", "product_description", "project",
                     "purchase_order", "purchase_order_address", "purchase_order_default_account",
                     "purchase_order_row", "purchase_receipt", "purchase_receipt_invoice", "purchase_receipt_line", "result_unit",
@@ -86,7 +86,7 @@ class NormalizedAccountingCoreSchemaTest {
         try (Connection connection = connection()) {
             assertThat(migrate(connection))
                     .containsExactly(
-                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29);
+                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30);
             assertThat(migrate(connection)).isEmpty();
 
             long company = insertCompany(connection, 7, null);
