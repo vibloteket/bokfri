@@ -645,12 +645,47 @@ public class BokfriCli implements Runnable {
     }
 
     @Command(mixinStandardHelpOptions = true, name = "company", description = "Inspect, create, and select companies",
-            subcommands = {CompanyList.class, CompanyUse.class, CompanyCreate.class, CompanyInputVat.class,
+            subcommands = {CompanyList.class, CompanyUse.class, CompanyCreate.class, CompanyInputVat.class, CompanyVatPeriod.class,
                     CliInputSchemas.Company.class})
     static class CompanyCommand extends CliCommand implements Runnable {
         @CliMetadata.Spec CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A company command is required");
+        }
+    }
+
+    @Command(mixinStandardHelpOptions = true, name = "vat-period",
+            description = "Show or change the format 3 company VAT reporting interval")
+    static class CompanyVatPeriod implements Callable<Integer> {
+        @CliMetadata.ParentCommand CompanyCommand command;
+        @Option(names = "--months", description = "Proposed reporting interval: 1, 3 or 12 months") Integer months;
+        @Option(names = "--commit", description = "Save the proposed interval") boolean commit;
+
+        @Override public Integer call() {
+            if (commit && months == null) {
+                throw new CliException("VAT_PERIOD_REQUIRED", "Provide --months with --commit");
+            }
+            if (months != null && !List.of(1, 3, 12).contains(months)) {
+                throw new CliException("VAT_PERIOD_INVALID", "Choose 1, 3 or 12 months");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemDefaultZone())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.vatPeriod();
+                if (commit) selection.saveVatPeriod(review, months);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("currentMonths", review.months());
+                result.put("proposedMonths", months);
+                result.put("committed", commit);
+                root.output(result, "VAT reporting interval: " + Objects.toString(review.months(), "unspecified")
+                        + (months == null ? "" : " → " + months + " months" + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
         }
     }
 
