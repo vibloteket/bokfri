@@ -7,6 +7,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader.History;
 import org.fribok.bookkeeping.service.report.FinancialReportService;
 import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
+import org.fribok.bookkeeping.service.report.NormalizedOwnReportCalculation;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
 import org.fribok.bookkeeping.service.vat.VatSettlementDiagnostics;
 import org.fribok.bookkeeping.service.vat.VatSettlementDimensionDiagnostics;
@@ -494,6 +495,16 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         return transaction(connection -> {
             requireOwnReportYear(connection);
             return new NormalizedOwnReportStore(connection).list(selection.company().id());
+        });
+    }
+
+    /** Calculates exact figures without reading PDF headers or rendering. */
+    public Optional<NormalizedOwnReportCalculation.Figures> ownReportFigures(long id, LocalDate from, LocalDate to)
+            throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            return new NormalizedOwnReportCalculation(connection)
+                    .calculate(selection.company().id(), selection.year().id(), id, from, to);
         });
     }
 
