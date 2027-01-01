@@ -724,6 +724,7 @@ public class BokfriCli implements Runnable {
                     CompanyUse::definition,
                     CompanyCreate::definition,
                     CompanyInputVat::definition,
+                    CompanyVatPeriod::definition,
                     CliInputSchemas.Company::definition);
         }
 
@@ -736,6 +737,51 @@ public class BokfriCli implements Runnable {
         CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A company command is required");
+        }
+    }
+
+    static class CompanyVatPeriod implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("vat-period", "Show or change the format 3 company VAT reporting interval",
+                    CompanyVatPeriod::new, CompanyVatPeriod::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (CompanyCommand) parentCommand;
+            args.option("--months", "months", INTEGER, value -> this.months = value,
+                    "Proposed reporting interval: 1, 3 or 12 months");
+            args.option("--commit", "commit", FLAG, value -> this.commit = value, "Save the proposed interval");
+        }
+
+        CompanyCommand command;
+        Integer months;
+        boolean commit;
+
+        @Override public Integer call() {
+            if (commit && months == null) {
+                throw new CliException("VAT_PERIOD_REQUIRED", "Provide --months with --commit");
+            }
+            if (months != null && !List.of(1, 3, 12).contains(months)) {
+                throw new CliException("VAT_PERIOD_INVALID", "Choose 1, 3 or 12 months");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemDefaultZone())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.vatPeriod();
+                if (commit) selection.saveVatPeriod(review, months);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("currentMonths", review.months());
+                result.put("proposedMonths", months);
+                result.put("committed", commit);
+                root.output(result, "VAT reporting interval: " + Objects.toString(review.months(), "unspecified")
+                        + (months == null ? "" : " → " + months + " months" + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
         }
     }
 

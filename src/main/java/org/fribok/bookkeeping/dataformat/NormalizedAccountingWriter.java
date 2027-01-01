@@ -361,6 +361,7 @@ public final class NormalizedAccountingWriter {
         NormalizedPostingPeriods.requireUnsettled(connection, yearId, originalDate, voucher.getLocalDate());
         requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
+        requireNoCorrectionLinks(connection, voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE voucher SET voucher_date=?,description=? WHERE id=?")) {
             statement.setObject(1, voucher.getLocalDate());
@@ -389,6 +390,7 @@ public final class NormalizedAccountingWriter {
         NormalizedPostingPeriods.requireUnsettled(connection, yearId, originalDate);
         requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
+        requireNoCorrectionLinks(connection, voucherId);
         try (PreparedStatement statement = connection.prepareStatement(
                 "DELETE FROM voucher_row WHERE voucher_id=?")) {
             statement.setLong(1, voucherId);
@@ -398,6 +400,19 @@ public final class NormalizedAccountingWriter {
                 "DELETE FROM voucher WHERE id=?")) {
             statement.setLong(1, voucherId);
             statement.executeUpdate();
+        }
+    }
+
+    private static void requireNoCorrectionLinks(Connection connection, long voucherId) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM voucher WHERE (id=? AND (corrects_voucher_id IS NOT NULL
+                    OR corrected_by_voucher_id IS NOT NULL)) OR corrects_voucher_id=? OR corrected_by_voucher_id=?
+                FETCH FIRST 1 ROWS ONLY
+                """)) {
+            for (int i = 1; i <= 3; i++) query.setLong(i, voucherId);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("Linked correction vouchers cannot be edited or deleted");
+            }
         }
     }
 

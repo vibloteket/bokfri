@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class BokfriCliInputVatTest {
     @Test
-    void previewsAndCommitsOnlyEligibleInputVatAccount(@TempDir Path data) throws Exception {
+    void previewsAndCommitsVatSettingsAcrossReopen(@TempDir Path data) throws Exception {
         var db = Files.createDirectory(data.resolve("db")).resolve("JFSDB");
         try (var connection = DriverManager.getConnection("jdbc:hsqldb:file:" + db + ";shutdown=true", "sa", "")) {
             connection.setAutoCommit(false);
@@ -35,23 +35,33 @@ class BokfriCliInputVatTest {
             }
             connection.commit();
         }
-        var preview = run(data, "--account", "2640");
+        var period = run(data, "vat-period", "--months", "3");
+        assertEquals(0, period.code(), period.error());
+        var periodJson = BokfriCli.jsonMapper();
+        assertEquals(3, periodJson.readTree(period.out()).required("proposedMonths").intValue());
+        assertFalse(periodJson.readTree(period.out()).required("committed").booleanValue());
+        assertTrue(periodJson.readTree(run(data, "vat-period").out()).required("currentMonths").isNull());
+        assertTrue(run(data, "vat-period", "--months", "2", "--commit").error().contains("VAT_PERIOD_INVALID"));
+        var savedPeriod = run(data, "vat-period", "--months", "3", "--commit");
+        assertEquals(0, savedPeriod.code(), savedPeriod.error());
+        assertEquals(3, periodJson.readTree(run(data, "vat-period").out()).required("currentMonths").intValue());
+        var preview = run(data, "input-vat", "--account", "2640");
         assertEquals(0, preview.code(), preview.error());
         var json = BokfriCli.jsonMapper();
         assertEquals(2640, json.readTree(preview.out()).required("proposed").intValue());
         assertFalse(json.readTree(preview.out()).required("committed").booleanValue());
-        assertEquals(2641, json.readTree(run(data).out()).required("current").intValue());
-        assertTrue(run(data, "--account", "1930", "--commit").error().contains("INPUT_VAT_ACCOUNT_INVALID"));
-        assertTrue(run(data, "--commit").error().contains("INPUT_VAT_ACCOUNT_REQUIRED"));
-        var saved = run(data, "--account", "2640", "--commit");
+        assertEquals(2641, json.readTree(run(data, "input-vat").out()).required("current").intValue());
+        assertTrue(run(data, "input-vat", "--account", "1930", "--commit").error().contains("INPUT_VAT_ACCOUNT_INVALID"));
+        assertTrue(run(data, "input-vat", "--commit").error().contains("INPUT_VAT_ACCOUNT_REQUIRED"));
+        var saved = run(data, "input-vat", "--account", "2640", "--commit");
         assertEquals(0, saved.code(), saved.error());
         assertTrue(json.readTree(saved.out()).required("committed").booleanValue());
-        assertEquals(2640, json.readTree(run(data).out()).required("current").intValue());
+        assertEquals(2640, json.readTree(run(data, "input-vat").out()).required("current").intValue());
     }
 
     private static Result run(Path data, String... options) {
         var args = new ArrayList<>(List.of("--data-dir", data.toString(), "--company-id", "71", "--year-id", "11",
-                "--format", "json", "company", "input-vat"));
+                "--format", "json", "company"));
         args.addAll(List.of(options));
         var out = new StringWriter();
         var error = new StringWriter();

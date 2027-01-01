@@ -61,6 +61,29 @@ class NormalizedApplicationVoucherReversalTest {
     }
 
     @Test
+    void genericWriterCannotChangeEitherSideOfALinkedCorrection() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner()) {
+            long id = source(f, owner);
+            var commands = owner.select(71, 11).vouchers();
+            int reversal = commands.postReversal(commands.previewReversal(id, DATE, "Correction"));
+            var before = f.snapshot();
+            var writer = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(Clock.systemUTC());
+            try (var sql = f.open()) {
+                sql.setAutoCommit(false);
+                for (int number : List.of(1, reversal)) {
+                    var edit = new se.swedsoft.bookkeeping.data.SSVoucher(number, DATE);
+                    assertTrue(assertThrows(SQLException.class, () -> writer.updateVoucher(sql, 11, edit))
+                            .getMessage().contains("Linked correction"));
+                    assertTrue(assertThrows(SQLException.class, () -> writer.deleteVoucher(sql, 11, number))
+                            .getMessage().contains("Linked correction"));
+                }
+                sql.rollback();
+            }
+            assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
     void exactReversalPreviewIsReadOnlyAndAtomicLinksPreserveOriginalRowsAndUnrelatedSql()
             throws Exception {
         try (var f = new Fixture();
