@@ -10,6 +10,22 @@ import org.junit.jupiter.api.io.TempDir;
 
 class NormalizedAccountMaintenanceTest {
     @Test
+    void periodLockPreventsDeletingAnUnreferencedAccountAfterReview() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            var selection = owner.select(71, 11);
+            selection.saveAccount(selection.accountDefinitions(), null, 3999, "Unreferenced");
+            var review = selection.accountDefinitions();
+            var account = review.accounts().stream().filter(a -> a.number() == 3999).findFirst().orElseThrow();
+            selection.advancePostingLock(null, selection.year().from(), "Operator");
+            var before = f.snapshot();
+            var failure = assertThrows(java.sql.SQLException.class, () -> selection.deleteAccount(review, account));
+            assertTrue(failure.getMessage().contains("Posting period locked"));
+            assertEquals(before, f.snapshot());
+        }
+    }
+
+    @Test
     void createsAndRenamesAccountsWithoutChangingOtherYearsOrLedger(@TempDir Path temp) throws Exception {
         String url = "jdbc:hsqldb:file:" + temp.resolve("accounts");
         var clock = NormalizedApplicationOwnerTest.CLOCK;
