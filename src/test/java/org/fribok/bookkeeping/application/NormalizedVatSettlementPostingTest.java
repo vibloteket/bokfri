@@ -11,6 +11,30 @@ import org.junit.jupiter.api.Test;
 
 class NormalizedVatSettlementPostingTest {
     @Test
+    void settlementAndOverlapProtectionSurviveFileReopen(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)
+            throws Exception {
+        var url = "jdbc:hsqldb:file:" + temp.resolve("vat");
+        try (var f = new Fixture(true, url); var owner = f.owner()) {
+            prepared(f, owner);
+            var selection = owner.select(71, 11);
+            var claim = selection.recordVatEvidence(selection.reviewVatEvidence(), "Recorder", "Archive",
+                    List.of(new Period(FROM, TO)), List.of());
+            selection.approveVatEvidence(selection.reviewVatEvidence(), claim.id(), "Reviewer");
+            assertEquals(2, selection.postVatSettlement(selection.reports().vatSettlementReview(FROM, TO), "Operator"));
+        }
+        try (var owner = new NormalizedApplicationOwner(
+                () -> java.sql.DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", ""),
+                java.time.Clock.systemUTC())) {
+            var selection = owner.select(71, 11);
+            assertEquals(4, selection.voucherRegister().detail(selection.voucherRegister().byNumber(2).id()).rows().size());
+            var review = selection.reports().vatSettlementReview(FROM, TO);
+            assertTrue(assertThrows(SQLException.class, () -> selection.postVatSettlement(review, "Operator"))
+                    .getMessage().contains("overlaps"));
+            assertEquals(2, selection.voucherRegister().page(null).headers().size());
+        }
+    }
+
+    @Test
     void requiresFreshApprovedCoverageAndPostsOneImmutableSettlement() throws Exception {
         try (var f = new Fixture(); var owner = f.owner();
                 var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
