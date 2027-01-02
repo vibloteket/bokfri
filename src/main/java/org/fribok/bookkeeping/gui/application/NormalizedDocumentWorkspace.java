@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutionException;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import se.swedsoft.bookkeeping.gui.company.pages.CompanyIdentityChoices;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -72,6 +73,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton companyIdentity = new JButton(text("companyidentity"));
+    private final JButton declaration = new JButton(text("declaration"));
     private final JButton registration = new JButton(text("registration"));
     private final JButton rounding = new JButton(text("rounding"));
     private final JButton measurementUnits = new JButton(text("measurementunits"));
@@ -248,6 +250,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(companyIdentity);
         companyIdentity.setName("workspace-company-identity");
         companyIdentity.addActionListener(event -> editCompanyIdentity());
+        actions.add(declaration);
+        declaration.setName("workspace-company-declaration");
+        declaration.addActionListener(event -> editCompanyDeclaration());
         actions.add(registration);
         registration.setName("workspace-company-registration");
         registration.addActionListener(event -> editCompanyRegistration());
@@ -841,6 +846,38 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyDeclaration() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "declarationfailed", lease::companyDeclaration, review -> {
+            var old = review.preferences();
+            var form = new JComboBox<CompanyIdentityChoices.Choice>();
+            var type = new JComboBox<CompanyIdentityChoices.Choice>();
+            CompanyIdentityChoices.load(form, true, old.legalForm());
+            CompanyIdentityChoices.load(type, false, old.manualType());
+            var bundle = SSBundle.getBundle();
+            var formLabel = new JLabel(bundle.getString("companypanel.identity.form"));
+            var typeLabel = new JLabel(bundle.getString("companypanel.identity.declaration"));
+            formLabel.setLabelFor(form);
+            typeLabel.setLabelFor(type);
+            var recommended = new javax.swing.JCheckBox(bundle.getString("companypanel.identity.use_recommended"), old.recommended());
+            type.setEnabled(!recommended.isSelected());
+            recommended.addActionListener(event -> type.setEnabled(!recommended.isSelected()));
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("declarationhelp"),
+                    formLabel, form, typeLabel, type, recommended}, declaration.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            var next = new Selection.DeclarationPreferences(
+                    CompanyIdentityChoices.selectedId(form),
+                    CompanyIdentityChoices.selectedId(type), recommended.isSelected());
+            if (next.equals(old)) return;
+            settingsTask(lease, "declarationfailed", () -> {
+                lease.saveCompanyDeclaration(review, next);
+                return next;
+            }, saved -> status.setText(text("declarationsaved")));
+        });
+    }
+
     private void editCompanyRegistration() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1429,6 +1466,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
         companyIdentity.setEnabled(companyContact.isEnabled());
+        declaration.setEnabled(companyContact.isEnabled());
         registration.setEnabled(companyContact.isEnabled());
         paymentDetails.setEnabled(companyContact.isEnabled());
         measurementUnits.setEnabled(companyContact.isEnabled());
