@@ -1575,35 +1575,42 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return value;
         }
 
-        public record CompanyDeliveryDefaults(String term, String method, String estimate) {}
+        public record CompanyDeliveryDefaults(String term, String method, String estimate, String paymentTerm, String unit) {}
 
         public final class DeliveryDefaultsReview {
             private final CompanyDeliveryDefaults defaults;
-            private final List<String> terms, methods;
+            private final List<String> terms, methods, paymentTerms, units;
 
-            private DeliveryDefaultsReview(CompanyDeliveryDefaults defaults, List<String> terms, List<String> methods) {
+            private DeliveryDefaultsReview(CompanyDeliveryDefaults defaults, List<String> terms, List<String> methods,
+                    List<String> paymentTerms, List<String> units) {
                 this.defaults = defaults;
                 this.terms = terms;
                 this.methods = methods;
+                this.paymentTerms = paymentTerms;
+                this.units = units;
             }
             private Selection selection() { return Selection.this; }
             public CompanyDeliveryDefaults defaults() { return defaults; }
             public List<String> terms() { return terms; }
             public List<String> methods() { return methods; }
+            public List<String> paymentTerms() { return paymentTerms; }
+            public List<String> units() { return units; }
         }
 
         public DeliveryDefaultsReview companyDeliveryDefaults() throws SQLException {
             return readSelection(connection -> {
                 var register = new NormalizedRegisterStore(connection);
                 try (var query = connection.prepareStatement(
-                        "SELECT delivery_term_name, delivery_way_name, estimated_delivery FROM company WHERE legacy_id=?")) {
+                        "SELECT delivery_term_name, delivery_way_name, estimated_delivery, payment_term_name, standard_unit_name FROM company WHERE legacy_id=?")) {
                     query.setInt(1, company.id());
                     try (var row = query.executeQuery()) {
                         if (!row.next()) throw new SQLException("Selected company no longer exists");
                         return new DeliveryDefaultsReview(new CompanyDeliveryDefaults(
-                                row.getString(1), row.getString(2), row.getString(3)),
+                                row.getString(1), row.getString(2), row.getString(3), row.getString(4), row.getString(5)),
                                 register.getDeliveryTerms().stream().map(term -> term.getName()).toList(),
-                                register.getDeliveryWays().stream().map(method -> method.getName()).toList());
+                                register.getDeliveryWays().stream().map(method -> method.getName()).toList(),
+                                register.getPaymentTerms().stream().map(term -> term.getName()).toList(),
+                                register.getUnits().stream().map(unit -> unit.getName()).toList());
                     }
                 }
             });
@@ -1615,26 +1622,35 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 throw new IllegalArgumentException("Company selection changed");
             }
             if ((proposed.term() != null && !review.terms().contains(proposed.term()))
-                    || (proposed.method() != null && !review.methods().contains(proposed.method()))) {
-                throw new IllegalArgumentException("Choose a reviewed delivery term and method");
+                    || (proposed.method() != null && !review.methods().contains(proposed.method()))
+                    || (proposed.paymentTerm() != null && !review.paymentTerms().contains(proposed.paymentTerm()))
+                    || (proposed.unit() != null && !review.units().contains(proposed.unit()))) {
+                throw new IllegalArgumentException("Choose reviewed defaults from the register");
             }
             var old = review.defaults();
             var estimate = Objects.equals(old.estimate(), proposed.estimate())
                     ? old.estimate() : companyText(proposed.estimate(), 255);
             writeSelection(true, connection -> {
                 try (var update = connection.prepareStatement("""
-                        UPDATE company SET delivery_term_name=?, delivery_way_name=?, estimated_delivery=? WHERE legacy_id=?
+                        UPDATE company SET delivery_term_name=?, delivery_way_name=?, estimated_delivery=?,
+                            payment_term_name=?, standard_unit_name=? WHERE legacy_id=?
                         AND delivery_term_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
                         AND delivery_way_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
                         AND estimated_delivery IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND payment_term_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND standard_unit_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
                         """)) {
                     update.setString(1, proposed.term());
                     update.setString(2, proposed.method());
                     update.setString(3, estimate);
-                    update.setInt(4, company.id());
-                    update.setString(5, old.term());
-                    update.setString(6, old.method());
-                    update.setString(7, old.estimate());
+                    update.setString(4, proposed.paymentTerm());
+                    update.setString(5, proposed.unit());
+                    update.setInt(6, company.id());
+                    update.setString(7, old.term());
+                    update.setString(8, old.method());
+                    update.setString(9, old.estimate());
+                    update.setString(10, old.paymentTerm());
+                    update.setString(11, old.unit());
                     if (update.executeUpdate() != 1) throw new SQLException("Company delivery defaults changed; review again");
                 }
                 return null;
