@@ -2239,6 +2239,39 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        public final class SequenceReview {
+            private final DocumentSequence sequence;
+            private final int floor;
+            private SequenceReview(DocumentSequence sequence, int floor) {
+                this.sequence = sequence;
+                this.floor = floor;
+            }
+            public int floor() { return floor; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public SequenceReview documentSequence(DocumentSequence sequence) throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new SequenceReview(sequence, sequence.floor(connection, company.id()));
+            });
+        }
+
+        /** Raises the effective floor without reusing reserved numbers or altering existing documents. */
+        public void raiseDocumentSequence(SequenceReview review, int floor) throws SQLException {
+            if (review == null || review.selection() != this || floor <= review.floor() || floor == Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("Choose a higher numbering floor below the integer limit");
+            }
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                if (review.sequence.floor(connection, company.id()) != review.floor()) {
+                    throw new IllegalArgumentException("Numbering floor changed; review again");
+                }
+                review.sequence.raise(connection, company.id(), floor);
+                return null;
+            });
+        }
+
         /** Company/year-bound review of account definitions. */
         public final class AccountReview {
             private final List<org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance.Account> accounts;
