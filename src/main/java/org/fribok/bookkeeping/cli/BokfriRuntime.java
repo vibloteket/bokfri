@@ -953,6 +953,12 @@ public final class BokfriRuntime implements AutoCloseable {
         return new NormalizedStockStore(connection).read(requireCurrentCompany().getId(), products);
     }
 
+    NormalizedApplicationOwner.SaleValuesSnapshot saleValuesSnapshot(SSNewAccountingYear year) throws SQLException {
+        if (hasCurrentSchema()) return selectApplicationYear().saleValues();
+        return new NormalizedApplicationOwner.SaleValuesSnapshot(requireCurrentCompany(), hydrateYear(year),
+                normalizedSaleValues());
+    }
+
     /** Reads report-only sale projections from the selected normalized company. */
     public SaleValuesData normalizedSaleValues() throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Normalized storage is required");

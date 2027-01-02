@@ -187,6 +187,24 @@ class NormalizedApplicationMigratedAccountingGuiTest {
     }
 
     @Test
+    void productionCliRendersMonthlySalesUnderBothLegacyTraps(@TempDir Path temp) throws Exception {
+        Path data = temp.resolve("normalized");
+        extract(data);
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+        Path pdf = temp.resolve("sales.pdf");
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var serializationGuard = rejectDeserialization()) {
+            var result = cli(data, List.of("--company-id", "40", "--year-id", "47"),
+                    List.of("sale-values", "--from", DATE.withDayOfMonth(1).toString(),
+                            "--to", DATE.toString(), "--output", pdf.toString()));
+            assertTrue(result.required("bytes").asLong() > 0);
+            try (var document = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
+                assertTrue(document.getNumberOfPages() > 0);
+            }
+        }
+    }
+
+    @Test
     void backsUpAndRestoresSeparateCopyThroughNormalizedWorkspace(@TempDir Path temp) throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         Path source = temp.resolve("source");

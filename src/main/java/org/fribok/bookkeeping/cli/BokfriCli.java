@@ -2263,8 +2263,10 @@ public class BokfriCli implements Runnable {
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 SSSalevaluesPrinter printer;
                 if (runtime.isNormalized()) {
-                    printer = new SSSalevaluesPrinter(company, runtime.hydrateYear(year),
-                            runtime.normalizedSaleValues(), from, to);
+                    var snapshot = runtime.saleValuesSnapshot(year);
+                    company = snapshot.company();
+                    year = snapshot.year();
+                    printer = new SSSalevaluesPrinter(company, year, snapshot.values(), from, to);
                 } else {
                     runtime.database().init(false);
                     printer = new SSSalevaluesPrinter(from, to);
