@@ -175,6 +175,54 @@ class NormalizedApplicationSupplierSettingsTest {
                 "INSERT INTO delivery_term(name) VALUES ('Fritt')", "INSERT INTO delivery_way(name) VALUES ('Bud')");
     }
 
+    @Test
+    void cliSupplierCreationKeepsNumberingAndAddressAtomic(@TempDir Path temp) throws Exception {
+        var files = java.nio.file.Files.createDirectory(temp.resolve("db"));
+        String url = "jdbc:hsqldb:file:" + files.resolve("JFSDB");
+        try (var f = new Fixture(url)) {
+            execute(f, "UPDATE supplier_invoice SET supplier_number='OLD' WHERE id=" + f.supplier,
+                    "ALTER TABLE supplier_address ADD CONSTRAINT late_address CHECK (city <> 'Rollback')");
+        }
+        var input = temp.resolve("supplier.json");
+        try (var guard = new LegacyGuard()) {
+            java.nio.file.Files.writeString(input, """
+                    {"number":"OLD","name":"History"}
+                    """);
+            assertEquals("SUPPLIER_INVALID", supplierCli(temp, input, 71, "validate", 1).at("/error/code").asText());
+            java.nio.file.Files.writeString(input, """
+                    {"number":"001","name":"First","address":{"city":"Rollback"}}
+                    """);
+            assertEquals(1, supplierCli(temp, input, 71, "validate", 0).at("/supplier/outpaymentNumber").asInt());
+            assertEquals("DATABASE_FAILED", supplierCli(temp, input, 71, "create", 1).at("/error/code").asText());
+            java.nio.file.Files.writeString(input, """
+                    {"number":"001","name":"First","address":{"postalCode":"01234"}}
+                    """);
+            assertEquals(1, supplierCli(temp, input, 71, "create", 0).at("/supplier/outpaymentNumber").asInt());
+            java.nio.file.Files.writeString(input, """
+                    {"number":"002","name":"Second","outpaymentNumber":1}
+                    """);
+            assertEquals("SUPPLIER_INVALID", supplierCli(temp, input, 71, "validate", 1).at("/error/code").asText());
+            assertEquals(1, supplierCli(temp, input, 72, "validate", 0).at("/supplier/outpaymentNumber").asInt());
+            try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "");
+                    var sql = db.createStatement(); var rows = sql.executeQuery("SELECT postal_code FROM supplier_address")) {
+                assertTrue(rows.next());
+                assertEquals("01234", rows.getString(1));
+                assertFalse(rows.next());
+            }
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode supplierCli(Path data, Path input, int company,
+            String action, int expected) throws Exception {
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        String[] args = {"--config", data.resolve("cli.yaml").toString(), "--data-dir", data.toString(),
+                "--company-id", Integer.toString(company), "--format", "json", "supplier", action, "--file", input.toString()};
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args, new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
     private static void execute(Fixture f, String... commands) throws SQLException {
         try (var sql = f.anchor.createStatement()) {
             for (String command : commands) sql.executeUpdate(command);
