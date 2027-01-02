@@ -715,12 +715,8 @@ public final class BokfriRuntime implements AutoCloseable {
         return database().getCurrentCompany().getAutoIncrement().getNumber(counter);
     }
 
-    /** Increments a company auto-increment counter, mirroring the legacy company update. */
+    /** Increments a company auto-increment counter, for the legacy company only. */
     public void bumpCounter(String counter) throws SQLException {
-        if (isNormalized()) {
-            registerStore.bumpAutoIncrement(requireCurrentCompany().getId(), counter);
-            return;
-        }
         SSNewCompany company = database().getCurrentCompany();
         company.getAutoIncrement().doAutoIncrement(counter);
         database().updateCompany(company);
@@ -794,13 +790,8 @@ public final class BokfriRuntime implements AutoCloseable {
                 () -> requireApplicationYear().postSupplierJournal(review));
     }
 
-    /** Marks an invoice as booked and stores its voucher snapshot in the active storage. */
+    /** Marks an invoice as booked and stores its voucher snapshot for legacy storage only. */
     public void markInvoiceEntered(SSInvoice invoice) throws SQLException {
-        if (isNormalized()) {
-            invoiceStore.markInvoiceEntered(requireCurrentCompany().getId(),
-                    invoice.getNumber(), invoice.getStoredVoucher());
-            return;
-        }
         database().updateInvoice(invoice);
     }
 
@@ -861,32 +852,17 @@ public final class BokfriRuntime implements AutoCloseable {
 
     /** Marks a credit invoice as booked and stores its voucher snapshot. */
     public void markCreditInvoiceEntered(SSCreditInvoice invoice) throws SQLException {
-        if (isNormalized()) {
-            invoiceStore.markCreditInvoiceEntered(requireCurrentCompany().getId(),
-                    invoice.getNumber(), invoice.getStoredVoucher());
-            return;
-        }
         database().updateCreditInvoice(invoice);
     }
 
     /** Marks a supplier invoice as booked and stores its voucher snapshot. */
     public void markSupplierInvoiceEntered(SSSupplierInvoice invoice) throws SQLException {
-        if (isNormalized()) {
-            supplierInvoiceStore.markSupplierInvoiceEntered(requireCurrentCompany().getId(),
-                    invoice.getNumber(), invoice.getVoucher());
-            return;
-        }
         database().updateSupplierInvoice(invoice);
     }
 
     /** Marks a supplier credit invoice as booked and stores its voucher snapshot. */
     public void markSupplierCreditInvoiceEntered(SSSupplierCreditInvoice invoice)
             throws SQLException {
-        if (isNormalized()) {
-            supplierInvoiceStore.markSupplierCreditInvoiceEntered(requireCurrentCompany().getId(),
-                    invoice.getNumber(), invoice.getVoucher());
-            return;
-        }
         database().updateSupplierCreditInvoice(invoice);
     }
 

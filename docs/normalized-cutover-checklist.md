@@ -140,7 +140,7 @@ capabilities of open PRs or proof of end-to-end parity.
 
 | Action | Ordinary desktop path | Guarded format 3 / CLI | Evidence still needed before cutover |
 | --- | --- | --- | --- |
-| Open an existing company or initialize a new catalogue | `Bookkeeping.startupDatabase` uses `DataFormatManager.checkAndInitialize` and then `SSDB.startupLocal`; the legacy opener rejects format 3 and new catalogues use format 2 | `BokfriRuntime.open` detects and opens existing format 3 without starting the legacy store; `NormalizedDocumentWorkspace` has no production desktop caller | Install a production format-3 owner without falling through to legacy startup; verify packaged first run and migration separately |
+| Open an existing company or initialize a new catalogue | `Bookkeeping.startupDatabase` uses `DataFormatManager.checkAndInitialize` and then `SSDB.startupLocal`; the legacy opener rejects format 3 and new catalogues use format 2 | `BokfriRuntime.open` detects and opens existing format 3 without starting the legacy store; `Launcher --normalized-desktop <data-directory>` opens an existing current format-3 catalogue in the guarded workspace | Install a production format-3 owner without falling through to legacy startup; verify packaged first run and migration separately |
 | Register maintenance and spreadsheets | `SSCustomerFrame`, `SSSupplierFrame` and `SSProductFrame` still read and delete through `SSDB`; `SSSpreadsheetExchange` reads and applies register imports through the same singleton | Guarded customer profile CRUD with document-reference restrictions, supplier creation and selected supplier fields; article base description only. CLI customer/supplier/product commands list, show, create and exchange spreadsheets via `BokfriRuntime` and the normalized register store when opened on format 3 | Port desktop create/edit/delete and spreadsheet flows not covered by the guarded panels. Verify duplicate and historical keys, numbering, field preservation and failed imports before claiming parity |
 | Purchase order, receipt and stock | `SSPurchaseOrderFrame` and `SSIndeliveryFrame` still use legacy order/delivery queries and deletes; `SSInventoryDialog` writes through `SSDB` | Guarded tracked multi-line orders, partial/full receipt, remainder cancellation, receipt history and read-only invoice basis. The stock projection is per article; this is not a general inventory editor | Exercise migrated orders and supported corrections without guessing allocations for older receipts. Port inventory and outbound delivery workflows and compare ordered/on-hand quantities after restart |
 | Accounting corrections | Ordinary screens still run on the legacy bootstrap | `NormalizedVoucherReversalPanel` explicitly reverses eligible standalone vouchers. Guarded document workspaces provide supplier/customer credit workflows; CLI `voucher` has no general reversal command | Keep direct booked edits distinct from a new reversal or credit. Verify journal/VAT, dimensions, totals and rollback against equivalent legacy cases across restarts |
@@ -696,10 +696,10 @@ production bootstrap or completion of G2.
   while unused catalogue rates are never read. Narrow code/rate writes, late-failure rollback,
   unknown commits, foreign reference isolation and both real-display refresh routes are tested.
   This does not implement broader linked-reference changes or production cutover.
-- [ ] Install bindings/views from production normalized application bootstrap, replace
-  legacy screen/cache paths and remaining credit-frame/editor operations. Format-3 startup
-  remains rejected; these restricted integration boundaries do not make the full credit
-  frame or other document screens normalized-ready.
+- [x] Install the guarded workspace through the explicit production format-3 launcher.
+  It neither initializes nor migrates the catalogue and never falls back to legacy startup.
+  Ordinary desktop startup still rejects format 3.
+- [ ] Verify remaining document editor and desktop parity paths before cutover.
 - [ ] Complete transaction/connection ownership and selection/cache notifications
   usable by both GUI and CLI. The explicit owner above covers company/year catalogue reads and
   the two restricted document session families, not all commands or host notifications.
@@ -709,8 +709,10 @@ production bootstrap or completion of G2.
 - [ ] Port GUI actions domain by domain behind the format-3 guard; preserve existing
   legacy behavior until cutover. Keeping a compatibility facade is acceptable;
   allowing it to issue legacy object SQL on normalized storage is not.
-- [ ] Add a test guard that fails any normalized application workflow attempting
-  legacy domain SQL/object deserialization. Do not merely count singleton calls.
+- [x] Exercise production entry points with legacy JDBC and JVM deserialization traps.
+  `NormalizedApplicationMigratedAccountingGuiTest` covers selected migrated accounting
+  and all five revenue/sales PDF CLI commands. This is path evidence, not proof for
+  untested actions.
 
 Coupling signal at baseline: 142 GUI Java files, 40 data Java files and 21 calc
 Java files contain the literal `SSDB.getInstance()`. These counts include safe

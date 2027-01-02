@@ -83,6 +83,15 @@ class BokfriRuntimeDispatchTest {
             SSNewAccountingYear year = runtime.selectYear(company, years.get(0).getId());
             assertThat(year.getId()).isEqualTo(years.get(0).getId());
 
+            assertThatThrownBy(() -> runtime.bumpCounter("invoicejournal"))
+                    .isInstanceOf(CliException.class)
+                    .extracting(error -> ((CliException) error).getCode())
+                    .isEqualTo("NORMALIZED_STORAGE_UNSUPPORTED");
+            assertThatThrownBy(() -> runtime.markInvoiceEntered(null))
+                    .isInstanceOf(CliException.class)
+                    .extracting(error -> ((CliException) error).getCode())
+                    .isEqualTo("NORMALIZED_STORAGE_UNSUPPORTED");
+
             List<SSAccount> accounts = runtime.getAccounts();
             assertThat(accounts).isNotEmpty();
         }
