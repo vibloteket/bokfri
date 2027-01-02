@@ -1664,22 +1664,29 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
-        public void saveCompanyPaymentDefaults(PaymentDefaultsReview review, CompanyPaymentDefaults proposed)
-                throws SQLException {
+        public CompanyPaymentDefaults proposeCompanyPaymentDefaults(PaymentDefaultsReview review,
+                CompanyPaymentDefaults proposed) {
             if (review == null || review.selection() != this || proposed == null) {
                 throw new IllegalArgumentException("Company selection changed");
             }
             var old = review.defaults();
-            var interest = paymentDefault(proposed.interest(), old.interest(), 30, BigDecimal.valueOf(100));
-            var fee = paymentDefault(proposed.reminderFee(), old.reminderFee(), 2, null);
+            return new CompanyPaymentDefaults(
+                    paymentDefault(proposed.interest(), old.interest(), 30, BigDecimal.valueOf(100)),
+                    paymentDefault(proposed.reminderFee(), old.reminderFee(), 2, null));
+        }
+
+        public void saveCompanyPaymentDefaults(PaymentDefaultsReview review, CompanyPaymentDefaults proposed)
+                throws SQLException {
+            var next = proposeCompanyPaymentDefaults(review, proposed);
+            var old = review.defaults();
             writeSelection(true, connection -> {
                 try (var update = connection.prepareStatement("""
                         UPDATE company SET delay_interest=?, reminder_fee=? WHERE legacy_id=?
                         AND delay_interest IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
                         AND reminder_fee IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
                         """)) {
-                    update.setBigDecimal(1, interest);
-                    update.setBigDecimal(2, fee);
+                    update.setBigDecimal(1, next.interest());
+                    update.setBigDecimal(2, next.reminderFee());
                     update.setInt(3, company.id());
                     update.setBigDecimal(4, old.interest());
                     update.setBigDecimal(5, old.reminderFee());
