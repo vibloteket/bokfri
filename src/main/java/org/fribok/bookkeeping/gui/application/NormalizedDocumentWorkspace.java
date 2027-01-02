@@ -72,6 +72,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton registration = new JButton(text("registration"));
+    private final JButton rounding = new JButton(text("rounding"));
     private final JButton paymentDetails = new JButton(text("paymentdetails"));
     private final JButton standardText = new JButton(SSBundle.getBundle().getString("companyframe.pages.standardtexts"));
     private final JButton yearEndLock = new JButton(text("yearendlock"));
@@ -245,6 +246,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(registration);
         registration.setName("workspace-company-registration");
         registration.addActionListener(event -> editCompanyRegistration());
+        actions.add(rounding);
+        rounding.setName("workspace-company-rounding");
+        rounding.addActionListener(event -> editCompanyRounding());
         actions.add(paymentDetails);
         paymentDetails.setName("workspace-company-payment-details");
         paymentDetails.addActionListener(event -> editCompanyPaymentDetails());
@@ -816,6 +820,26 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyRounding() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "roundingfailed", lease::companyRounding, review -> {
+            if (!review.editable()) {
+                status.setText(text("roundinglocked"));
+                return;
+            }
+            var disable = new javax.swing.JCheckBox(text("roundingoff"), review.roundingOff());
+            if (javax.swing.JOptionPane.showConfirmDialog(this, disable, rounding.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available() || disable.isSelected() == review.roundingOff()) return;
+            boolean proposed = disable.isSelected();
+            settingsTask(lease, "roundingfailed", () -> {
+                lease.saveCompanyRounding(review, proposed);
+                return proposed;
+            }, saved -> status.setText(text("roundingsaved")));
+        });
+    }
+
     private void editCompanyPaymentDetails() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1327,6 +1351,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         companyContact.setEnabled(active && selected != null && selected.isActive());
         registration.setEnabled(companyContact.isEnabled());
         paymentDetails.setEnabled(companyContact.isEnabled());
+        rounding.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
         deliveryDefaults.setEnabled(companyContact.isEnabled());
