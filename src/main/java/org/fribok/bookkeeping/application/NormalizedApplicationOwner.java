@@ -2669,6 +2669,20 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Captures the product register and sales report inputs before detached rendering. */
+        public ProductRevenueSnapshot productRevenue(boolean includePurchases) throws SQLException {
+            return readSelection(connection -> {
+                var accounting = sieAccounting(connection);
+                accounting.getCurrentYear().setVouchers(accounting.getVouchers());
+                var products = new NormalizedRegisterStore(connection).getProducts(company.id());
+                var invoices = new NormalizedInvoiceStore(connection);
+                return new ProductRevenueSnapshot(accounting.getCurrentCompany(), accounting.getCurrentYear(),
+                        products, invoices.getInvoices(company.id()), invoices.getCreditInvoices(company.id()),
+                        includePurchases ? new NormalizedSupplierInvoiceStore(connection).getSupplierInvoices(company.id())
+                                : List.of());
+            });
+        }
+
         /** Reads all-time stock counts for this company without writing. Run off EDT. */
         public List<NormalizedStockStore.OverviewRow> stockOverview() throws SQLException {
             return readSelection(connection -> new NormalizedStockStore(connection).overview(company.id()));
@@ -4045,6 +4059,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             throw new SQLException("Application selection was replaced or closed");
         }
     }
+
+    public record ProductRevenueSnapshot(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            se.swedsoft.bookkeeping.data.SSNewAccountingYear year,
+            List<se.swedsoft.bookkeeping.data.SSProduct> products,
+            List<se.swedsoft.bookkeeping.data.SSInvoice> invoices, List<SSCreditInvoice> credits,
+            List<se.swedsoft.bookkeeping.data.SSSupplierInvoice> purchases) {}
 
     /** Detached article register and optional stock captured in one company-scoped transaction. */
     public record ProductExport(se.swedsoft.bookkeeping.data.SSNewCompany company,
