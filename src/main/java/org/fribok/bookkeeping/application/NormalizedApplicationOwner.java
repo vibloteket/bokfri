@@ -1894,6 +1894,79 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        public record OutgoingMail(String host, Integer port, String security, String bcc) {}
+
+        public final class OutgoingMailReview {
+            private final OutgoingMail settings;
+            private final boolean authenticated;
+            private OutgoingMailReview(OutgoingMail settings, boolean authenticated) {
+                this.settings = settings;
+                this.authenticated = authenticated;
+            }
+            public OutgoingMail settings() { return settings; }
+            public boolean authenticated() { return authenticated; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public OutgoingMailReview outgoingMail() throws SQLException {
+            return readSelection(this::readOutgoingMail);
+        }
+
+        private OutgoingMailReview readOutgoingMail(Connection connection) throws SQLException {
+            yearAccounting(connection, this, company.id());
+            try (var query = connection.prepareStatement("""
+                    SELECT mail_host,mail_port,mail_security,mail_bcc,
+                           COALESCE(mail_auth,FALSE) OR mail_username IS NOT NULL OR mail_password IS NOT NULL
+                    FROM company WHERE legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Selected company no longer exists");
+                    return new OutgoingMailReview(new OutgoingMail(row.getString(1), row.getObject(2, Integer.class),
+                            row.getString(3), row.getString(4)), row.getBoolean(5));
+                }
+            }
+        }
+
+        /** Saves connection settings only; never reads or redirects stored credentials. */
+        public void saveOutgoingMail(OutgoingMailReview review, OutgoingMail input) throws SQLException {
+            if (review == null || review.selection() != this || review.authenticated()) {
+                throw new IllegalArgumentException("Authenticated mail settings cannot be changed here");
+            }
+            var host = companyText(input.host(), 1024);
+            var bcc = companyText(input.bcc(), 4096);
+            Integer port = input.port();
+            if (host == null || port == null || port < 1 || port > 65535
+                    || !("SSL_TLS".equals(input.security()) || "STARTTLS".equals(input.security()))
+                    || (bcc != null && (bcc.contains("\r") || bcc.contains("\n")))) {
+                throw new IllegalArgumentException("Provide a mail host, valid port and TLS mode");
+            }
+            try {
+                if (new java.net.URI(null, null, host, port, null, null, null).getHost() == null) {
+                    throw new IllegalArgumentException("Invalid mail host");
+                }
+            } catch (java.net.URISyntaxException invalid) {
+                throw new IllegalArgumentException("Invalid mail host");
+            }
+            writeSelection(true, connection -> {
+                var fresh = readOutgoingMail(connection);
+                if (fresh.authenticated() || !fresh.settings().equals(review.settings())) {
+                    throw new IllegalArgumentException("Outgoing mail settings changed; review again");
+                }
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET mail_host=?,mail_port=?,mail_security=?,mail_bcc=? WHERE legacy_id=?
+                        """)) {
+                    update.setString(1, host);
+                    update.setInt(2, port);
+                    update.setString(3, input.security());
+                    update.setString(4, bcc);
+                    update.setInt(5, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
         /** Payment instructions for the selected company, not historical document snapshots. */
         public record CompanyPaymentDetails(String bank, String bankgiro, String plusgiro, String iban, String bic) {}
 
