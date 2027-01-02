@@ -73,6 +73,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton registration = new JButton(text("registration"));
     private final JButton rounding = new JButton(text("rounding"));
+    private final JButton measurementUnits = new JButton(text("measurementunits"));
     private final JButton paymentDetails = new JButton(text("paymentdetails"));
     private final JButton standardText = new JButton(SSBundle.getBundle().getString("companyframe.pages.standardtexts"));
     private final JButton yearEndLock = new JButton(text("yearendlock"));
@@ -249,6 +250,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(rounding);
         rounding.setName("workspace-company-rounding");
         rounding.addActionListener(event -> editCompanyRounding());
+        actions.add(measurementUnits);
+        measurementUnits.setName("workspace-measurement-units");
+        measurementUnits.addActionListener(event -> editCompanyMeasurementUnits());
         actions.add(paymentDetails);
         paymentDetails.setName("workspace-company-payment-details");
         paymentDetails.addActionListener(event -> editCompanyPaymentDetails());
@@ -840,6 +844,34 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyMeasurementUnits() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "measurementunitsfailed", lease::companyMeasurementUnits, review -> {
+            var old = review.units();
+            var weight = new javax.swing.JTextField(old.weight(), 24);
+            var volume = new javax.swing.JTextField(old.volume(), 24);
+            weight.setEditable(old.weightEditable());
+            volume.setEditable(old.volumeEditable());
+            var bundle = SSBundle.getBundle();
+            var weightLabel = new JLabel(bundle.getString("companyframe.weightunit"));
+            var volumeLabel = new JLabel(bundle.getString("companyframe.volumeunit"));
+            weightLabel.setLabelFor(weight);
+            volumeLabel.setLabelFor(volume);
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("measurementunitshelp"),
+                    weightLabel, weight, volumeLabel, volume}, measurementUnits.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            String nextWeight = Objects.toString(old.weight(), "").equals(weight.getText()) ? old.weight() : weight.getText();
+            String nextVolume = Objects.toString(old.volume(), "").equals(volume.getText()) ? old.volume() : volume.getText();
+            if (Objects.equals(old.weight(), nextWeight) && Objects.equals(old.volume(), nextVolume)) return;
+            settingsTask(lease, "measurementunitsfailed", () -> {
+                lease.saveCompanyMeasurementUnits(review, nextWeight, nextVolume);
+                return true;
+            }, saved -> status.setText(text("measurementunitssaved")));
+        });
+    }
+
     private void editCompanyPaymentDetails() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1351,6 +1383,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         companyContact.setEnabled(active && selected != null && selected.isActive());
         registration.setEnabled(companyContact.isEnabled());
         paymentDetails.setEnabled(companyContact.isEnabled());
+        measurementUnits.setEnabled(companyContact.isEnabled());
         rounding.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());

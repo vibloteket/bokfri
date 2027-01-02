@@ -1714,6 +1714,58 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return value;
         }
 
+        public record MeasurementUnits(String weight, String volume, boolean weightEditable, boolean volumeEditable) {}
+
+        public final class MeasurementUnitsReview {
+            private final MeasurementUnits units;
+            private MeasurementUnitsReview(MeasurementUnits units) { this.units = units; }
+            public MeasurementUnits units() { return units; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public MeasurementUnitsReview companyMeasurementUnits() throws SQLException {
+            return readSelection(connection -> new MeasurementUnitsReview(readMeasurementUnits(connection)));
+        }
+
+        private MeasurementUnits readMeasurementUnits(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT c.weight_unit, c.volume_unit,
+                        NOT EXISTS (SELECT 1 FROM product WHERE company_id=c.id AND weight<>0),
+                        NOT EXISTS (SELECT 1 FROM product WHERE company_id=c.id AND volume<>0)
+                    FROM company c WHERE legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Selected company no longer exists");
+                    return new MeasurementUnits(row.getString(1), row.getString(2), row.getBoolean(3), row.getBoolean(4));
+                }
+            }
+        }
+
+        public void saveCompanyMeasurementUnits(MeasurementUnitsReview review, String weight, String volume)
+                throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            var old = review.units();
+            var nextWeight = Objects.equals(weight, old.weight()) ? weight : companyText(weight, 255);
+            var nextVolume = Objects.equals(volume, old.volume()) ? volume : companyText(volume, 255);
+            writeSelection(true, connection -> {
+                var current = readMeasurementUnits(connection);
+                if (!current.equals(old)) throw new SQLException("Measurement units or articles changed; review again");
+                if ((!current.weightEditable() && !Objects.equals(nextWeight, old.weight()))
+                        || (!current.volumeEditable() && !Objects.equals(nextVolume, old.volume()))) {
+                    throw new IllegalArgumentException("Existing article measurements prevent changing their unit");
+                }
+                try (var update = connection.prepareStatement(
+                        "UPDATE company SET weight_unit=?, volume_unit=? WHERE legacy_id=?")) {
+                    update.setString(1, nextWeight);
+                    update.setString(2, nextVolume);
+                    update.setInt(3, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
         public record CompanyDeliveryDefaults(String term, String method, String estimate, String paymentTerm, String unit) {}
 
         public final class DeliveryDefaultsReview {
