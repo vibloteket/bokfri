@@ -49,7 +49,7 @@ public final class AccountingCoreStagingConverter {
     public ConversionResult convert(Connection legacy, Connection normalized) throws SQLException {
         Objects.requireNonNull(legacy, "legacy");
         Objects.requireNonNull(normalized, "normalized");
-        Snapshot source = readLegacy(legacy);
+        Snapshot source = readLegacy(legacy, CompanyDeclarationMetadata.available(normalized));
         SemanticFingerprint sourceFingerprint = fingerprint(source);
         try {
             writeNormalized(normalized, source);
@@ -72,7 +72,7 @@ public final class AccountingCoreStagingConverter {
         }
     }
 
-    private static Snapshot readLegacy(Connection connection) throws SQLException {
+    private static Snapshot readLegacy(Connection connection, boolean declarationSupported) throws SQLException {
         Snapshot snapshot = new Snapshot();
         readLegacyLookups(connection, snapshot);
         readCustomerLookups(connection, snapshot);
@@ -90,7 +90,7 @@ public final class AccountingCoreStagingConverter {
             while (result.next()) {
                 int id = result.getInt(1);
                 SSNewCompany company = (SSNewCompany) result.getObject(2);
-                NormalizedAccountingWriter.requireSupportedCompanyIdentity(company);
+                if (!declarationSupported) CompanyDeclarationMetadata.from(company).requireEmpty();
                 String currencyCode = company.getCurrency() == null
                         ? null : company.getCurrency().getName();
                 snapshot.companies.add(new CompanyRow(id, company.getName(),
@@ -569,7 +569,7 @@ public final class AccountingCoreStagingConverter {
     /** Reads and fingerprints a legacy object catalog without converting it. */
     public SemanticFingerprint fingerprintLegacy(Connection connection) throws SQLException {
         Objects.requireNonNull(connection, "connection");
-        return fingerprint(readLegacy(connection));
+        return fingerprint(readLegacy(connection, true));
     }
 
     private static Snapshot readNormalized(Connection connection) throws SQLException {

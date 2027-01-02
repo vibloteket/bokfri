@@ -64,7 +64,9 @@ public final class NormalizedAccountingReader {
                 companies.add(company);
             }
         }
+        boolean declarationSupported = CompanyDeclarationMetadata.available(connection);
         for (SSNewCompany company : companies) {
+            if (declarationSupported) CompanyDeclarationMetadata.read(connection, company.getId()).apply(company);
             readExportCompanyFields(connection, company);
         }
         return companies;

@@ -23,7 +23,8 @@ public final class CompanyDetailsStagingConverter {
     public ConversionResult convert(Connection legacy, Connection normalized) throws SQLException {
         Objects.requireNonNull(legacy, "legacy");
         Objects.requireNonNull(normalized, "normalized");
-        Snapshot source = readLegacy(legacy);
+        boolean declarationSupported = CompanyDeclarationMetadata.available(normalized);
+        Snapshot source = readLegacy(legacy, declarationSupported);
         SemanticFingerprint sourceFingerprint = fingerprint(source);
         try {
             writeNormalized(normalized, source);
@@ -49,14 +50,16 @@ public final class CompanyDetailsStagingConverter {
         return fingerprint(readNormalized(connection));
     }
 
-    private static Snapshot readLegacy(Connection connection) throws SQLException {
+    private static Snapshot readLegacy(Connection connection, boolean declarationSupported) throws SQLException {
         Snapshot snapshot = new Snapshot();
         try (Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery("SELECT id,company FROM tbl_company ORDER BY id")) {
             while (result.next()) {
                 int id = result.getInt(1);
                 SSNewCompany company = (SSNewCompany) result.getObject(2);
-                NormalizedAccountingWriter.requireSupportedCompanyIdentity(company);
+                var declaration = CompanyDeclarationMetadata.from(company);
+                if (!declarationSupported) declaration.requireEmpty();
+                else snapshot.declarations.put(id, declaration);
                 SSMailServer mail = company.getMailServer();
                 snapshot.companies.add(new CompanyDetails(id, company.getPhone(), company.getPhone2(),
                         company.getTelefax(), company.getResidence(), company.getHomepage(), company.getSMTP(),
@@ -124,6 +127,7 @@ public final class CompanyDetailsStagingConverter {
                 if (statement.executeUpdate() != 1) throw new SQLException("Missing company " + row.legacyId);
             }
         }
+        for (var entry : snapshot.declarations.entrySet()) entry.getValue().save(connection, entry.getKey());
         for (AddressRow row : snapshot.addresses) insert(connection, "company_address",
                 row.companyLegacyId, row.type, row.values());
         for (NamedValue row : snapshot.standardTexts) insert(connection, "company_standard_text",
@@ -152,6 +156,11 @@ public final class CompanyDetailsStagingConverter {
         queryNamedValues(connection, snapshot, "company_standard_text", true);
         queryNamedNumbers(connection, snapshot, "company_default_account", true);
         queryNamedNumbers(connection, snapshot, "company_auto_increment", false);
+        if (CompanyDeclarationMetadata.available(connection)) {
+            for (var company : snapshot.companies) {
+                snapshot.declarations.put(company.legacyId(), CompanyDeclarationMetadata.read(connection, company.legacyId()));
+            }
+        }
         snapshot.sort();
         return snapshot;
     }
@@ -183,6 +192,16 @@ public final class CompanyDetailsStagingConverter {
             for(String v:r.lookupStrings())w.writeString(v);w.writeBoolean(r.roundingOff).writeInteger(r.vatPeriod)
                     .writeString(r.mailName).writeString(r.mailHost).writeInteger(r.mailPort).writeString(r.mailBcc)
                     .writeBoolean(r.mailAuth).writeString(r.mailSecurity).writeString(r.mailUsername).writeString(r.mailPassword);}
+        if (!s.declarations.isEmpty()) {
+            var declaration = b.domain("company-declaration-metadata");
+            s.declarations.forEach((id, metadata) -> {
+                var row = declaration.startRecord(id.toString()).writeString(metadata.legalForm())
+                        .writeString(metadata.manualType()).writeBoolean(metadata.recommended())
+                        .writeInteger(metadata.choices().size());
+                metadata.choices().forEach((key, value) -> row.writeString(key).writeString(value));
+            });
+            declaration.finish();
+        }
         companies.finish(); fingerprintRows(b,"company-addresses",s.addresses); fingerprintRows(b,"company-standard-texts",s.standardTexts);
         fingerprintRows(b,"company-default-accounts",s.defaultAccounts); fingerprintRows(b,"company-auto-increments",s.counters); return b.finish();
     }
@@ -207,5 +226,5 @@ public final class CompanyDetailsStagingConverter {
     private record AddressRow(int companyLegacyId,String type,String name,String line1,String line2,String postal,String city,String country)implements FingerprintRow{List<String> values(){return java.util.Arrays.asList(name,line1,line2,postal,city,country);}public void write(SemanticFingerprintBuilder.DomainWriter d){var w=d.startRecord(companyLegacyId+"/"+type).writeInteger(companyLegacyId).writeString(type);for(String v:values())w.writeString(v);}}
     private record NamedValue(int companyLegacyId,String name,String value)implements FingerprintRow{public void write(SemanticFingerprintBuilder.DomainWriter d){d.startRecord(companyLegacyId+"/"+name).writeInteger(companyLegacyId).writeString(name).writeString(value);}}
     private record NamedNumber(int companyLegacyId,String name,Integer value)implements FingerprintRow{public void write(SemanticFingerprintBuilder.DomainWriter d){d.startRecord(companyLegacyId+"/"+name).writeInteger(companyLegacyId).writeString(name).writeInteger(value);}}
-    private static final class Snapshot{final List<CompanyDetails>companies=new ArrayList<>();final List<AddressRow>addresses=new ArrayList<>();final List<NamedValue>standardTexts=new ArrayList<>();final List<NamedNumber>defaultAccounts=new ArrayList<>(),counters=new ArrayList<>();void sort(){companies.sort(Comparator.comparingInt(CompanyDetails::legacyId));addresses.sort(Comparator.comparingInt(AddressRow::companyLegacyId).thenComparing(AddressRow::type));standardTexts.sort(Comparator.comparingInt(NamedValue::companyLegacyId).thenComparing(NamedValue::name));Comparator<NamedNumber> n=Comparator.comparingInt(NamedNumber::companyLegacyId).thenComparing(NamedNumber::name);defaultAccounts.sort(n);counters.sort(n);}}
+    private static final class Snapshot{final Map<Integer,CompanyDeclarationMetadata> declarations = new java.util.TreeMap<>();final List<CompanyDetails>companies=new ArrayList<>();final List<AddressRow>addresses=new ArrayList<>();final List<NamedValue>standardTexts=new ArrayList<>();final List<NamedNumber>defaultAccounts=new ArrayList<>(),counters=new ArrayList<>();void sort(){companies.sort(Comparator.comparingInt(CompanyDetails::legacyId));addresses.sort(Comparator.comparingInt(AddressRow::companyLegacyId).thenComparing(AddressRow::type));standardTexts.sort(Comparator.comparingInt(NamedValue::companyLegacyId).thenComparing(NamedValue::name));Comparator<NamedNumber> n=Comparator.comparingInt(NamedNumber::companyLegacyId).thenComparing(NamedNumber::name);defaultAccounts.sort(n);counters.sort(n);}}
 }

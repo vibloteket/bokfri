@@ -29,7 +29,9 @@ public final class NormalizedAccountingWriter {
 
     /** Inserts a company with CLI creation settings/default accounts and returns the generated key. */
     public long addCompany(Connection connection, SSNewCompany company) throws SQLException {
-        requireSupportedCompanyIdentity(company);
+        var declaration = CompanyDeclarationMetadata.from(company);
+        boolean declarationSupported = CompanyDeclarationMetadata.available(connection);
+        if (!declarationSupported) declaration.requireEmpty();
         ensureCompanyLookups(connection, company);
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO company (legacy_id,name,corporate_id,vat_number,"
@@ -68,16 +70,8 @@ public final class NormalizedAccountingWriter {
                     defaults.executeUpdate();
                 }
             }
+            if (declarationSupported) declaration.save(connection, company.getId());
             return id;
-        }
-    }
-
-    // The normalized-format project is paused. Fail before writing rather than silently
-    // discarding identity metadata that its current schema cannot represent.
-    static void requireSupportedCompanyIdentity(SSNewCompany company) throws SQLException {
-        if (company.getLegalForm() != null || company.getDeclarationType() != null
-                || company.isUsingRecommendedDeclarationType() || !company.getSruReportChoices().isEmpty()) {
-            throw new SQLException("Company identity/report metadata is not supported by the paused normalized format");
         }
     }
 
@@ -116,7 +110,9 @@ public final class NormalizedAccountingWriter {
 
     /** Updates the company identified by its legacy id. */
     public void updateCompany(Connection connection, SSNewCompany company) throws SQLException {
-        requireSupportedCompanyIdentity(company);
+        var declaration = CompanyDeclarationMetadata.from(company);
+        boolean declarationSupported = CompanyDeclarationMetadata.available(connection);
+        if (!declarationSupported) declaration.requireEmpty();
         try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE company SET name=?,corporate_id=?,vat_number=?,"
                         + "tax_rate_1=?,tax_rate_2=?,tax_rate_3=?,rounding_off=? WHERE legacy_id=?")) {
@@ -132,6 +128,7 @@ public final class NormalizedAccountingWriter {
                 throw new SQLException("No company with legacy id " + company.getId());
             }
         }
+        if (declarationSupported) declaration.save(connection, company.getId());
     }
 
     /** Deletes the company and everything beneath it in dependency order. */

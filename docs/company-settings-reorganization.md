@@ -119,11 +119,11 @@ The frozen pre-change stream in `src/test/resources/compat/company` was generate
 with the unmodified base class, not the modified class. Tests also use real HSQLDB
 `OTHER` storage and the live-database backup/restore service.
 
-The paused normalized representation has no identity columns. Both staging
-converters and the normalized company writer reject non-null identity metadata
-before writing, rather than silently discarding it. This deliberately does not
-activate or extend the paused upgrade and is not support for converting identity
-metadata to that format.
+Normalized schema V33 stores the legal form, manual declaration choice, the
+recommendation flag, and reusable SRU report choices. Staging verifies these
+preferences separately from accounting data. Older schemas still refuse to
+write non-empty declaration metadata rather than discarding it. This does not
+change default startup or enable normalized SRU filing.
 
 The miscellaneous page is replaced by the invoice/payment page; Java and form
 sources are changed together. Contact editors move into General. Empty legacy

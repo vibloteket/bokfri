@@ -39,7 +39,7 @@ class NormalizedAccountingCoreSchemaTest {
                     "accounting_year", "auto_distribution",
                     "auto_distribution_row", "bokfri_schema_history",
                     "budget_entry", "company", "company_address", "company_auto_increment",
-                    "company_default_account", "company_standard_text", "currency", "customer",
+                    "company_default_account", "company_sru_choice", "company_standard_text", "currency", "customer",
                     "customer_address", "customer_credit_invoice", "customer_credit_invoice_address",
                     "customer_credit_invoice_default_account", "customer_credit_invoice_row",
                     "customer_credit_invoice_voucher", "customer_credit_invoice_voucher_row",
@@ -86,7 +86,7 @@ class NormalizedAccountingCoreSchemaTest {
         try (Connection connection = connection()) {
             assertThat(migrate(connection))
                     .containsExactly(
-                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32);
+                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33);
             assertThat(migrate(connection)).isEmpty();
 
             long company = insertCompany(connection, 7, null);
