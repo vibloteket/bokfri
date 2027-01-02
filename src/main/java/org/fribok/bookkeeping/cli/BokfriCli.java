@@ -2309,14 +2309,18 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                if (!runtime.isNormalized()) runtime.database().init(false);
-                List<SSSupplier> suppliers = new java.util.ArrayList<>(runtime.getSuppliers());
-                suppliers.sort(Comparator.comparing(SSSupplier::getNumber, Comparator.nullsLast(String::compareTo)));
                 SSSupplierRevenuePrinter printer;
+                var order = Comparator.comparing(SSSupplier::getNumber, Comparator.nullsLast(String::compareTo));
                 if (runtime.isNormalized()) {
-                    printer = new SSSupplierRevenuePrinter(company, runtime.hydrateYear(year),
-                            suppliers, runtime.getSupplierInvoices(), runtime.getSupplierCreditInvoices(), from, to);
+                    var snapshot = runtime.supplierRevenueSnapshot(year);
+                    company = snapshot.company();
+                    year = snapshot.year();
+                    printer = new SSSupplierRevenuePrinter(company, year,
+                            snapshot.suppliers().stream().sorted(order).toList(), snapshot.invoices(), snapshot.credits(), from, to);
                 } else {
+                    runtime.database().init(false);
+                    var suppliers = new java.util.ArrayList<>(runtime.getSuppliers());
+                    suppliers.sort(order);
                     printer = new SSSupplierRevenuePrinter(suppliers, from, to);
                 }
                 java.nio.file.Path pdf = exportPdf(printer, output, overwrite);

@@ -960,6 +960,13 @@ public final class BokfriRuntime implements AutoCloseable {
                 .read(requireCurrentCompany().getId());
     }
 
+    NormalizedApplicationOwner.SupplierRevenueSnapshot supplierRevenueSnapshot(SSNewAccountingYear year)
+            throws SQLException {
+        if (hasCurrentSchema()) return selectApplicationYear().supplierRevenue();
+        return new NormalizedApplicationOwner.SupplierRevenueSnapshot(requireCurrentCompany(), hydrateYear(year),
+                getSuppliers(), getSupplierInvoices(), getSupplierCreditInvoices());
+    }
+
     /** Lists the supplier invoices of the selected company from the active storage. */
     public List<SSSupplierInvoice> getSupplierInvoices() throws SQLException {
         return isNormalized()
