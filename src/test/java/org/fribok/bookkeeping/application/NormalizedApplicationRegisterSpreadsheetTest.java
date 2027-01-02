@@ -84,44 +84,6 @@ class NormalizedApplicationRegisterSpreadsheetTest {
     }
 
     @Test
-    void exportsOnlySelectedCompanyAndNeverOverwritesOrImportsStockQuantities() throws Exception {
-        try (var f = new NormalizedApplicationOwnerTest.Fixture();
-                var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
-                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
-            var active = owner.select(71, 11);
-            for (var register : Register.values()) {
-                var input = book(register, "selected", new String[] {"001", "Selected", "12,34567", "4", "999"});
-                var review = active.previewRegisterImport(register, input);
-                assertEquals(1, active.applyRegisterImport(review));
-            }
-            var other = owner.select(72, 12);
-            for (var register : Register.values()) {
-                var input = book(register, "other", new String[] {"TWO", "Other"});
-                assertEquals(1, other.applyRegisterImport(other.previewRegisterImport(register, input)));
-            }
-            var before = f.snapshot();
-            var selected = owner.select(71, 11);
-            assertEquals(0, selected.purchaseStock("001").onHand());
-            var customers = selected.exportRegister(Register.CUSTOMERS, temp.resolve("customers-export.xlsx"));
-            var exported = new CustomerSpreadsheetService().readForNormalizedImport(customers);
-            assertEquals(List.of("001"), exported.stream().map(row -> row.number()).toList());
-            assertEquals("Selected", exported.getFirst().value().getName());
-            var articles = selected.exportRegister(Register.ARTICLES, temp.resolve("articles-export.xlsx"));
-            try (var workbook = new org.dhatim.fastexcel.reader.ReadableWorkbook(Files.newInputStream(articles))) {
-                var rows = workbook.getFirstSheet().read();
-                assertEquals(2, rows.size());
-                assertEquals("001", rows.getLast().getCell(0).getText());
-                assertEquals(0, new java.math.BigDecimal("12.34567").compareTo(rows.getLast().getCell(2).asNumber()));
-                assertEquals(0, rows.getLast().getCell(13).asNumber().intValueExact());
-            }
-            byte[] original = Files.readAllBytes(articles);
-            assertThrows(FileAlreadyExistsException.class, () -> selected.exportRegister(Register.ARTICLES, articles));
-            assertArrayEquals(original, Files.readAllBytes(articles));
-            assertEquals(before, f.snapshot());
-        }
-    }
-
-    @Test
     void articleCliAppliesAtomicallyWithoutImportingStock() throws Exception {
         String url = "jdbc:hsqldb:file:" + Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
         try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url)) {
@@ -159,6 +121,44 @@ class NormalizedApplicationRegisterSpreadsheetTest {
                 new java.io.PrintWriter(out), new java.io.PrintWriter(err));
         assertEquals(expected, code, err.toString());
         return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
+    @Test
+    void exportsOnlySelectedCompanyAndNeverOverwritesOrImportsStockQuantities() throws Exception {
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            var active = owner.select(71, 11);
+            for (var register : Register.values()) {
+                var input = book(register, "selected", new String[] {"001", "Selected", "12,34567", "4", "999"});
+                var review = active.previewRegisterImport(register, input);
+                assertEquals(1, active.applyRegisterImport(review));
+            }
+            var other = owner.select(72, 12);
+            for (var register : Register.values()) {
+                var input = book(register, "other", new String[] {"TWO", "Other"});
+                assertEquals(1, other.applyRegisterImport(other.previewRegisterImport(register, input)));
+            }
+            var before = f.snapshot();
+            var selected = owner.select(71, 11);
+            assertEquals(0, selected.purchaseStock("001").onHand());
+            var customers = selected.exportRegister(Register.CUSTOMERS, temp.resolve("customers-export.xlsx"));
+            var exported = new CustomerSpreadsheetService().readForNormalizedImport(customers);
+            assertEquals(List.of("001"), exported.stream().map(row -> row.number()).toList());
+            assertEquals("Selected", exported.getFirst().value().getName());
+            var articles = selected.exportRegister(Register.ARTICLES, temp.resolve("articles-export.xlsx"));
+            try (var workbook = new org.dhatim.fastexcel.reader.ReadableWorkbook(Files.newInputStream(articles))) {
+                var rows = workbook.getFirstSheet().read();
+                assertEquals(2, rows.size());
+                assertEquals("001", rows.getLast().getCell(0).getText());
+                assertEquals(0, new java.math.BigDecimal("12.34567").compareTo(rows.getLast().getCell(2).asNumber()));
+                assertEquals(0, rows.getLast().getCell(13).asNumber().intValueExact());
+            }
+            byte[] original = Files.readAllBytes(articles);
+            assertThrows(FileAlreadyExistsException.class, () -> selected.exportRegister(Register.ARTICLES, articles));
+            assertArrayEquals(original, Files.readAllBytes(articles));
+            assertEquals(before, f.snapshot());
+        }
     }
 
     private Path book(Register register, String name, String[]... data) throws Exception {
