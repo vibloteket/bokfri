@@ -54,7 +54,6 @@ import org.fribok.bookkeeping.service.invoice.InvoiceValidationIssue;
 import org.fribok.bookkeeping.service.invoice.InvoiceValidationResult;
 import org.fribok.bookkeeping.service.invoice.InvoiceValidator;
 import org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan;
-import org.fribok.bookkeeping.service.openingbalance.OpeningBalanceService;
 import org.fribok.bookkeeping.service.outpayment.OutpaymentJournalPlan;
 import org.fribok.bookkeeping.service.outpayment.OutpaymentJournalResult;
 import org.fribok.bookkeeping.service.outpayment.OutpaymentService;
@@ -2730,13 +2729,13 @@ public class BokfriCli implements Runnable {
         void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
             this.command = (OpeningBalanceCommand) parentCommand;
         }
-        OpeningBalanceCommand command;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());OpeningBalancePlan p=r.openingBalanceService().current(y);Map<String,Object>x=openingBalanceDetails(p);x.put("selection",selectedContext(c,co,y));root.output(x,"Opening balance\nDebit: "+money(p.debitTotal())+"\nCredit: "+money(p.creditTotal()));return 0;}catch(Exception e){throw databaseFailure(e);}}}
+        OpeningBalanceCommand command;public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());OpeningBalancePlan p=r.currentOpeningBalances(y);Map<String,Object>x=openingBalanceDetails(p);x.put("selection",selectedContext(c,co,y));root.output(x,"Opening balance\nDebit: "+money(p.debitTotal())+"\nCredit: "+money(p.creditTotal()));return 0;}catch(Exception e){throw databaseFailure(e);}}}
     abstract static class OpeningBalanceFileCommand implements Callable<Integer>{
         void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
             this.command = (OpeningBalanceCommand) parentCommand;
             args.option("--file", "file", STRING, value -> this.file = value, "", REQUIRED);
         }
-        OpeningBalanceCommand command;String file;abstract boolean persist();public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);OpeningBalanceInput in=readOpeningBalanceInput(file);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());Map<Integer,java.math.BigDecimal> values=new LinkedHashMap<>();for(var row:in.getBalances()){if(values.put(row.getAccount(),row.getAmount())!=null)throw new CliException("OPENING_BALANCE_INVALID","Duplicate account: "+row.getAccount());}OpeningBalanceService s=r.openingBalanceService();OpeningBalancePlan p=persist()?s.replace(y,values):s.validate(y,values);Map<String,Object>x=openingBalanceDetails(p);x.put("written",persist());x.put("selection",selectedContext(c,co,y));root.output(x,persist()?"Opening balance updated":"Opening balance is valid; no changes written");return 0;}catch(IllegalArgumentException e){throw new CliException("OPENING_BALANCE_INVALID",e.getMessage(),e);}catch(Exception e){throw databaseFailure(e);}}}
+        OpeningBalanceCommand command;String file;abstract boolean persist();public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);OpeningBalanceInput in=readOpeningBalanceInput(file);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());Map<Integer,java.math.BigDecimal> values=new LinkedHashMap<>();for(var row:in.getBalances()){if(values.put(row.getAccount(),row.getAmount())!=null)throw new CliException("OPENING_BALANCE_INVALID","Duplicate account: "+row.getAccount());}OpeningBalancePlan p=r.prepareOpeningBalances(y,values,persist());Map<String,Object>x=openingBalanceDetails(p);x.put("written",persist());x.put("selection",selectedContext(c,co,y));root.output(x,persist()?"Opening balance updated":"Opening balance is valid; no changes written");return 0;}catch(IllegalArgumentException e){throw new CliException("OPENING_BALANCE_INVALID",e.getMessage(),e);}catch(Exception e){throw databaseFailure(e);}}}
     static class OpeningBalanceValidate extends OpeningBalanceFileCommand{
         static CliCommandTree.Definition<?> definition() {
             return command("validate", "", OpeningBalanceValidate::new, OpeningBalanceValidate::bindArguments);

@@ -1113,6 +1113,23 @@ public final class BokfriRuntime implements AutoCloseable {
                         database());
     }
 
+    org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan currentOpeningBalances(
+            SSNewAccountingYear year) throws SQLException {
+        if (!isNormalized() || !hasCurrentSchema()) return openingBalanceService().current(year);
+        return selectApplicationYear().currentOpeningBalances();
+    }
+
+    org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan prepareOpeningBalances(
+            SSNewAccountingYear year, java.util.Map<Integer, java.math.BigDecimal> values, boolean apply)
+            throws SQLException {
+        if (!isNormalized() || !hasCurrentSchema()) {
+            var service = openingBalanceService();
+            return apply ? service.replace(year, values) : service.validate(year, values);
+        }
+        var selection = selectApplicationYear();
+        return commitWithOutcome("OPENING_BALANCE_COMMIT_UNKNOWN", () -> selection.prepareOpeningBalances(values, apply));
+    }
+
     org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan carryOpeningBalances(
             SSNewAccountingYear from, SSNewAccountingYear to, boolean commit) throws SQLException {
         if (!isNormalized() || !hasCurrentSchema()) {
