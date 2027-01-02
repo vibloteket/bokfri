@@ -338,6 +338,47 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return openingBalances;
         }
 
+        /** Reads opening balances in the selected company's fiscal year. */
+        public org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan currentOpeningBalances()
+                throws SQLException {
+            return readSelection(connection -> {
+                var accounting = sieAccounting(connection);
+                return new org.fribok.bookkeeping.service.openingbalance.OpeningBalanceService(accounting)
+                        .current(accounting.getCurrentYear());
+            });
+        }
+
+        /** Validates and, on explicit request, replaces opening balances before any journal exists. */
+        public org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan prepareOpeningBalances(
+                java.util.Map<Integer, BigDecimal> values, boolean apply) throws SQLException {
+            var requested = new java.util.LinkedHashMap<>(values);
+            LeaseOperation<org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan> operation = connection -> {
+                var accounting = sieAccounting(connection);
+                try (var query = connection.prepareStatement("""
+                        SELECT 1 FROM voucher v JOIN accounting_year y ON y.id=v.accounting_year_id
+                        WHERE y.legacy_id=? FETCH FIRST ROW ONLY
+                        """)) {
+                    query.setInt(1, year.id());
+                    try (var rows = query.executeQuery()) {
+                        if (rows.next()) throw new IllegalArgumentException("Opening balances require a year without journals");
+                    }
+                }
+                var plan = new org.fribok.bookkeeping.service.openingbalance.OpeningBalanceService(accounting)
+                        .validate(accounting.getCurrentYear(), requested);
+                if (plan.difference().signum() != 0) {
+                    throw new IllegalArgumentException("Opening balances must balance exactly");
+                }
+                if (apply) {
+                    var amounts = new java.util.LinkedHashMap<Integer, BigDecimal>();
+                    for (var row : plan.balances()) amounts.put(row.account(), row.amount());
+                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(clock)
+                            .replaceOpeningBalances(connection, year.id(), amounts);
+                }
+                return plan;
+            };
+            return apply ? writeSelection(true, operation) : readSelection(operation);
+        }
+
         private NormalizedAccountingStore sieAccounting(Connection connection) throws SQLException {
             var accounting = yearAccounting(connection, this, company.id());
             accounting.setCurrentYear(accounting.getYears().stream().filter(candidate -> candidate.getId() == year.id())

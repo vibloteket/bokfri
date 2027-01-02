@@ -1044,6 +1044,19 @@ class BokfriCliTest {
         assertThat(new ObjectMapper().readTree(rejected.stderr()).at("/error/code").asText())
                 .isEqualTo("OPENING_BALANCE_INVALID");
 
+        Files.writeString(unbalanced, String.format(
+                "{\"balances\":[{\"account\":%d,\"amount\":100.004},{\"account\":%d,\"amount\":-100.00}]}",
+                debitAccount, creditAccount));
+        Result fractionalDifference = execute(concat(secondContext, "opening-balance", "set",
+                "--file", unbalanced.toString()));
+        assertThat(fractionalDifference.exitCode()).isEqualTo(1);
+        assertThat(fractionalDifference.stderr()).contains("OPENING_BALANCE_INVALID", "balance exactly");
+        Result bookedYear = execute(concat(firstContext, "opening-balance", "set",
+                "--file", openingFile.toString()));
+        assertThat(bookedYear.exitCode()).isEqualTo(1);
+        assertThat(bookedYear.stderr()).contains("OPENING_BALANCE_INVALID", "without journals");
+        assertThat(execute(concat(firstContext, "opening-balance", "show")).stdout()).isEqualTo(shown.stdout());
+
         // carry-forward preview writes nothing; commit stores rounded balance totals.
         Result preview = execute(concat(secondContext, "opening-balance", "carry-forward",
                 "--from-year-id", Integer.toString(yearId)));
