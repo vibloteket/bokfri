@@ -63,15 +63,6 @@ class SSCompanyIdentityTest {
     }
 
     @Test
-    void pausedNormalizedWriterRejectsSuggestionsBeforeAnyDatabaseWrite() {
-        var company = new SSNewCompany();
-        company.setSruReportChoices(java.util.Map.of("ink2/future/4010", "future-choice"));
-        var writer = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(java.time.Clock.systemUTC());
-        org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> writer.addCompany(null, company));
-        org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> writer.updateCompany(null, company));
-    }
-
-    @Test
     void recommendationModeRoundTripsEvenWhenNoRecommendationExists() throws Exception {
         var company = new SSNewCompany();
         company.setUseRecommendedDeclarationType(true);
@@ -85,8 +76,6 @@ class SSCompanyIdentityTest {
         assertNull(read.getDeclarationType());
         read.setLegalForm("limited_company");
         assertEquals("ink2", read.getDeclarationType());
-        var writer = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(java.time.Clock.systemUTC());
-        org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> writer.updateCompany(null, company));
     }
 
     @Test

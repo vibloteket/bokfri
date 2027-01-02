@@ -77,6 +77,8 @@ class CompanyDetailsStagingConverterTest {
             SSNewCompany company = company();
             company.setLegalForm("future-form");
             company.setDeclarationType("ink2");
+            company.setUseRecommendedDeclarationType(true);
+            company.setSruReportChoices(java.util.Map.of("ink2/future/4010", "future-choice"));
             try (var insert = legacy.prepareStatement("INSERT INTO tbl_company (id,company) VALUES (?,?)")) {
                 insert.setInt(1, 7);
                 insert.setObject(2, company);
