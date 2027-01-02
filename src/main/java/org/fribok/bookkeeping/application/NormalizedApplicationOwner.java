@@ -445,6 +445,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Captures supplier revenue inputs together; rendering happens after the read closes. */
+        public SupplierRevenueSnapshot supplierRevenue() throws SQLException {
+            return readSelection(connection -> {
+                var accounting = sieAccounting(connection);
+                accounting.getCurrentYear().setVouchers(accounting.getVouchers());
+                var suppliers = new NormalizedRegisterStore(connection).getSuppliers(company.id());
+                var invoices = new NormalizedSupplierInvoiceStore(connection);
+                return new SupplierRevenueSnapshot(accounting.getCurrentCompany(), accounting.getCurrentYear(),
+                        suppliers, invoices.getSupplierInvoices(company.id()), invoices.getSupplierCreditInvoices(company.id()));
+            });
+        }
+
         /** Applies the parsed batch under the selected year's posting guards. */
         public void addSieVouchers(List<se.swedsoft.bookkeeping.data.SSVoucher> vouchers) throws SQLException {
             writeSelection(true, connection -> {
@@ -3971,6 +3983,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             se.swedsoft.bookkeeping.data.SSNewAccountingYear year,
             List<se.swedsoft.bookkeeping.data.SSCustomer> customers,
             List<se.swedsoft.bookkeeping.data.SSInvoice> invoices, List<SSCreditInvoice> credits) {}
+
+    public record SupplierRevenueSnapshot(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            se.swedsoft.bookkeeping.data.SSNewAccountingYear year,
+            List<se.swedsoft.bookkeeping.data.SSSupplier> suppliers,
+            List<se.swedsoft.bookkeeping.data.SSSupplierInvoice> invoices,
+            List<SSSupplierCreditInvoice> credits) {}
 
     private final Connections connections;
     private final Clock clock;
