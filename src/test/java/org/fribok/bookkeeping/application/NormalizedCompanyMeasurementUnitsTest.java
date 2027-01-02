@@ -48,4 +48,42 @@ class NormalizedCompanyMeasurementUnitsTest {
             assertFalse(units.weightEditable());
         }
     }
+
+    @Test
+    void cliPreviewsClearsAndHonorsIndependentLocks(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + java.nio.file.Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(url)) {
+            NormalizedApplicationOwnerTest.seedPurchases(f);
+            try (var sql = f.anchor.createStatement()) {
+                sql.executeUpdate("UPDATE company SET weight_unit='kg',volume_unit='m3' WHERE legacy_id=71");
+                sql.executeUpdate("UPDATE product SET weight=1 WHERE company_id=(SELECT id FROM company WHERE legacy_id=71)");
+                f.anchor.commit();
+            }
+        }
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            assertEquals("COMPANY_MEASUREMENT_UNITS_INVALID", cli(temp, 1, "--weight", "lb").at("/error/code").asText());
+            var preview = cli(temp, 0, "--volume", " L ");
+            assertEquals("L", preview.at("/proposed/volume").asText());
+            assertFalse(preview.required("committed").asBoolean());
+            assertEquals("m3", cli(temp, 0).at("/current/volume").asText());
+            assertTrue(cli(temp, 0, "--volume", "", "--commit").required("committed").asBoolean());
+            var current = cli(temp, 0).required("current");
+            assertEquals("kg", current.required("weight").asText());
+            assertTrue(current.required("volume").isNull());
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode cli(Path data, int expected, String... options) throws Exception {
+        var args = new java.util.ArrayList<>(java.util.List.of("--config", data.resolve("cli.yaml").toString(),
+                "--data-dir", data.toString(), "--company-id", "71", "--year-id", "11", "--format", "json",
+                "company", "measurement-units"));
+        args.addAll(java.util.List.of(options));
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args.toArray(String[]::new),
+                new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
 }

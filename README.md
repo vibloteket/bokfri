@@ -90,6 +90,10 @@ I en befintlig format 3-databas med aktuellt schema visar `bokfri company regist
 valt företags säte och F-skatt. `--residence Malmö` och `--f-tax true` förhandsgranskar
 ändringar; lägg till `--commit` för att spara. Utelämnade fält ändras inte.
 
+`bokfri company measurement-units` visar viktenhet, volymenhet och vilka fält
+som kan ändras. Förhandsgranska med `--weight kg` eller `--volume L`, och spara
+med `--commit`. Tomma värden rensar redigerbara fält; utelämnade fält ändras inte.
+
 `bokfri company payment-defaults` visar dröjsmålsränta och påminnelseavgift.
 Förhandsgranska med `--interest 8.5` eller `--reminder-fee 60` och spara med
 `--commit`. Ett tomt argument rensar standardvärdet; utelämnade fält ändras inte.

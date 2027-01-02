@@ -731,6 +731,7 @@ public class BokfriCli implements Runnable {
                     CompanyRegistration::definition,
                     CompanyDocumentDefaults::definition,
                     CompanyPaymentDefaults::definition,
+                    CompanyMeasurementUnits::definition,
                     CompanyPaymentDetails::definition,
                     CompanyRounding::definition,
                     CliInputSchemas.Company::definition);
@@ -797,6 +798,62 @@ public class BokfriCli implements Runnable {
                 return 0;
             } catch (IllegalArgumentException failure) {
                 throw new CliException("COMPANY_REGISTRATION_INVALID", failure.getMessage(), failure);
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
+        }
+    }
+
+    static class CompanyMeasurementUnits implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("measurement-units", "Show or preview format 3 article measurement labels",
+                    CompanyMeasurementUnits::new, CompanyMeasurementUnits::bindArguments);
+        }
+
+        CompanyCommand command;
+        String weight, volume;
+        boolean commit;
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext context) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--weight", "label", STRING, value -> weight = value, "Weight unit; empty clears");
+            args.option("--volume", "label", STRING, value -> volume = value, "Volume unit; empty clears");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed labels");
+        }
+
+        @Override public Integer call() {
+            boolean proposed = weight != null || volume != null;
+            if (commit && !proposed) {
+                throw new CliException("COMPANY_MEASUREMENT_UNITS_INVALID", "Provide a unit with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyMeasurementUnits();
+                var old = review.units();
+                var next = proposed ? selection.proposeCompanyMeasurementUnits(review,
+                        weight == null ? old.weight() : weight, volume == null ? old.volume() : volume) : null;
+                if (commit) {
+                    try {
+                        selection.saveCompanyMeasurementUnits(review, next.weight(), next.volume());
+                    } catch (java.sql.SQLException failure) {
+                        if (!owner.isBlocked()) throw failure;
+                        throw new CliException("COMPANY_MEASUREMENT_UNITS_COMMIT_UNKNOWN",
+                                "Unit change outcome is unknown; inspect the database before retrying", failure);
+                    }
+                }
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("current", old);
+                result.put("proposed", next);
+                result.put("committed", commit);
+                root.output(result, "Company measurement units: " + old + (next == null ? ""
+                        : " → " + next + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_MEASUREMENT_UNITS_INVALID", failure.getMessage(), failure);
             } catch (Exception failure) {
                 throw databaseFailure(failure);
             }
