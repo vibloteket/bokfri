@@ -518,6 +518,64 @@ class NormalizedApplicationOwnerTest {
         }
     }
 
+    @Test
+    void companyOnlySupplierCliRejectsInvalidRowsAndRollsBackLateFailures(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var url = "jdbc:hsqldb:file:" + java.nio.file.Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        var file = temp.resolve("suppliers.xlsx");
+        try (var fixture = new Fixture(url)) {
+            assertNotNull(fixture.anchor);
+        }
+        try (var guard = new LegacyGuard()) {
+            writeSupplierWorkbook(file, List.of("0001", "0001"));
+            assertEquals(1, supplierImportCli(temp, file, 0).required("invalidCount").asInt());
+            assertEquals("SUPPLIER_IMPORT_INVALID", supplierImportCli(temp, file, 1, "--apply")
+                    .at("/error/code").asText());
+            assertEquals(0, supplierImportCount(url, 71));
+            writeSupplierWorkbook(file, List.of("0001", "0002"));
+            try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "");
+                    var sql = db.createStatement()) {
+                sql.executeUpdate("ALTER TABLE supplier_address ADD CONSTRAINT late_import CHECK(name <> 'Address 0002')");
+            }
+            supplierImportCli(temp, file, 1, "--apply");
+            assertEquals(0, supplierImportCount(url, 71));
+            try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "");
+                    var sql = db.createStatement()) {
+                sql.executeUpdate("ALTER TABLE supplier_address DROP CONSTRAINT late_import");
+            }
+            assertEquals(2, supplierImportCli(temp, file, 0, "--apply").required("newCount").asInt());
+            assertEquals(2, supplierImportCli(temp, file, 0).required("duplicateCount").asInt());
+            assertEquals(2, supplierImportCount(url, 71));
+            assertEquals(0, supplierImportCount(url, 72));
+        }
+    }
+
+    private static int supplierImportCount(String url, int company) throws SQLException {
+        try (var db = DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "SA", "");
+                var sql = db.prepareStatement("""
+                        SELECT COUNT(*) FROM supplier s JOIN company c ON s.company_id=c.id WHERE c.legacy_id=?
+                        """)) {
+            sql.setInt(1, company);
+            try (var rows = sql.executeQuery()) {
+                assertTrue(rows.next());
+                return rows.getInt(1);
+            }
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode supplierImportCli(java.nio.file.Path data,
+            java.nio.file.Path file, int expected, String... options) throws Exception {
+        var args = new ArrayList<>(List.of("--config", data.resolve("cli.yaml").toString(), "--data-dir", data.toString(),
+                "--company-id", "71", "--format", "json", "supplier", "import", "--file", file.toString()));
+        args.addAll(List.of(options));
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args.toArray(String[]::new),
+                new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
     private static void writeSupplierWorkbook(java.nio.file.Path file, List<String> numbers) throws Exception {
         try (var output = java.nio.file.Files.newOutputStream(file);
                 var workbook = new org.dhatim.fastexcel.Workbook(output, "Bokfri", "1.1")) {

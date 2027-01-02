@@ -3554,6 +3554,28 @@ public class BokfriCli implements Runnable {
             ResolvedContext context = root.resolveContext(true, false);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
+                if (runtime.isNormalized()) {
+                    var reviewed = runtime.importSupplierWorkbook(file, apply);
+                    var invalid = reviewed.entries().stream().filter(entry -> entry.error() != null).toList();
+                    var issues = invalid.stream().map(entry -> Map.of("row", entry.row().spreadsheetRow(),
+                            "message", entry.error())).toList();
+                    if (apply && !invalid.isEmpty()) {
+                        throw new CliException("SUPPLIER_IMPORT_INVALID",
+                                invalid.size() + " imported suppliers failed validation", Map.of("issues", issues));
+                    }
+                    var result = new LinkedHashMap<String, Object>();
+                    result.put("file", file.toAbsolutePath().normalize().toString());
+                    result.put("count", reviewed.count());
+                    result.put("newCount", reviewed.entries().size());
+                    result.put("duplicateCount", reviewed.duplicates());
+                    result.put("invalidCount", invalid.size());
+                    result.put("issues", issues);
+                    result.put("applied", apply);
+                    result.put("selection", selectedCompanyContext(context, company));
+                    root.output(result, apply ? "Imported " + reviewed.entries().size() + " suppliers"
+                            : "Supplier import preview; no changes written");
+                    return 0;
+                }
                 List<SSSupplier> existing = runtime.getSuppliers();
                 List<SSSupplier> suppliers = new SupplierSpreadsheetService().read(file);
                 java.util.Set<String> existingNumbers = existing.stream()
