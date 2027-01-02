@@ -1040,18 +1040,10 @@ public final class BokfriRuntime implements AutoCloseable {
             se.swedsoft.bookkeeping.importexport.sie.SSSIEImporter.ReplacementData replacement) throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Explicit replacement requires normalized storage");
         try {
-            normalizedStore.replaceAccountingYear(replacement.year());
-            registerStore.replaceDimensions(normalizedStore.getCurrentCompany().getId(), replacement.year().getId(),
-                    replacement.projects(), replacement.resultUnits());
-            connection.commit();
+            selectApplicationYear().replaceSieYear(replacement);
             normalizedStore.setCurrentYear(replacement.year());
-        } catch (SQLException | RuntimeException exception) {
-            try {
-                connection.rollback();
-            } catch (SQLException rollbackFailure) {
-                exception.addSuppressed(rollbackFailure);
-            }
-            throw exception;
+        } catch (SQLException failure) {
+            throw sieCommitFailure(failure);
         }
     }
 
@@ -1067,16 +1059,16 @@ public final class BokfriRuntime implements AutoCloseable {
     public void addSieVouchers(List<SSVoucher> vouchers) throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Batch import requires normalized storage");
         try {
-            for (SSVoucher voucher : vouchers) normalizedStore.addVoucher(voucher);
-            connection.commit();
-        } catch (SQLException | RuntimeException exception) {
-            try {
-                connection.rollback();
-            } catch (SQLException rollbackFailure) {
-                exception.addSuppressed(rollbackFailure);
-            }
-            throw exception;
+            selectApplicationYear().addSieVouchers(vouchers);
+        } catch (SQLException failure) {
+            throw sieCommitFailure(failure);
         }
+    }
+
+    private SQLException sieCommitFailure(SQLException failure) {
+        if (!applicationOwner.isBlocked()) return failure;
+        throw new CliException("SIE_IMPORT_COMMIT_UNKNOWN",
+                "SIE import commit outcome is unknown; inspect the database before retrying", failure);
     }
 
     /** Builds the explicit, hydrated context used by normalized SIE exports. */

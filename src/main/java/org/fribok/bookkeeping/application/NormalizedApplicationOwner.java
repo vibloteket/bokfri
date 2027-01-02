@@ -317,6 +317,33 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return openingBalances;
         }
 
+        private NormalizedAccountingStore sieAccounting(Connection connection) throws SQLException {
+            var accounting = yearAccounting(connection, this, company.id());
+            accounting.setCurrentYear(accounting.getYears().stream().filter(candidate -> candidate.getId() == year.id())
+                    .findFirst().orElseThrow(() -> new SQLException("Selected accounting year no longer exists")));
+            return accounting;
+        }
+
+        /** Applies the parsed batch under the selected year's posting guards. */
+        public void addSieVouchers(List<se.swedsoft.bookkeeping.data.SSVoucher> vouchers) throws SQLException {
+            writeSelection(true, connection -> {
+                var accounting = sieAccounting(connection);
+                for (var voucher : vouchers) accounting.addVoucher(voucher);
+                return null;
+            });
+        }
+
+        /** Replaces an unbooked year and its dimensions in one transaction. */
+        public void replaceSieYear(se.swedsoft.bookkeeping.importexport.sie.SSSIEImporter.ReplacementData replacement)
+                throws SQLException {
+            writeSelection(true, connection -> {
+                sieAccounting(connection).replaceAccountingYear(replacement.year());
+                new NormalizedRegisterStore(connection).replaceDimensions(company.id(), year.id(),
+                        replacement.projects(), replacement.resultUnits());
+                return null;
+            });
+        }
+
         /** Selection-bound series snapshot for lifecycle edits. */
         public final class PeriodicSeriesReview {
             private final NormalizedPeriodicLifecycle.Review value;
