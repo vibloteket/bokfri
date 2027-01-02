@@ -56,6 +56,9 @@ import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
 import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneration;
+import org.fribok.bookkeeping.dataformat.NormalizedSupplierInvoiceStore;
+import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierCreditCreation;
+import se.swedsoft.bookkeeping.data.SSSupplierCreditInvoice;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
@@ -849,6 +852,41 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 }
                 review.used = true;
                 return writeSelection(true, connection -> new NormalizedCustomerCreditService(connection, clock)
+                        .create(review.plan).credit());
+            }
+        }
+
+        /** Reviewed supplier credit draft bound to the selected company and year. */
+        public final class SupplierCreditReview {
+            private final NormalizedSupplierCreditCreation.Plan plan;
+            private boolean used;
+
+            private SupplierCreditReview(NormalizedSupplierCreditCreation.Plan plan) { this.plan = plan; }
+            private Selection selection() { return Selection.this; }
+            public SSSupplierCreditInvoice credit() { return plan.credit(); }
+        }
+
+        public Optional<SupplierCreditReview> previewSupplierCreditByNumber(
+                int number, LocalDate date, BigDecimal amount) throws SQLException {
+            return readSelection(connection -> {
+                var matches = new NormalizedSupplierInvoiceStore(connection).listSupplierInvoices(company.id()).stream()
+                        .filter(item -> Objects.equals(item.document().getNumber(), number)).toList();
+                if (matches.isEmpty()) return Optional.empty();
+                if (matches.size() != 1) throw new IllegalArgumentException("Original supplier invoice number is ambiguous");
+                var plan = new NormalizedSupplierCreditCreation(connection, clock)
+                        .plan(company.id(), year.id(), matches.getFirst().id(), date, amount);
+                return Optional.of(new SupplierCreditReview(plan));
+            });
+        }
+
+        public SSSupplierCreditInvoice createSupplierCredit(SupplierCreditReview review) throws SQLException {
+            synchronized (gate) {
+                requireLease(this);
+                if (review == null || review.selection() != this || review.used) {
+                    throw new SQLException("Supplier credit requires a fresh review for this selection");
+                }
+                review.used = true;
+                return writeSelection(true, connection -> new NormalizedSupplierCreditCreation(connection, clock)
                         .create(review.plan).credit());
             }
         }
