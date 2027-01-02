@@ -41,6 +41,7 @@ import org.fribok.bookkeeping.service.demo.DemoCompanyResult;
 import org.fribok.bookkeeping.service.demo.DemoCompanyService;
 import org.fribok.bookkeeping.service.inpayment.InpaymentJournalPlan;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.inpayment.InpaymentJournalResult;
 import org.fribok.bookkeeping.service.inpayment.InpaymentService;
 import org.fribok.bookkeeping.service.inpayment.InpaymentValidationIssue;
@@ -4924,9 +4925,15 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                if (!runtime.isNormalized()) {
-                    runtime.database().init(false);
+                if (runtime.isNormalized()) {
+                    return registerNormalizedPayment(root, runtime, selectedContext(context, company, year),
+                            new NormalizedPaymentRegistrationService.NumberedDraft(
+                                    NormalizedPaymentRegistrationService.Direction.IN, input.getDate(),
+                                    normalized(input.getText()), input.getRows().stream().map(row ->
+                                            new NormalizedPaymentRegistrationService.NumberedAllocation(row.getInvoiceNumber(),
+                                                    row.getAmount(), row.getCurrencyRate())).toList()), persist());
                 }
+                runtime.database().init(false);
                 SSInpayment item = toInpayment(input, runtime);
                 InpaymentValidationResult validation = InpaymentValidator.validate(item,
                         runtime.getInvoices(), invoice -> {
@@ -5218,9 +5225,15 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                if (!runtime.isNormalized()) {
-                    runtime.database().init(false);
+                if (runtime.isNormalized()) {
+                    return registerNormalizedPayment(root, runtime, selectedContext(context, company, year),
+                            new NormalizedPaymentRegistrationService.NumberedDraft(
+                                    NormalizedPaymentRegistrationService.Direction.OUT, input.getDate(),
+                                    normalized(input.getText()), input.getRows().stream().map(row ->
+                                            new NormalizedPaymentRegistrationService.NumberedAllocation(row.getInvoiceNumber(),
+                                                    row.getAmount(), row.getCurrencyRate())).toList()), persist());
                 }
+                runtime.database().init(false);
                 SSOutpayment item = toOutpayment(input, runtime);
                 OutpaymentValidationResult validation = OutpaymentValidator.validate(item,
                         runtime.getSupplierInvoices(), invoice -> supplierInvoiceBalance(invoice,
@@ -6120,10 +6133,7 @@ public class BokfriCli implements Runnable {
 
     private static SSOutpayment toOutpayment(OutpaymentInput input, BokfriRuntime runtime)
             throws java.sql.SQLException {
-        SSOutpayment item = runtime.isNormalized() ? SSOutpayment.forPersistence() : new SSOutpayment();
-        if (runtime.isNormalized()) {
-            item.setDefaultAccounts(new LinkedHashMap<>(runtime.currentCompany().getDefaultAccounts()));
-        }
+        SSOutpayment item = new SSOutpayment();
         item.setLocalDate(input.getDate());
         item.setText(normalized(input.getText()));
         List<SSOutpaymentRow> rows = new java.util.ArrayList<>();
@@ -6142,10 +6152,7 @@ public class BokfriCli implements Runnable {
             rows.add(row);
         }
         item.setRows(rows);
-        // The voucher snapshot is only needed when booking; the journal flow regenerates it.
-        if (!runtime.isNormalized()) {
-            item.generateVoucher();
-        }
+        item.generateVoucher();
         return item;
     }
 
@@ -6311,10 +6318,7 @@ public class BokfriCli implements Runnable {
 
     private static SSInpayment toInpayment(InpaymentInput input, BokfriRuntime runtime)
             throws java.sql.SQLException {
-        SSInpayment item = runtime.isNormalized() ? SSInpayment.forPersistence() : new SSInpayment();
-        if (runtime.isNormalized()) {
-            item.setDefaultAccounts(new LinkedHashMap<>(runtime.currentCompany().getDefaultAccounts()));
-        }
+        SSInpayment item = new SSInpayment();
         item.setLocalDate(input.getDate());
         item.setText(normalized(input.getText()));
         List<SSInpaymentRow> rows = new java.util.ArrayList<>();
@@ -6335,11 +6339,7 @@ public class BokfriCli implements Runnable {
             rows.add(row);
         }
         item.setRows(rows);
-        // The voucher snapshot is only needed when booking; the journal flow regenerates it.
-        // In normalized mode the singleton-backed generation path is unavailable by design.
-        if (!runtime.isNormalized()) {
-            item.generateVoucher();
-        }
+        item.generateVoucher();
         return item;
     }
 
@@ -6825,6 +6825,39 @@ public class BokfriCli implements Runnable {
             return value;
         }).toList());
         return result;
+    }
+
+    private static int registerNormalizedPayment(BokfriCli root, BokfriRuntime runtime, Map<String, Object> selection,
+            NormalizedPaymentRegistrationService.NumberedDraft draft, boolean persist) throws java.sql.SQLException {
+        NormalizedPaymentRegistrationService.Preview payment;
+        try {
+            var review = runtime.planPaymentRegistration(draft);
+            payment = persist ? runtime.commitPaymentRegistration(review) : review.payment();
+        } catch (NormalizedPaymentRegistrationService.InvoiceNumberNotFoundException missing) {
+            throw new CliException("OUTPAYMENT_INVOICE_NOT_FOUND", missing.getMessage());
+        } catch (IllegalArgumentException invalid) {
+            throw new CliException("OUTPAYMENT_INVALID", invalid.getMessage(), Map.of("valid", false, "issues",
+                    List.of(Map.of("message", invalid.getMessage()))));
+        }
+        var result = new LinkedHashMap<String, Object>();
+        result.put("number", payment.paymentNumber());
+        result.put("date", payment.date());
+        result.put("text", payment.text());
+        result.put("entered", false);
+        result.put("total", money(payment.lines().stream().map(line -> line.amount().multiply(line.paymentRate()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)));
+        result.put("rows", payment.lines().stream().map(line -> Map.of("invoiceNumber", line.invoice().number(),
+                "amount", money(line.amount()), "currencyRate", decimal(line.paymentRate()))).toList());
+        result.put("dryRun", !persist);
+        result.put("created", persist);
+        result.put("selection", selection);
+        String kind = payment.direction() == NormalizedPaymentRegistrationService.Direction.IN
+                ? "inpayment" : "outpayment";
+        root.output(result, persist ? "Created " + kind + " " + payment.paymentNumber() + " - " + payment.text()
+                : kind.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + kind.substring(1)
+                        + " is valid; no changes written\nNumber: " + payment.paymentNumber()
+                        + "\nTotal: " + result.get("total"));
+        return 0;
     }
 
     private static Map<String, Object> normalizedPaymentJournalDetails(NormalizedPaymentJournalService.Preview preview,

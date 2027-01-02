@@ -565,6 +565,14 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Resolves CLI invoice numbers and reviews the allocations in one selected-company snapshot. */
+        public PaymentRegistrationPreview previewPaymentByNumber(NormalizedPaymentRegistrationService.NumberedDraft draft)
+                throws SQLException {
+            return readSelection(connection -> new PaymentRegistrationPreview(this,
+                    new NormalizedPaymentRegistrationService(connection, clock)
+                            .planByNumber(company.id(), year.id(), draft)));
+        }
+
         /** Saves one unbooked payment. The owner fences all writes on an uncertain commit. */
         public NormalizedPaymentRegistrationService.Preview registerPayment(PaymentRegistrationPreview token)
                 throws SQLException {
