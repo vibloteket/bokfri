@@ -13,6 +13,9 @@ import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Profile;
+import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore;
+import org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService;
+import se.swedsoft.bookkeeping.data.SSCreditInvoice;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicLifecycle;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
@@ -812,6 +815,41 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     }
                     throw failure;
                 }
+            }
+        }
+
+        /** Reviewed credit draft bound to the selected company and year. */
+        public final class CustomerCreditReview {
+            private final NormalizedCustomerCreditService.Plan plan;
+            private boolean used;
+
+            private CustomerCreditReview(NormalizedCustomerCreditService.Plan plan) { this.plan = plan; }
+            private Selection selection() { return Selection.this; }
+            public SSCreditInvoice credit() { return plan.credit(); }
+        }
+
+        public Optional<CustomerCreditReview> previewCustomerCreditByNumber(
+                int number, LocalDate date, BigDecimal amount) throws SQLException {
+            return readSelection(connection -> {
+                var matches = new NormalizedInvoiceStore(connection).listInvoices(company.id()).stream()
+                        .filter(item -> Objects.equals(item.document().getNumber(), number)).toList();
+                if (matches.isEmpty()) return Optional.empty();
+                if (matches.size() != 1) throw new IllegalArgumentException("Original invoice number is ambiguous");
+                var plan = new NormalizedCustomerCreditService(connection, clock)
+                        .plan(company.id(), year.id(), matches.getFirst().id(), date, amount);
+                return Optional.of(new CustomerCreditReview(plan));
+            });
+        }
+
+        public SSCreditInvoice createCustomerCredit(CustomerCreditReview review) throws SQLException {
+            synchronized (gate) {
+                requireLease(this);
+                if (review == null || review.selection() != this || review.used) {
+                    throw new SQLException("Customer credit requires a fresh review for this selection");
+                }
+                review.used = true;
+                return writeSelection(true, connection -> new NormalizedCustomerCreditService(connection, clock)
+                        .create(review.plan).credit());
             }
         }
 

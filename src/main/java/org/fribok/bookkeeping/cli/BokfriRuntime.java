@@ -74,14 +74,14 @@ public final class BokfriRuntime implements AutoCloseable {
     private final NormalizedSupplierInvoiceStore supplierInvoiceStore;
     private final NormalizedOutpaymentStore outpaymentStore;
     private final int dataFormat;
-    private final NormalizedApplicationOwner journalOwner;
-    private NormalizedApplicationOwner.Selection journalSelection;
+    private final NormalizedApplicationOwner applicationOwner;
+    private NormalizedApplicationOwner.Selection applicationSelection;
 
     private BokfriRuntime(SSDB database, int dataFormat) {
         this.database = database;
         this.dataFormat = dataFormat;
         this.connection = null;
-        this.journalOwner = null;
+        this.applicationOwner = null;
         this.normalizedStore = null;
         this.registerStore = null;
         this.invoiceStore = null;
@@ -94,7 +94,7 @@ public final class BokfriRuntime implements AutoCloseable {
         this.database = null;
         this.dataFormat = dataFormat;
         this.connection = connection;
-        this.journalOwner = NormalizedFileApplication.openExisting(dataDir, Clock.systemUTC());
+        this.applicationOwner = NormalizedFileApplication.openExisting(dataDir, Clock.systemUTC());
         this.normalizedStore = new NormalizedAccountingStore(connection, Clock.systemDefaultZone());
         this.registerStore = new NormalizedRegisterStore(connection);
         this.invoiceStore = new NormalizedInvoiceStore(connection);
@@ -591,76 +591,55 @@ public final class BokfriRuntime implements AutoCloseable {
         database().updateCompany(company);
     }
 
-    /** Plans a normalized booked-invoice credit using a unique business number and stable source identity. */
-    public org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService.Plan planCustomerCredit(
+    /** Resolves a unique business number and reviews the credit in the application lease. */
+    NormalizedApplicationOwner.Selection.CustomerCreditReview planCustomerCredit(
             int invoiceNumber, java.time.LocalDate date, java.math.BigDecimal amount) throws SQLException {
-        int company = requireCurrentCompany().getId();
-        var year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        var matches = invoiceStore.listInvoices(company).stream()
-                .filter(item -> java.util.Objects.equals(item.document().getNumber(), invoiceNumber)).toList();
-        if (matches.isEmpty()) throw new CliException("INVOICE_NOT_FOUND", "No invoice has number " + invoiceNumber);
-        if (matches.size() != 1) throw new CliException("CREDIT_INVOICE_INVALID", "Original invoice number is ambiguous");
-        return new org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService(connection, Clock.systemUTC())
-                .plan(company, year.getId(), matches.get(0).id(), date, amount);
+        return selectApplicationYear().previewCustomerCreditByNumber(invoiceNumber, date, amount)
+                .orElseThrow(() -> new CliException("INVOICE_NOT_FOUND", "No invoice has number " + invoiceNumber));
     }
 
-    /** Creates and commits a normalized credit correction once, without posting or changing the original. */
-    public SSCreditInvoice commitCustomerCredit(
-            org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService.Plan plan) throws SQLException {
-        if (plan.companyId() != requireCurrentCompany().getId() || normalizedStore().getCurrentYear() == null
-                || plan.yearId() != normalizedStore().getCurrentYear().getId()) {
-            throw new SQLException("Credit plan does not match current selection");
+    SSCreditInvoice commitCustomerCredit(NormalizedApplicationOwner.Selection.CustomerCreditReview review)
+            throws SQLException {
+        return requireApplicationYear().createCustomerCredit(review);
+    }
+
+    private NormalizedApplicationOwner.Selection selectApplicationYear() throws SQLException {
+        var company = requireCurrentCompany();
+        var year = normalizedStore().getCurrentYear();
+        if (year == null) throw new SQLException("No selected accounting year");
+        applicationSelection = applicationOwner.select(company.getId(), year.getId());
+        return applicationSelection;
+    }
+
+    private NormalizedApplicationOwner.Selection requireApplicationYear() throws SQLException {
+        var year = normalizedStore().getCurrentYear();
+        if (applicationSelection == null || applicationSelection.company().id() != requireCurrentCompany().getId()
+                || year == null || applicationSelection.year().id() != year.getId()) {
+            throw new SQLException("Review does not match current selection");
         }
-        var created = new org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService(
-                connection, Clock.systemUTC()).create(plan);
-        try { connection.commit(); }
-        catch (SQLException failure) {
-            try { connection.rollback(); }
-            catch (SQLException rollback) { failure.addSuppressed(rollback); }
-            throw failure;
-        }
-        return created.credit();
+        return applicationSelection;
     }
 
     /** Plans a customer journal via the format-3 application owner. */
     NormalizedApplicationOwner.Selection.CustomerJournalReview planCustomerJournal(
             boolean credit, java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
-        var company = requireCurrentCompany();
-        var year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        journalSelection = journalOwner.select(company.getId(), year.getId());
-        return journalSelection.previewCustomerJournal(credit, from, to);
+        return selectApplicationYear().previewCustomerJournal(credit, from, to);
     }
 
     NormalizedCustomerJournalService.Posted commitCustomerJournal(
             NormalizedApplicationOwner.Selection.CustomerJournalReview review) throws SQLException {
-        var year = normalizedStore().getCurrentYear();
-        if (journalSelection == null || journalSelection.company().id() != requireCurrentCompany().getId()
-                || year == null || journalSelection.year().id() != year.getId()) {
-            throw new SQLException("Journal review does not match current selection");
-        }
-        return journalSelection.postCustomerJournal(review);
+        return requireApplicationYear().postCustomerJournal(review);
     }
 
     /** Plans a supplier journal via the format-3 application owner. */
     NormalizedApplicationOwner.Selection.SupplierJournalReview planSupplierJournal(
             boolean credit, java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
-        var company = requireCurrentCompany();
-        var year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        journalSelection = journalOwner.select(company.getId(), year.getId());
-        return journalSelection.previewSupplierJournal(credit, from, to);
+        return selectApplicationYear().previewSupplierJournal(credit, from, to);
     }
 
     NormalizedSupplierJournalService.Posted commitSupplierJournal(
             NormalizedApplicationOwner.Selection.SupplierJournalReview review) throws SQLException {
-        var year = normalizedStore().getCurrentYear();
-        if (journalSelection == null || journalSelection.company().id() != requireCurrentCompany().getId()
-                || year == null || journalSelection.year().id() != year.getId()) {
-            throw new SQLException("Journal review does not match current selection");
-        }
-        return journalSelection.postSupplierJournal(review);
+        return requireApplicationYear().postSupplierJournal(review);
     }
 
     /** Marks an invoice as booked and stores its voucher snapshot in the active storage. */
@@ -694,20 +673,11 @@ public final class BokfriRuntime implements AutoCloseable {
     NormalizedApplicationOwner.PaymentJournalPreview planPaymentJournal(
             NormalizedPaymentJournalService.Direction direction, java.time.LocalDate from,
             java.time.LocalDate to) throws SQLException {
-        var company = requireCurrentCompany();
-        var year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        journalSelection = journalOwner.select(company.getId(), year.getId());
-        return journalSelection.previewPaymentJournal(direction, from, to);
+        return selectApplicationYear().previewPaymentJournal(direction, from, to);
     }
 
     int commitPaymentJournal(NormalizedApplicationOwner.PaymentJournalPreview token) throws SQLException {
-        var year = normalizedStore().getCurrentYear();
-        if (journalSelection == null || journalSelection.company().id() != requireCurrentCompany().getId()
-                || year == null || journalSelection.year().id() != year.getId()) {
-            throw new SQLException("Payment journal review does not match current selection");
-        }
-        return journalSelection.postPaymentJournal(token).voucherNumber();
+        return requireApplicationYear().postPaymentJournal(token).voucherNumber();
     }
 
     /** Marks a credit invoice as booked and stores its voucher snapshot. */
@@ -1231,7 +1201,7 @@ public final class BokfriRuntime implements AutoCloseable {
             database.shutdown();
             return;
         }
-        if (journalOwner != null) journalOwner.close();
+        if (applicationOwner != null) applicationOwner.close();
         if (connection != null) {
             // Discard uncommitted work, then shut the HSQLDB file database down cleanly.
             // Cleanup failures are intentionally swallowed here, matching the legacy
