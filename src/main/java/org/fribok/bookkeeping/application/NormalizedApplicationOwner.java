@@ -1599,26 +1599,49 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
-        public void saveCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) throws SQLException {
+        public CompanyIdentity proposeCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input)
+                throws SQLException {
+            var next = validatedCompanyIdentity(review, input);
+            if (!next.equals(review.identity())) {
+                readSelection(connection -> {
+                    requireIdentityChange(connection, review, next);
+                    return null;
+                });
+            }
+            return next;
+        }
+
+        private CompanyIdentity validatedCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) {
             if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
             Objects.requireNonNull(input);
             var old = review.identity();
             var next = new CompanyIdentity(identityText(old.name(), input.name(), 255),
                     identityText(old.corporateId(), input.corporateId(), 64), identityText(old.vatNumber(), input.vatNumber(), 64));
             if (next.name() == null || next.name().isBlank()) throw new IllegalArgumentException("Company name is required");
-            if (next.equals(old)) return;
+            return next;
+        }
+
+        private void requireIdentityChange(Connection connection, CompanyIdentityReview review, CompanyIdentity next)
+                throws SQLException {
+            var old = review.identity();
+            var now = readCompanyIdentity(connection);
+            if (!old.equals(now.identity()) || !Objects.equals(old.name(), company.name())) {
+                throw new SQLException("Company identity changed; review again");
+            }
+            if (!review.editable() || !now.editable()) {
+                throw new IllegalArgumentException("Existing accounting or documents prevent changing company identity");
+            }
+            if (!Objects.equals(next.name(), old.name()) && companyIdentities(connection).stream()
+                    .anyMatch(other -> other.id() != company.id() && Objects.equals(other.name(), next.name()))) {
+                throw new IllegalArgumentException("Company name already exists");
+            }
+        }
+
+        public void saveCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) throws SQLException {
+            var next = validatedCompanyIdentity(review, input);
+            if (next.equals(review.identity())) return;
             writeSelection(true, connection -> {
-                var now = readCompanyIdentity(connection);
-                if (!old.equals(now.identity()) || !Objects.equals(old.name(), company.name())) {
-                    throw new SQLException("Company identity changed; review again");
-                }
-                if (!review.editable() || !now.editable()) {
-                    throw new IllegalArgumentException("Existing accounting or documents prevent changing company identity");
-                }
-                if (!Objects.equals(next.name(), old.name()) && companyIdentities(connection).stream()
-                        .anyMatch(other -> other.id() != company.id() && Objects.equals(other.name(), next.name()))) {
-                    throw new IllegalArgumentException("Company name already exists");
-                }
+                requireIdentityChange(connection, review, next);
                 try (var update = connection.prepareStatement(
                         "UPDATE company SET name=?,corporate_id=?,vat_number=? WHERE legacy_id=?")) {
                     update.setString(1, next.name());
