@@ -728,6 +728,7 @@ public class BokfriCli implements Runnable {
                     CompanyVatPeriod::definition,
                     CompanyRegistration::definition,
                     CompanyDocumentDefaults::definition,
+                    CompanyPaymentDetails::definition,
                     CliInputSchemas.Company::definition);
         }
 
@@ -849,6 +850,60 @@ public class BokfriCli implements Runnable {
                 return 0;
             } catch (IllegalArgumentException failure) {
                 throw new CliException("COMPANY_DOCUMENT_DEFAULTS_INVALID", failure.getMessage(), failure);
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
+        }
+    }
+
+    static class CompanyPaymentDetails implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("payment-details", "Show or preview format 3 company payment details",
+                    CompanyPaymentDetails::new, CompanyPaymentDetails::bindArguments);
+        }
+
+        CompanyCommand command;
+        String bank, bankgiro, plusgiro, iban, bic;
+        boolean commit;
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext context) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--bank", "name", STRING, value -> bank = value, "Bank name; empty clears");
+            args.option("--bankgiro", "number", STRING, value -> bankgiro = value, "Bankgiro number; empty clears");
+            args.option("--plusgiro", "number", STRING, value -> plusgiro = value, "Plusgiro number; empty clears");
+            args.option("--iban", "number", STRING, value -> iban = value, "IBAN; empty clears");
+            args.option("--bic", "code", STRING, value -> bic = value, "BIC/SWIFT code; empty clears");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed changes");
+        }
+
+        @Override public Integer call() {
+            boolean proposed = bank != null || bankgiro != null || plusgiro != null || iban != null || bic != null;
+            if (commit && !proposed) {
+                throw new CliException("COMPANY_PAYMENT_DETAILS_INVALID", "Provide at least one field with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyPaymentDetails();
+                var old = review.details();
+                var next = proposed ? selection.proposeCompanyPaymentDetails(review,
+                        new org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection.CompanyPaymentDetails(
+                                bank == null ? old.bank() : bank, bankgiro == null ? old.bankgiro() : bankgiro,
+                                plusgiro == null ? old.plusgiro() : plusgiro, iban == null ? old.iban() : iban,
+                                bic == null ? old.bic() : bic)) : null;
+                if (commit) selection.saveCompanyPaymentDetails(review, next);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("current", old);
+                result.put("proposed", next);
+                result.put("committed", commit);
+                root.output(result, "Company payment details: " + old + (next == null ? ""
+                        : " → " + next + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_PAYMENT_DETAILS_INVALID", failure.getMessage(), failure);
             } catch (Exception failure) {
                 throw databaseFailure(failure);
             }

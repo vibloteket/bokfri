@@ -35,10 +35,40 @@ class NormalizedCompanyRegistrationTest {
         }
     }
 
+    @Test
+    void cliPreviewsAndPersistsPaymentDetailsWithoutChangingOtherData(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + java.nio.file.Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url);
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var before = fixture.snapshot();
+            var preview = companyCli(temp, 0, "payment-details", "--bank", " Testbanken ", "--bankgiro", "123-4567");
+            assertEquals("Testbanken", preview.at("/proposed/bank").asText());
+            assertFalse(preview.required("committed").asBoolean());
+            var invalid = companyCli(temp, 1, "payment-details", "--bic", "X".repeat(256));
+            assertEquals("COMPANY_PAYMENT_DETAILS_INVALID", invalid.at("/error/code").asText());
+            assertEquals(before, fixture.snapshot());
+            assertTrue(companyCli(temp, 0, "payment-details", "--bank", "Testbanken", "--bankgiro", "123-4567",
+                    "--commit").required("committed").asBoolean());
+            companyCli(temp, 0, "payment-details", "--bank", "", "--commit");
+            var read = companyCli(temp, 0, "payment-details").required("current");
+            assertTrue(read.required("bank").isNull());
+            assertEquals("123-4567", read.required("bankgiro").asText());
+            var after = fixture.snapshot();
+            assertEquals(1, before.get("COMPANY").stream().filter(after.get("COMPANY")::contains).count());
+            after.put("COMPANY", before.get("COMPANY"));
+            assertEquals(before, after);
+        }
+    }
+
     private static com.fasterxml.jackson.databind.JsonNode cli(Path data, int expected, String... options) throws Exception {
+        return companyCli(data, expected, "registration", options);
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode companyCli(Path data, int expected, String subcommand,
+            String... options) throws Exception {
         var args = new java.util.ArrayList<>(java.util.List.of("--config", data.resolve("cli.yaml").toString(),
                 "--data-dir", data.toString(), "--company-id", "71", "--year-id", "11", "--format", "json",
-                "company", "registration"));
+                "company", subcommand));
         args.addAll(java.util.List.of(options));
         var out = new java.io.StringWriter();
         var err = new java.io.StringWriter();

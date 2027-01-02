@@ -95,6 +95,11 @@ Exempel: `bokfri company document-defaults --payment-term 'Net 30' --standard-un
 förhandsgranskar registrerade värden. Lägg till `--commit` för att spara. Ett tomt
 argument rensar motsvarande standardvärde; utelämnade fält och befintliga dokument ändras inte.
 
+`bokfri company payment-details` visar betalningsuppgifter för valt företag.
+`--bank`, `--bankgiro`, `--plusgiro`, `--iban` och `--bic` förhandsgranskar
+ändringar. Lägg till `--commit` för att spara; ett tomt värde rensar fältet.
+Utelämnade fält och befintliga dokument ändras inte.
+
 I en befintlig format 3-databas (schema V18 eller senare) listas egna rapporter med
 `bokfri own-report list`. Använd rapportens ID, inte rapportnumret, för att visa
 budget, utfall och avvikelse för valt företag och räkenskapsår:
