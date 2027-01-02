@@ -65,6 +65,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JButton deliveryDefaults = new JButton(text("deliverydefaults"));
     private final JButton paymentDefaults = new JButton(text("paymentdefaults"));
     private final JButton vatRates = new JButton(text("vatrates"));
     private final JButton vatPeriod = new JButton(text("vatperiod"));
@@ -253,6 +254,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(inputVatDefault);
         inputVatDefault.setName("workspace-input-vat-default");
         inputVatDefault.addActionListener(event -> editInputVatDefault());
+        actions.add(deliveryDefaults);
+        deliveryDefaults.setName("workspace-delivery-defaults");
+        deliveryDefaults.addActionListener(event -> editCompanyDeliveryDefaults());
         actions.add(paymentDefaults);
         paymentDefaults.setName("workspace-payment-defaults");
         paymentDefaults.addActionListener(event -> editCompanyPaymentDefaults());
@@ -868,6 +872,39 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyDeliveryDefaults() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "deliverydefaultsfailed", lease::companyDeliveryDefaults, review -> {
+            var old = review.defaults();
+            var terms = deliveryChoice(review.terms(), old.term());
+            var methods = deliveryChoice(review.methods(), old.method());
+            var estimate = new javax.swing.JTextField(old.estimate(), 24);
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("deliverydefaultshelp"),
+                    text("deliverydefaultsterm"), terms, text("deliverydefaultsmethod"), methods,
+                    text("deliverydefaultsestimate"), estimate}, deliveryDefaults.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            var next = new Selection.CompanyDeliveryDefaults(
+                    terms.getSelectedIndex() <= 0 ? null : review.terms().get(terms.getSelectedIndex() - 1),
+                    methods.getSelectedIndex() <= 0 ? null : review.methods().get(methods.getSelectedIndex() - 1),
+                    Objects.toString(old.estimate(), "").equals(estimate.getText()) ? old.estimate() : estimate.getText());
+            if (next.equals(old)) return;
+            settingsTask(lease, "deliverydefaultsfailed", () -> {
+                lease.saveCompanyDeliveryDefaults(review, next);
+                return next;
+            }, saved -> status.setText(text("deliverydefaultssaved")));
+        });
+    }
+
+    private static JComboBox<String> deliveryChoice(List<String> values, String current) {
+        var combo = new JComboBox<String>();
+        combo.addItem(text("deliverydefaultsnone"));
+        values.forEach(combo::addItem);
+        combo.setSelectedIndex(current == null ? 0 : values.indexOf(current) + 1);
+        return combo;
+    }
+
     private void editCompanyPaymentDefaults() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1285,6 +1322,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         paymentDetails.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
+        deliveryDefaults.setEnabled(companyContact.isEnabled());
         paymentDefaults.setEnabled(companyContact.isEnabled());
         vatRates.setEnabled(companyContact.isEnabled());
         vatPeriod.setEnabled(companyContact.isEnabled());
