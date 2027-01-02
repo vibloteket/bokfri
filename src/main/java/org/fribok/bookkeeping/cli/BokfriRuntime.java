@@ -409,22 +409,11 @@ public final class BokfriRuntime implements AutoCloseable {
         if (!isNormalized()) throw new IllegalStateException("Batch import requires normalized storage");
         if (vouchers.isEmpty()) return;
         try {
-            int number = nextVoucherNumber();
-            if ((long) number + vouchers.size() - 1 > Integer.MAX_VALUE) {
-                throw new SQLException("Voucher numbers exhausted in selected year");
-            }
-            for (var voucher : vouchers) {
-                voucher.setNumber(number++);
-                normalizedStore.addVoucher(voucher);
-            }
-            connection.commit();
-        } catch (SQLException | RuntimeException failure) {
-            try {
-                connection.rollback();
-            } catch (SQLException rollbackFailure) {
-                failure.addSuppressed(rollbackFailure);
-            }
-            throw failure;
+            selectApplicationYear().addSpreadsheetVouchers(vouchers);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("VOUCHER_IMPORT_COMMIT_UNKNOWN",
+                    "Voucher import commit outcome is unknown; inspect the database before retrying", failure);
         }
     }
 
