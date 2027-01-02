@@ -1789,23 +1789,28 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
-        public void saveCompanyMeasurementUnits(MeasurementUnitsReview review, String weight, String volume)
-                throws SQLException {
+        public MeasurementUnits proposeCompanyMeasurementUnits(MeasurementUnitsReview review, String weight, String volume) {
             if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
             var old = review.units();
             var nextWeight = Objects.equals(weight, old.weight()) ? weight : companyText(weight, 255);
             var nextVolume = Objects.equals(volume, old.volume()) ? volume : companyText(volume, 255);
+            if ((!old.weightEditable() && !Objects.equals(nextWeight, old.weight()))
+                    || (!old.volumeEditable() && !Objects.equals(nextVolume, old.volume()))) {
+                throw new IllegalArgumentException("Existing article measurements prevent changing their unit");
+            }
+            return new MeasurementUnits(nextWeight, nextVolume, old.weightEditable(), old.volumeEditable());
+        }
+
+        public void saveCompanyMeasurementUnits(MeasurementUnitsReview review, String weight, String volume)
+                throws SQLException {
+            var next = proposeCompanyMeasurementUnits(review, weight, volume);
             writeSelection(true, connection -> {
                 var current = readMeasurementUnits(connection);
-                if (!current.equals(old)) throw new SQLException("Measurement units or articles changed; review again");
-                if ((!current.weightEditable() && !Objects.equals(nextWeight, old.weight()))
-                        || (!current.volumeEditable() && !Objects.equals(nextVolume, old.volume()))) {
-                    throw new IllegalArgumentException("Existing article measurements prevent changing their unit");
-                }
+                if (!current.equals(review.units())) throw new SQLException("Measurement units or articles changed; review again");
                 try (var update = connection.prepareStatement(
                         "UPDATE company SET weight_unit=?, volume_unit=? WHERE legacy_id=?")) {
-                    update.setString(1, nextWeight);
-                    update.setString(2, nextVolume);
+                    update.setString(1, next.weight());
+                    update.setString(2, next.volume());
                     update.setInt(3, company.id());
                     if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
                 }
