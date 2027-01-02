@@ -69,14 +69,7 @@ public final class NormalizedRegisterSpreadsheet {
     /** Reads and validates the workbook without writing any data. */
     public Review preview(Register register, Path input) throws IOException, SQLException {
         if (register == Register.CUSTOMERS) {
-            return review(register, new CustomerSpreadsheetService().readForNormalizedImport(input), null,
-                    customer -> {
-                        var values = details(customer);
-                        return (target, write) -> {
-                            if (write) target.profiles.create(values);
-                            else target.profiles.validateNew(values);
-                        };
-                    });
+            return previewCustomers(new CustomerSpreadsheetService().readForNormalizedImport(input));
         }
         var selected = selectedCompany();
         var units = registers.getUnits();
@@ -85,6 +78,16 @@ public final class NormalizedRegisterSpreadsheet {
                     if (write) target.registers.addProduct(target.company, article);
                     else target.registers.validateImportedArticle(target.company, article);
                 });
+    }
+
+    public Review previewCustomers(List<SpreadsheetRow<SSCustomer>> rows) throws SQLException {
+        return review(Register.CUSTOMERS, rows, null, customer -> {
+            var values = details(customer);
+            return (target, write) -> {
+                if (write) target.profiles.create(values);
+                else target.profiles.validateNew(values);
+            };
+        });
     }
 
     private <T> Review review(Register register, List<SpreadsheetRow<T>> input, Settings settings,
