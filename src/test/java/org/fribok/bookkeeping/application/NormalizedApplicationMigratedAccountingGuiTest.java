@@ -138,6 +138,55 @@ class NormalizedApplicationMigratedAccountingGuiTest {
     }
 
     @Test
+    void productionCliPostsCustomerJournalsUnderBothLegacyTraps(@TempDir Path temp) throws Exception {
+        Path data = temp.resolve("normalized");
+        extract(data);
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+        var context = List.of("--company-id", "40", "--year-id", "47");
+        var customer = Files.writeString(temp.resolve("customer.json"),
+                """
+                {"number":"TRAP-TEST","name":"Guarded journal customer"}
+                """);
+        var invoice = Files.writeString(temp.resolve("invoice.json"),
+                """
+                {"customerNumber":"TRAP-TEST","date":"%s","rows":[
+                  {"description":"Service","quantity":1,"unitPrice":100,"vatRate":0,"salesAccount":%d}]}
+                """.formatted(DATE, INCOME));
+        var period = List.of("--from", DATE.toString(), "--to", DATE.toString());
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var serializationGuard = rejectDeserialization()) {
+            cli(data, context, List.of("customer", "create", "--file", customer.toString()));
+            String number = cli(data, context, List.of("invoice", "create", "--file", invoice.toString()))
+                    .required("number").asText();
+            var journal = new ArrayList<>(List.of("invoice", "journal"));
+            journal.addAll(period);
+            var preview = cli(data, context, journal);
+            assertFalse(preview.required("committed").asBoolean());
+            assertFalse(cli(data, context, List.of("invoice", "show", number)).required("entered").asBoolean());
+            journal.add("--commit");
+            var posted = cli(data, context, journal);
+            var ledger = cli(data, context, List.of("voucher", "show", posted.required("voucherNumber").asText()));
+            assertEquals(preview.required("debitTotal"), ledger.required("debitTotal"));
+            assertEquals(preview.required("creditTotal"), ledger.required("creditTotal"));
+            assertTrue(cli(data, context, List.of("invoice", "show", number)).required("entered").asBoolean());
+
+            var payment = Files.writeString(temp.resolve("payment.json"), """
+                    {"date":"%s","text":"Guarded payment","rows":[{"invoiceNumber":%s,"amount":25}]}
+                    """.formatted(DATE, number));
+            String paymentNumber = cli(data, context, List.of("inpayment", "create", "--file", payment.toString()))
+                    .required("number").asText();
+            var paymentJournal = new ArrayList<>(List.of("inpayment", "journal"));
+            paymentJournal.addAll(period);
+            assertFalse(cli(data, context, paymentJournal).required("committed").asBoolean());
+            paymentJournal.add("--commit");
+            var postedPayment = cli(data, context, paymentJournal);
+            assertTrue(postedPayment.required("voucherNumber").asInt() > 0);
+            assertTrue(cli(data, context, List.of("inpayment", "show", paymentNumber)).required("entered").asBoolean());
+            assertEquals("75.00", cli(data, context, List.of("invoice", "show", number)).required("balance").asText());
+        }
+    }
+
+    @Test
     void backsUpAndRestoresSeparateCopyThroughNormalizedWorkspace(@TempDir Path temp) throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         Path source = temp.resolve("source");
