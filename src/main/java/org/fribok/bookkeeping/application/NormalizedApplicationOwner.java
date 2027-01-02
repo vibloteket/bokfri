@@ -312,6 +312,26 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return history;
         }
 
+        /** Assigns voucher numbers and commits the reviewed spreadsheet batch atomically. */
+        public void addSpreadsheetVouchers(List<se.swedsoft.bookkeeping.data.SSVoucher> vouchers) throws SQLException {
+            if (vouchers.isEmpty()) return;
+            writeSelection(true, connection -> {
+                var accounting = yearAccounting(connection, this, company.id());
+                accounting.setCurrentYear(accounting.getYears().stream().filter(candidate -> candidate.getId() == year.id())
+                        .findFirst().orElseThrow(() -> new SQLException("Selected accounting year no longer exists")));
+                int next = accounting.nextVoucherNumber();
+                if ((long) next + vouchers.size() - 1 > Integer.MAX_VALUE) {
+                    throw new SQLException("Voucher numbers exhausted in selected year");
+                }
+                for (var voucher : vouchers) {
+                    var copy = new se.swedsoft.bookkeeping.data.SSVoucher(voucher);
+                    copy.setNumber(next++);
+                    accounting.addVoucher(copy);
+                }
+                return null;
+            });
+        }
+
         /** Initial-only opening balances bound to this immutable company/year lease. */
         public NormalizedOpeningBalanceCommands openingBalances() {
             return openingBalances;
