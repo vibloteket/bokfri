@@ -725,6 +725,7 @@ public class BokfriCli implements Runnable {
                     CompanyUse::definition,
                     CompanyCreate::definition,
                     CompanyInputVat::definition,
+                    CompanyDefaultAccount::definition,
                     CompanyVatPeriod::definition,
                     CompanyVatRates::definition,
                     CompanyRegistration::definition,
@@ -1237,6 +1238,72 @@ public class BokfriCli implements Runnable {
                 root.output(result, "VAT reporting interval: " + Objects.toString(review.months(), "unspecified")
                         + (months == null ? "" : " → " + months + " months" + (commit ? " (saved)" : " (preview)")));
                 return 0;
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
+        }
+    }
+
+    static class CompanyDefaultAccount implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("default-account", "Show or preview a format 3 company default account by role",
+                    CompanyDefaultAccount::new, CompanyDefaultAccount::bindArguments);
+        }
+
+        CompanyCommand command;
+        String roleName;
+        Integer account;
+        boolean commit;
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--role", "role", STRING, value -> roleName = value, "Account role (e.g. Tax1 or Sales)");
+            args.option("--account", "account", INTEGER, value -> account = value, "Proposed account number");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed account");
+        }
+
+        @Override public Integer call() {
+            if (roleName == null || (commit && account == null)) {
+                throw new CliException("COMPANY_DEFAULT_ACCOUNT_INVALID", "Provide --role and, to save, --account");
+            }
+            SSDefaultAccount role;
+            try {
+                role = SSDefaultAccount.valueOf(roleName);
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_DEFAULT_ACCOUNT_INVALID",
+                        "Choose a role from " + java.util.Arrays.toString(SSDefaultAccount.values()));
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemDefaultZone())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyDefaultAccount(role);
+                var eligible = review.accounts().stream().map(a -> a.number()).toList();
+                if (account != null && !eligible.contains(account)) {
+                    throw new IllegalArgumentException("Account is not eligible for the role in the selected year");
+                }
+                if (commit) {
+                    try {
+                        selection.saveReviewedDefaultAccount(review, account);
+                    } catch (java.sql.SQLException failure) {
+                        if (!owner.isBlocked()) throw failure;
+                        throw new CliException("COMPANY_DEFAULT_ACCOUNT_COMMIT_UNKNOWN",
+                                "Commit outcome is unknown; inspect the database before retrying", failure);
+                    }
+                }
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("role", role.name());
+                result.put("current", review.current());
+                result.put("proposed", account);
+                result.put("eligibleAccounts", eligible);
+                result.put("committed", commit);
+                root.output(result, "Company default account " + role + ": " + review.current()
+                        + (account == null ? "" : " → " + account + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_DEFAULT_ACCOUNT_INVALID", failure.getMessage(), failure);
             } catch (Exception failure) {
                 throw databaseFailure(failure);
             }
