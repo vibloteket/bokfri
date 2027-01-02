@@ -67,6 +67,7 @@ import org.fribok.bookkeeping.service.stock.NormalizedOutboundDelivery;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
@@ -1349,6 +1350,64 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         insert.setInt(3, company.id());
                         if (insert.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
                     }
+                }
+                return null;
+            });
+        }
+
+        /** Stored default VAT percentages for future documents, not document snapshots. */
+        public record CompanyVatRates(BigDecimal first, BigDecimal second, BigDecimal third) {}
+
+        public final class VatRatesReview {
+            private final CompanyVatRates rates;
+            private VatRatesReview(CompanyVatRates rates) { this.rates = rates; }
+            public CompanyVatRates rates() { return rates; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public VatRatesReview companyVatRates() throws SQLException {
+            return readSelection(connection -> {
+                try (var query = connection.prepareStatement(
+                        "SELECT tax_rate_1, tax_rate_2, tax_rate_3 FROM company WHERE legacy_id=?")) {
+                    query.setInt(1, company.id());
+                    try (var row = query.executeQuery()) {
+                        if (!row.next()) throw new SQLException("Selected company no longer exists");
+                        return new VatRatesReview(new CompanyVatRates(row.getBigDecimal(1),
+                                row.getBigDecimal(2), row.getBigDecimal(3)));
+                    }
+                }
+            });
+        }
+
+        public void saveCompanyVatRates(VatRatesReview review, CompanyVatRates rates) throws SQLException {
+            if (review == null || review.selection() != this || rates == null) {
+                throw new IllegalArgumentException("Company selection changed");
+            }
+            var expected = review.rates();
+            var proposed = new BigDecimal[] {rates.first(), rates.second(), rates.third()};
+            var previous = new BigDecimal[] {expected.first(), expected.second(), expected.third()};
+            for (int i = 0; i < proposed.length; i++) {
+                var value = proposed[i];
+                if (Objects.equals(value, previous[i])) continue;
+                if (value == null || value.signum() < 0 || value.compareTo(BigDecimal.valueOf(100)) > 0
+                        || value.stripTrailingZeros().scale() > 30) {
+                    throw new IllegalArgumentException("VAT percentage must be between 0 and 100 with at most 30 decimals");
+                }
+                proposed[i] = value.stripTrailingZeros();
+            }
+            writeSelection(true, connection -> {
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET tax_rate_1=?, tax_rate_2=?, tax_rate_3=? WHERE legacy_id=?
+                        AND tax_rate_1 IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        AND tax_rate_2 IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        AND tax_rate_3 IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        """)) {
+                    for (int i = 0; i < proposed.length; i++) {
+                        update.setBigDecimal(i + 1, proposed[i]);
+                        update.setBigDecimal(i + 5, previous[i]);
+                    }
+                    update.setInt(4, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Company VAT rates changed; review again");
                 }
                 return null;
             });

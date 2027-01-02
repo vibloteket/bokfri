@@ -7,6 +7,7 @@ import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Year;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentView;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentView;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.BorderLayout;
@@ -64,6 +65,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JButton vatRates = new JButton(text("vatrates"));
     private final JButton vatPeriod = new JButton(text("vatperiod"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
@@ -250,6 +252,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(inputVatDefault);
         inputVatDefault.setName("workspace-input-vat-default");
         inputVatDefault.addActionListener(event -> editInputVatDefault());
+        actions.add(vatRates);
+        vatRates.setName("workspace-vat-rates");
+        vatRates.addActionListener(event -> editCompanyVatRates());
         actions.add(vatPeriod);
         vatPeriod.setName("workspace-vat-period");
         vatPeriod.addActionListener(event -> editVatPeriod());
@@ -859,6 +864,44 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyVatRates() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "vatratesfailed", lease::companyVatRates, review -> {
+            var stored = review.rates();
+            var values = new java.math.BigDecimal[] {stored.first(), stored.second(), stored.third()};
+            var fields = new JPanel(new GridLayout(values.length, 2));
+            var inputs = new javax.swing.JTextField[values.length];
+            for (int i = 0; i < values.length; i++) {
+                var label = new JLabel(SSBundle.getBundle().getString("companyframe.taxrate" + (i + 1)) + " (%)");
+                inputs[i] = new javax.swing.JTextField(GuiNumbers.display(values[i]), 24);
+                inputs[i].setName("company-vat-rate-" + (i + 1));
+                label.setLabelFor(inputs[i]);
+                fields.add(label);
+                fields.add(inputs[i]);
+            }
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("vatrateshelp"), fields},
+                    vatRates.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            try {
+                for (int i = 0; i < values.length; i++) {
+                    if (!GuiNumbers.display(values[i]).equals(inputs[i].getText())) {
+                        values[i] = GuiNumbers.parse(inputs[i].getText(), 30);
+                    }
+                }
+            } catch (NumberFormatException e) {
+                status.setText(text("vatratesfailed"));
+                return;
+            }
+            var next = new Selection.CompanyVatRates(values[0], values[1], values[2]);
+            if (next.equals(stored)) return;
+            settingsTask(lease, "vatratesfailed", () -> {
+                lease.saveCompanyVatRates(review, next);
+                return next;
+            }, saved -> status.setText(text("vatratessaved")));
+        });
+    }
+
     private void editVatPeriod() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1192,6 +1235,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         paymentDetails.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
+        vatRates.setEnabled(companyContact.isEnabled());
         vatPeriod.setEnabled(companyContact.isEnabled());
         yearDates.setEnabled(active && selected != null && selected.isActive());
         deleteYear.setEnabled(active && selected != null && selected.isActive());
