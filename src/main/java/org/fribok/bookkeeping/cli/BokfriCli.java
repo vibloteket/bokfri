@@ -3016,6 +3016,27 @@ public class BokfriCli implements Runnable {
             ResolvedContext context = root.resolveContext(true, false);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
+                if (runtime.isNormalized()) {
+                    var reviewed = runtime.importCustomerWorkbook(file, apply);
+                    var issues = reviewed.entries().stream().filter(row -> row.error() != null)
+                            .map(row -> Map.of("row", row.line(), "message", row.error())).toList();
+                    if (apply && !issues.isEmpty()) {
+                        throw new CliException("CUSTOMER_IMPORT_INVALID",
+                                issues.size() + " imported customers failed validation", Map.of("issues", issues));
+                    }
+                    var result = new LinkedHashMap<String, Object>();
+                    result.put("file", file.toAbsolutePath().normalize().toString());
+                    result.put("count", reviewed.count());
+                    result.put("newCount", reviewed.entries().size());
+                    result.put("duplicateCount", reviewed.duplicates());
+                    result.put("invalidCount", issues.size());
+                    result.put("issues", issues);
+                    result.put("applied", apply);
+                    result.put("selection", selectedCompanyContext(context, company));
+                    root.output(result, apply ? "Imported " + reviewed.entries().size() + " customers"
+                            : "Customer import preview; no changes written");
+                    return 0;
+                }
                 List<SSCustomer> existing = runtime.getCustomers();
                 List<SSCustomer> customers = new CustomerSpreadsheetService().read(file);
                 java.util.Set<String> existingNumbers = existing.stream()

@@ -3482,6 +3482,45 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    public record CustomerWorkbookResult(int count, int duplicates, List<NormalizedRegisterSpreadsheet.Row> entries) {
+        public CustomerWorkbookResult { entries = List.copyOf(entries); }
+    }
+
+    /** Company-only CLI import with the desktop customer workbook rules. */
+    public CustomerWorkbookResult importCustomerWorkbook(int companyId, Path file, boolean apply)
+            throws IOException, SQLException {
+        var rows = new org.fribok.bookkeeping.service.spreadsheet.CustomerSpreadsheetService().readForNormalizedImport(file);
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var existing = new NormalizedRegisterStore(connection).getCustomers(companyId).stream()
+                            .map(se.swedsoft.bookkeeping.data.SSCustomer::getNumber).collect(java.util.stream.Collectors.toSet());
+                    var additions = rows.stream().filter(row -> row.error() != null || !existing.contains(row.number())).toList();
+                    var store = new NormalizedRegisterSpreadsheet(connection, companyId);
+                    var review = store.previewCustomers(additions);
+                    if (apply && !additions.isEmpty() && review.rows().stream().noneMatch(row -> row.error() != null)) {
+                        store.apply(review);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return new CustomerWorkbookResult(rows.size(), rows.size() - additions.size(), review.rows());
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Customer import committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
     public record TemplateWorkbookResult(int count, int additions) {}
 
     /** Shares the desktop definition writer without requiring an accounting year. */

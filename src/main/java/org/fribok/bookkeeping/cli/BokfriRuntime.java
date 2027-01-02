@@ -445,6 +445,17 @@ public final class BokfriRuntime implements AutoCloseable {
         database().addCustomer(customer);
     }
 
+    NormalizedApplicationOwner.CustomerWorkbookResult importCustomerWorkbook(Path file, boolean apply)
+            throws IOException, SQLException {
+        try {
+            return applicationOwner.importCustomerWorkbook(requireCurrentCompany().getId(), file, apply);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("CUSTOMER_IMPORT_COMMIT_UNKNOWN",
+                    "Customer import commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
     /** Lists the suppliers of the selected company from the active storage. */
     public List<SSSupplier> getSuppliers() throws SQLException {
         return isNormalized()
