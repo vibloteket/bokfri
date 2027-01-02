@@ -1018,7 +1018,8 @@ class BokfriCliTest {
         assertThat(secondYear.exitCode()).as(secondYear.stderr()).isZero();
         int secondYearId = new ObjectMapper().readTree(secondYear.stdout()).path("id").asInt();
 
-        execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        Result normalized = execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        assertThat(normalized.exitCode()).as(normalized.stderr()).isZero();
 
         String[] firstContext = {"--data-dir", data.toString(), "--company-id",
                 Integer.toString(companyId), "--year-id", Integer.toString(yearId),
@@ -1044,6 +1045,11 @@ class BokfriCliTest {
         assertThat(new ObjectMapper().readTree(rejected.stderr()).at("/error/code").asText())
                 .isEqualTo("OPENING_BALANCE_INVALID");
 
+        Result wrongSource = execute(concat(secondContext, "opening-balance", "carry-forward",
+                "--from-year-id", Integer.toString(secondYearId), "--commit"));
+        assertThat(wrongSource.exitCode()).isEqualTo(1);
+        assertThat(wrongSource.stderr()).contains("OPENING_BALANCE_INVALID", "adjacent predecessor");
+
         // carry-forward preview writes nothing; commit stores rounded balance totals.
         Result preview = execute(concat(secondContext, "opening-balance", "carry-forward",
                 "--from-year-id", Integer.toString(yearId)));
@@ -1065,6 +1071,18 @@ class BokfriCliTest {
         JsonNode afterJson = new ObjectMapper().readTree(after.stdout());
         assertThat(afterJson.path("debitTotal").asText()).isEqualTo("125.00");
         assertThat(afterJson.path("creditTotal").asText()).isEqualTo("125.00");
+
+        Files.writeString(voucherFile, String.format(
+                "{\"date\":\"%s\",\"description\":\"Target voucher\",\"rows\":["
+                        + "{\"account\":%d,\"debit\":25.00},{\"account\":%d,\"credit\":25.00}]}",
+                secondFrom, debitAccount, creditAccount));
+        Result posted = execute(concat(secondContext, "voucher", "create", "--file", voucherFile.toString()));
+        assertThat(posted.exitCode()).as(posted.stderr()).isZero();
+        Result blocked = execute(concat(secondContext, "opening-balance", "carry-forward",
+                "--from-year-id", Integer.toString(yearId), "--commit"));
+        assertThat(blocked.exitCode()).isEqualTo(1);
+        assertThat(blocked.stderr()).contains("OPENING_BALANCE_INVALID", "without journals");
+        assertThat(execute(concat(secondContext, "opening-balance", "show")).stdout()).isEqualTo(after.stdout());
     }
 
     @Test

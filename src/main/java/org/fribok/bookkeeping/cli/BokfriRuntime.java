@@ -1113,6 +1113,17 @@ public final class BokfriRuntime implements AutoCloseable {
                         database());
     }
 
+    org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan carryOpeningBalances(
+            SSNewAccountingYear from, SSNewAccountingYear to, boolean commit) throws SQLException {
+        if (!isNormalized() || !hasCurrentSchema()) {
+            return openingBalanceService().carryForward(from, to, commit);
+        }
+        normalizedStore.setCurrentYear(to);
+        var selection = selectApplicationYear();
+        return commitWithOutcome("OPENING_BALANCE_COMMIT_UNKNOWN",
+                () -> selection.carryOpeningBalances(from.getId(), commit));
+    }
+
     /** Atomically replaces the selected year and company dimensions from a detached SIE graph. */
     public void replaceSieYear(
             se.swedsoft.bookkeeping.importexport.sie.SSSIEImporter.ReplacementData replacement) throws SQLException {
