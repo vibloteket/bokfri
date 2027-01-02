@@ -534,14 +534,22 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getProducts();
     }
 
-    /** Adds a product to the selected company, committing in normalized mode. */
+    /** Adds a product to the selected company. */
     public void addProduct(SSProduct product) throws SQLException {
-        if (isNormalized()) {
-            registerStore.addProduct(requireCurrentCompany().getId(), product);
-            connection.commit();
-            return;
+        if (isNormalized()) prepareProduct(product, true);
+        else database().addProduct(product);
+    }
+
+    void prepareProduct(SSProduct product, boolean apply) throws SQLException {
+        try {
+            selectApplicationYear().prepareArticle(product, apply);
+        } catch (IllegalArgumentException failure) {
+            throw new CliException("PRODUCT_INVALID", failure.getMessage(), failure);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("PRODUCT_CREATE_COMMIT_UNKNOWN",
+                    "Product create commit outcome is unknown; inspect the database before retrying", failure);
         }
-        database().addProduct(product);
     }
 
     /** Lists the customer invoices of the selected company from the active storage. */
