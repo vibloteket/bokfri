@@ -2216,14 +2216,18 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                if (!runtime.isNormalized()) runtime.database().init(false);
-                List<SSProduct> products = new java.util.ArrayList<>(runtime.getProducts());
-                products.sort(Comparator.comparing(SSProduct::getNumber, Comparator.nullsLast(String::compareTo)));
                 SSProductRevenuePrinter printer;
+                var order = Comparator.comparing(SSProduct::getNumber, Comparator.nullsLast(String::compareTo));
                 if (runtime.isNormalized()) {
-                    printer = new SSProductRevenuePrinter(company, runtime.hydrateYear(year), products,
-                            runtime.getInvoices(), runtime.getCreditInvoices(), from, to);
+                    var snapshot = runtime.productRevenueSnapshot(year, false);
+                    company = snapshot.company();
+                    year = snapshot.year();
+                    printer = new SSProductRevenuePrinter(company, year,
+                            snapshot.products().stream().sorted(order).toList(), snapshot.invoices(), snapshot.credits(), from, to);
                 } else {
+                    runtime.database().init(false);
+                    var products = new ArrayList<>(runtime.getProducts());
+                    products.sort(order);
                     printer = new SSProductRevenuePrinter(products, from, to);
                 }
                 java.nio.file.Path pdf = exportPdf(printer, output, overwrite);
@@ -2315,14 +2319,18 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                if (!runtime.isNormalized()) runtime.database().init(false);
-                List<SSSupplier> suppliers = new java.util.ArrayList<>(runtime.getSuppliers());
-                suppliers.sort(Comparator.comparing(SSSupplier::getNumber, Comparator.nullsLast(String::compareTo)));
                 SSSupplierRevenuePrinter printer;
+                var order = Comparator.comparing(SSSupplier::getNumber, Comparator.nullsLast(String::compareTo));
                 if (runtime.isNormalized()) {
-                    printer = new SSSupplierRevenuePrinter(company, runtime.hydrateYear(year),
-                            suppliers, runtime.getSupplierInvoices(), runtime.getSupplierCreditInvoices(), from, to);
+                    var snapshot = runtime.supplierRevenueSnapshot(year);
+                    company = snapshot.company();
+                    year = snapshot.year();
+                    printer = new SSSupplierRevenuePrinter(company, year,
+                            snapshot.suppliers().stream().sorted(order).toList(), snapshot.invoices(), snapshot.credits(), from, to);
                 } else {
+                    runtime.database().init(false);
+                    var suppliers = new java.util.ArrayList<>(runtime.getSuppliers());
+                    suppliers.sort(order);
                     printer = new SSSupplierRevenuePrinter(suppliers, from, to);
                 }
                 java.nio.file.Path pdf = exportPdf(printer, output, overwrite);
@@ -2373,9 +2381,11 @@ public class BokfriCli implements Runnable {
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 SSSaleReportPrinter printer;
                 if (runtime.isNormalized()) {
-                    printer = new SSSaleReportPrinter(company, runtime.hydrateYear(year),
-                            runtime.getProducts(), runtime.getInvoices(), runtime.getCreditInvoices(),
-                            runtime.getSupplierInvoices(), from, to, sorting, !descending);
+                    var snapshot = runtime.productRevenueSnapshot(year, true);
+                    company = snapshot.company();
+                    year = snapshot.year();
+                    printer = new SSSaleReportPrinter(company, year, snapshot.products(), snapshot.invoices(),
+                            snapshot.credits(), snapshot.purchases(), from, to, sorting, !descending);
                 } else {
                     runtime.database().init(false);
                     printer = new SSSaleReportPrinter(from, to, sorting, !descending);

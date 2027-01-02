@@ -445,6 +445,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Captures supplier revenue inputs together; rendering happens after the read closes. */
+        public SupplierRevenueSnapshot supplierRevenue() throws SQLException {
+            return readSelection(connection -> {
+                var accounting = sieAccounting(connection);
+                accounting.getCurrentYear().setVouchers(accounting.getVouchers());
+                var suppliers = new NormalizedRegisterStore(connection).getSuppliers(company.id());
+                var invoices = new NormalizedSupplierInvoiceStore(connection);
+                return new SupplierRevenueSnapshot(accounting.getCurrentCompany(), accounting.getCurrentYear(),
+                        suppliers, invoices.getSupplierInvoices(company.id()), invoices.getSupplierCreditInvoices(company.id()));
+            });
+        }
+
         /** Applies the parsed batch under the selected year's posting guards. */
         public void addSieVouchers(List<se.swedsoft.bookkeeping.data.SSVoucher> vouchers) throws SQLException {
             writeSelection(true, connection -> {
@@ -1731,6 +1743,40 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        public final class CompanyLogoReview {
+            private final String path;
+            private CompanyLogoReview(String path) { this.path = path; }
+            public String path() { return path; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the configured path only; no external file is opened. */
+        public CompanyLogoReview companyLogo() throws SQLException {
+            return readSelection(connection -> new CompanyLogoReview(
+                    yearAccounting(connection, this, company.id()).getCurrentCompany().getLogotype()));
+        }
+
+        /** Changes the stored path without touching any other setting or document. */
+        public void saveCompanyLogo(CompanyLogoReview review, String path) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("Company selection changed");
+            }
+            var next = Objects.equals(review.path(), path) ? path : companyText(path, 4096);
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET logotype_path=? WHERE legacy_id=?
+                        AND logotype_path IS NOT DISTINCT FROM CAST(? AS VARCHAR(4096))
+                        """)) {
+                    update.setString(1, next);
+                    update.setInt(2, company.id());
+                    update.setString(3, review.path());
+                    if (update.executeUpdate() != 1) throw new SQLException("Logo path changed; review again");
+                }
+                return null;
+            });
+        }
+
         public record CompanyRegistration(String residence, boolean taxRegistered) {}
 
         public final class RegistrationReview {
@@ -2678,6 +2724,20 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return writeSelection(true, connection -> {
                 requireStockDocumentDate(connection, expected.value().draft().date());
                 return new NormalizedOutboundDelivery(connection, company.id()).create(expected.value());
+            });
+        }
+
+        /** Captures the product register and sales report inputs before detached rendering. */
+        public ProductRevenueSnapshot productRevenue(boolean includePurchases) throws SQLException {
+            return readSelection(connection -> {
+                var accounting = sieAccounting(connection);
+                accounting.getCurrentYear().setVouchers(accounting.getVouchers());
+                var products = new NormalizedRegisterStore(connection).getProducts(company.id());
+                var invoices = new NormalizedInvoiceStore(connection);
+                return new ProductRevenueSnapshot(accounting.getCurrentCompany(), accounting.getCurrentYear(),
+                        products, invoices.getInvoices(company.id()), invoices.getCreditInvoices(company.id()),
+                        includePurchases ? new NormalizedSupplierInvoiceStore(connection).getSupplierInvoices(company.id())
+                                : List.of());
             });
         }
 
@@ -3924,6 +3984,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             List<se.swedsoft.bookkeeping.data.SSCustomer> customers,
             List<se.swedsoft.bookkeeping.data.SSInvoice> invoices, List<SSCreditInvoice> credits) {}
 
+    public record SupplierRevenueSnapshot(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            se.swedsoft.bookkeeping.data.SSNewAccountingYear year,
+            List<se.swedsoft.bookkeeping.data.SSSupplier> suppliers,
+            List<se.swedsoft.bookkeeping.data.SSSupplierInvoice> invoices,
+            List<SSSupplierCreditInvoice> credits) {}
+
     private final Connections connections;
     private final Clock clock;
     private final Object gate = new Object();
@@ -4062,6 +4128,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             throw new SQLException("Application selection was replaced or closed");
         }
     }
+
+    public record ProductRevenueSnapshot(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            se.swedsoft.bookkeeping.data.SSNewAccountingYear year,
+            List<se.swedsoft.bookkeeping.data.SSProduct> products,
+            List<se.swedsoft.bookkeeping.data.SSInvoice> invoices, List<SSCreditInvoice> credits,
+            List<se.swedsoft.bookkeeping.data.SSSupplierInvoice> purchases) {}
 
     /** Detached article register and optional stock captured in one company-scoped transaction. */
     public record ProductExport(se.swedsoft.bookkeeping.data.SSNewCompany company,

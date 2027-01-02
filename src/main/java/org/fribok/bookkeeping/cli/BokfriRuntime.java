@@ -945,6 +945,13 @@ public final class BokfriRuntime implements AutoCloseable {
         return outpaymentStore;
     }
 
+    NormalizedApplicationOwner.ProductRevenueSnapshot productRevenueSnapshot(SSNewAccountingYear year,
+            boolean includePurchases) throws SQLException {
+        if (hasCurrentSchema()) return selectApplicationYear().productRevenue(includePurchases);
+        return new NormalizedApplicationOwner.ProductRevenueSnapshot(requireCurrentCompany(), hydrateYear(year),
+                getProducts(), getInvoices(), getCreditInvoices(), includePurchases ? getSupplierInvoices() : List.of());
+    }
+
     NormalizedApplicationOwner.ProductExport productExport(boolean stock) throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Normalized storage is required");
         var company = requireCurrentCompany();
@@ -971,6 +978,13 @@ public final class BokfriRuntime implements AutoCloseable {
         if (!isNormalized()) throw new IllegalStateException("Normalized storage is required");
         return new NormalizedSaleValuesStore(connection)
                 .read(requireCurrentCompany().getId());
+    }
+
+    NormalizedApplicationOwner.SupplierRevenueSnapshot supplierRevenueSnapshot(SSNewAccountingYear year)
+            throws SQLException {
+        if (hasCurrentSchema()) return selectApplicationYear().supplierRevenue();
+        return new NormalizedApplicationOwner.SupplierRevenueSnapshot(requireCurrentCompany(), hydrateYear(year),
+                getSuppliers(), getSupplierInvoices(), getSupplierCreditInvoices());
     }
 
     /** Lists the supplier invoices of the selected company from the active storage. */
