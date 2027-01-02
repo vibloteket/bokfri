@@ -16,6 +16,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.CUSTOMERCLAIM;
+
 
 /**
  * Date: 2006-mar-03
@@ -62,10 +64,7 @@ public class SSCustomerclaimPrinter extends SSPrinter {
     }
 
     private void configureReport(LocalDate iDate) {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("customerclaim.jrxml");
-        setDetail("customerclaim.jrxml");
-        setSummary("customerclaim.jrxml");
+        setReportLayout(CUSTOMERCLAIM);
 
         addParameter("periodTitle", iBundle.getString("customerclaimreport.periodtitle"));
         addParameter("periodText", iDate);

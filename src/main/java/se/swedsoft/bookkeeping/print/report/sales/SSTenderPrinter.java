@@ -16,6 +16,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.TENDER;
+import static se.swedsoft.bookkeeping.print.ReportLayout.TENDER_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -41,13 +44,7 @@ public class SSTenderPrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        setDetail("sales/tender.jrxml");
-        setColumnHeader("sales/tender.jrxml");
+        setReportLayout(TENDER);
         // setBackground  ("sales/tender.jrxml");
 
         addParameters();
@@ -179,13 +176,7 @@ public class SSTenderPrinter extends SSPrinter {
          *
          */
         public SSRowReport() {
-            setMargins(0, 0, 0, 0);
-
-            setColumnHeader("sales/tender.rows.jrxml");
-            setDetail("sales/tender.rows.jrxml");
-
-            setPageFooter("sales/tender.rows.jrxml");
-            setLastPageFooter("sales/tender.rows.jrxml");
+            setReportLayout(TENDER_ROWS);
 
         }
 

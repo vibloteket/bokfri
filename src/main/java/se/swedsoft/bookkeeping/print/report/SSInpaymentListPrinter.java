@@ -19,6 +19,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.INPAYMENTLIST;
+import static se.swedsoft.bookkeeping.print.ReportLayout.INPAYMENTLIST_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -64,10 +67,7 @@ public class SSInpaymentListPrinter extends SSPrinter {
     }
 
     private void configureReport() {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("inpaymentlist.jrxml");
-        setDetail("inpaymentlist.jrxml");
-        setSummary("inpaymentlist.jrxml");
+        setReportLayout(INPAYMENTLIST);
     }
 
     /**
@@ -167,10 +167,7 @@ public class SSInpaymentListPrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("inpaymentlist.row.jrxml");
-            setSummary("inpaymentlist.row.jrxml");
+            setReportLayout(INPAYMENTLIST_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

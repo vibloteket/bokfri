@@ -19,6 +19,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.SUPPLIERREVENUE;
+import static se.swedsoft.bookkeeping.print.ReportLayout.SUPPLIERREVENUE_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -78,9 +81,7 @@ public class SSSupplierRevenuePrinter extends SSPrinter {
         iDateFrom = pFrom;
         iDateTo = pTo;
         calculate(iSupplierInvoices, iSupplierCreditInvoices);
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("supplierrevenue.jrxml");
-        setDetail("supplierrevenue.jrxml");
+        setReportLayout(SUPPLIERREVENUE);
     }
 
     /**
@@ -255,10 +256,7 @@ public class SSSupplierRevenuePrinter extends SSPrinter {
         private void initialize(LocalDate pFrom, LocalDate pTo) {
             iFrom = pFrom;
             iTo = pTo;
-            setMargins(0, 0, 0, 0);
-
-            setDetail("supplierrevenue.monthly.jrxml");
-            setSummary("supplierrevenue.monthly.jrxml");
+            setReportLayout(SUPPLIERREVENUE_ROWS);
 
             iModel = new SSDefaultTableModel<>(
                     RevenueReportMonths.covering(pFrom, pTo)) {

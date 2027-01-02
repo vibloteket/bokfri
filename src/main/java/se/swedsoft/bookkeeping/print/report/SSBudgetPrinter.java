@@ -18,6 +18,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.BUDGET;
+import static se.swedsoft.bookkeeping.print.ReportLayout.BUDGET_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -70,9 +73,7 @@ public class SSBudgetPrinter extends SSPrinter {
         iDateFrom = pFrom;
         iDateTo = pTo;
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("budget.jrxml");
-        setDetail("budget.jrxml");
+        setReportLayout(BUDGET);
     }
 
     /**
@@ -179,10 +180,7 @@ public class SSBudgetPrinter extends SSPrinter {
         public SSMonthlyDistributionPrinter(SSNewAccountingYear pAccountingYear, LocalDate pFrom, LocalDate pTo) {
             iFrom = pFrom;
             iTo = pTo;
-            setMargins(0, 0, 0, 0);
-
-            setDetail("budget.monthly.jrxml");
-            setSummary("budget.monthly.jrxml");
+            setReportLayout(BUDGET_ROWS);
 
             final SSBudget iBudget = pAccountingYear.getBudget();
 

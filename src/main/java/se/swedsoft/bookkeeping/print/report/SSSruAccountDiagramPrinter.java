@@ -10,6 +10,8 @@ import se.swedsoft.bookkeeping.gui.util.model.SSDefaultTableModel;
 import se.swedsoft.bookkeeping.print.SSPrinter;
 import se.swedsoft.bookkeeping.print.dialog.SSSruReviewDialog;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.SRUACCOUNTDIAGRAM;
+
 /** Renders the reviewed immutable SRU snapshot, including mapping evidence, without rereading the database. */
 public final class SSSruAccountDiagramPrinter extends SSPrinter {
     private final SSSruReviewDialog.Accepted accepted;
@@ -32,11 +34,7 @@ public final class SSSruAccountDiagramPrinter extends SSPrinter {
             ? iBundle.getString("ink2review.currency_unknown") : currency);
         addParameter("accountingYear", accepted.snapshot().from() + " – " + accepted.snapshot().to());
         addParameter("lastvoucher", accepted.snapshot().lastVoucherNumber());
-        setMargins(30, 40, 30, 40);
-        setColumnWidth(515);
-        setPageHeader("srureview.header.jrxml");
-        setColumnHeader("srureview.jrxml");
-        setDetail("srureview.jrxml");
+        setReportLayout(SRUACCOUNTDIAGRAM);
     }
 
     @Override

@@ -16,6 +16,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.ORDER;
+import static se.swedsoft.bookkeeping.print.ReportLayout.ORDER_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -41,13 +44,7 @@ public class SSOrderPrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        setDetail("sales/order.jrxml");
-        setColumnHeader("sales/order.jrxml");
+        setReportLayout(ORDER);
 
         addParameters();
 
@@ -180,12 +177,7 @@ public class SSOrderPrinter extends SSPrinter {
          *
          */
         public SSRowReport() {
-            setMargins(0, 0, 0, 0);
-
-            setColumnHeader("sales/order.rows.jrxml");
-            setDetail("sales/order.rows.jrxml");
-            setPageFooter("sales/order.rows.jrxml");
-            setLastPageFooter("sales/order.rows.jrxml");
+            setReportLayout(ORDER_ROWS);
         }
 
         /**

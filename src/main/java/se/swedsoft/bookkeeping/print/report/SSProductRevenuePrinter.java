@@ -23,6 +23,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.PRODUCTREVENUE;
+import static se.swedsoft.bookkeeping.print.ReportLayout.PRODUCTREVENUE_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -81,9 +84,7 @@ public class SSProductRevenuePrinter extends SSPrinter {
         iDateFrom = from;
         iDateTo = to;
         calculate(invoices, credits);
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("productrevenue.jrxml");
-        setDetail("productrevenue.jrxml");
+        setReportLayout(PRODUCTREVENUE);
     }
 
     /**
@@ -252,10 +253,7 @@ public class SSProductRevenuePrinter extends SSPrinter {
         private void initialize(LocalDate pFrom, LocalDate pTo) {
             iFrom = pFrom;
             iTo = pTo;
-            setMargins(0, 0, 0, 0);
-
-            setDetail("productrevenue.monthly.jrxml");
-            setSummary("productrevenue.monthly.jrxml");
+            setReportLayout(PRODUCTREVENUE_ROWS);
 
             iModel = new SSDefaultTableModel<>(
                     RevenueReportMonths.covering(pFrom, pTo)) {

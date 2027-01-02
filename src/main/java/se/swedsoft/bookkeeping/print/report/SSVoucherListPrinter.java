@@ -16,6 +16,9 @@ import se.swedsoft.bookkeeping.print.util.SSDefaultJasperDataSource;
 import java.util.Collections;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.VOUCHERLIST;
+import static se.swedsoft.bookkeeping.print.ReportLayout.VOUCHERLIST_ROWS;
+
 
 /**
  * Date: 2006-feb-16
@@ -56,11 +59,7 @@ public class SSVoucherListPrinter extends SSPrinter {
 
     private void configure() {
 
-        setPageHeader("header_period.jrxml");
-
-        setDetail("voucherlist.jrxml");
-        setColumnHeader("voucherlist.jrxml");
-        setSummary("voucherlist.jrxml");
+        setReportLayout(VOUCHERLIST);
     }
 
     /**
@@ -166,10 +165,7 @@ public class SSVoucherListPrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("voucherlist.rows.jrxml");
-            setSummary("voucherlist.rows.jrxml");
+            setReportLayout(VOUCHERLIST_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

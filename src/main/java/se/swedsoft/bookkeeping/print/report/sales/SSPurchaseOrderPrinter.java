@@ -12,6 +12,9 @@ import se.swedsoft.bookkeeping.print.SSPrinter;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.PURCHASEORDER;
+import static se.swedsoft.bookkeeping.print.ReportLayout.PURCHASEORDER_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -38,14 +41,7 @@ public class SSPurchaseOrderPrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        setDetail("sales/purchaseorder.jrxml");
-        setColumnHeader("sales/purchaseorder.jrxml");
-        setBackground("sales/purchaseorder.jrxml");
+        setReportLayout(PURCHASEORDER);
 
         addParameters();
 
@@ -162,13 +158,7 @@ public class SSPurchaseOrderPrinter extends SSPrinter {
          *
          */
         public SSRowReport() {
-            setMargins(0, 0, 0, 0);
-
-            setColumnHeader("sales/purchaseorder.rows.jrxml");
-            setDetail("sales/purchaseorder.rows.jrxml");
-
-            setPageFooter("sales/purchaseorder.rows.jrxml");
-            setLastPageFooter("sales/purchaseorder.rows.jrxml");
+            setReportLayout(PURCHASEORDER_ROWS);
         }
 
         /**

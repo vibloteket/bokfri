@@ -11,6 +11,8 @@ import se.swedsoft.bookkeeping.print.SSPrinter;
 import java.time.LocalDate;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.PURCHASEVALUE;
+
 
 /**
  * Date: 2007-mar-21
@@ -35,10 +37,7 @@ public class SSPurchasevaluePrinter extends SSPrinter {
 
         iMonths = SSMonth.splitYearIntoMonths(iFrom, iTo);
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("purchasevalues.jrxml");
-        setDetail("purchasevalues.jrxml");
-        setSummary("purchasevalues.jrxml");
+        setReportLayout(PURCHASEVALUE);
     }
 
     /**

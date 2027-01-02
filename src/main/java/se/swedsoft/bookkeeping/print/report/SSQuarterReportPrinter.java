@@ -15,6 +15,8 @@ import java.text.DateFormatSymbols;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.QUARTERREPORT;
+
 
 /**
  * Date: 2006-mar-03
@@ -48,11 +50,7 @@ public class SSQuarterReportPrinter extends SSPrinter {
 
         setBundle(iBundle);
 
-        setPageHeader("quarterreport.jrxml");
-        setDetail("quarterreport.jrxml");
-        setColumnHeader("quarterreport.jrxml");
-        setSummary("quarterreport.jrxml");
-        setPageFooter("quarterreport.jrxml");
+        setReportLayout(QUARTERREPORT);
 
         addParameters();
 

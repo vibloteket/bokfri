@@ -13,6 +13,8 @@ import java.util.List;
 
 import static se.swedsoft.bookkeeping.calc.SSSalesTaxCalculator.SSVATReportGroup;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.VATREPORT;
+
 
 /**
  * Date: 2006-mar-02
@@ -31,10 +33,7 @@ public class SSVATReportPrinter extends SSPrinter {
         iDateFrom = pDateFrom;
         iDateTo = pDateTo;
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("vatreport.jrxml");
-        setDetail("vatreport.jrxml");
-        setSummary("vatreport.jrxml");
+        setReportLayout(VATREPORT);
     }
 
     /**

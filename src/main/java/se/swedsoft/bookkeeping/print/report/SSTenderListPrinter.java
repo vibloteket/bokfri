@@ -16,6 +16,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.TENDERLIST;
+import static se.swedsoft.bookkeeping.print.ReportLayout.TENDERLIST_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -44,10 +47,7 @@ public class SSTenderListPrinter extends SSPrinter {
         // Get all orders
         this.iTenders = iTenders;
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("tenderlist.jrxml");
-        setDetail("tenderlist.jrxml");
-        setSummary("tenderlist.jrxml");
+        setReportLayout(TENDERLIST);
     }
 
     /**
@@ -154,10 +154,7 @@ public class SSTenderListPrinter extends SSPrinter {
          *
          */
         public SSTenderRowPrinter() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("tenderlist.row.jrxml");
-            setSummary("tenderlist.row.jrxml");
+            setReportLayout(TENDERLIST_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

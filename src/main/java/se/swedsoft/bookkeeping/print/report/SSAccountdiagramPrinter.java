@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.ACCOUNTDIAGRAM;
+
 
 /**
  * Date: 2006-mar-03
@@ -42,9 +44,7 @@ public class SSAccountdiagramPrinter extends SSPrinter {
     public SSAccountdiagramPrinter(SSNewAccountingYear pAccountingYear) {
         iAccountingYear = pAccountingYear;
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("accountdiagram.jrxml");
-        setDetail("accountdiagram.jrxml");
+        setReportLayout(ACCOUNTDIAGRAM);
     }
 
     /**

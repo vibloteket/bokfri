@@ -15,6 +15,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.DELIVERYNOTE;
+import static se.swedsoft.bookkeeping.print.ReportLayout.DELIVERYNOTE_NO_PRICES;
+import static se.swedsoft.bookkeeping.print.ReportLayout.DELIVERYNOTE_ROWS;
+import static se.swedsoft.bookkeeping.print.ReportLayout.DELIVERYNOTE_ROWS_NO_PRICES;
+
 
 /**
  * Date: 2006-mar-03
@@ -71,18 +76,7 @@ public class SSDeliverynotePrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        if (!iHideUnitprice) {
-            setDetail("sales/deliverynote.jrxml");
-            setColumnHeader("sales/deliverynote.jrxml");
-        } else {
-            setDetail("sales/deliverynote2.jrxml");
-            setColumnHeader("sales/deliverynote2.jrxml");
-        }
+        setReportLayout(iHideUnitprice ? DELIVERYNOTE_NO_PRICES : DELIVERYNOTE);
 
         addParameters();
 
@@ -223,18 +217,7 @@ public class SSDeliverynotePrinter extends SSPrinter {
         }
 
         private void initialize() {
-            setMargins(0, 0, 0, 0);
-            if (!iHideUnitprice) {
-                setColumnHeader("sales/deliverynote.rows.jrxml");
-                setDetail("sales/deliverynote.rows.jrxml");
-                setPageFooter("sales/deliverynote.rows.jrxml");
-                setLastPageFooter("sales/deliverynote.rows.jrxml");
-            } else {
-                setColumnHeader("sales/deliverynote2.rows.jrxml");
-                setDetail("sales/deliverynote2.rows.jrxml");
-                setPageFooter("sales/deliverynote2.rows.jrxml");
-                setLastPageFooter("sales/deliverynote2.rows.jrxml");
-            }
+            setReportLayout(iHideUnitprice ? DELIVERYNOTE_ROWS_NO_PRICES : DELIVERYNOTE_ROWS);
         }
 
         /**

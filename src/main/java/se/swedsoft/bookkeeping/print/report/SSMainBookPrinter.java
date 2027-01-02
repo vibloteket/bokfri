@@ -18,6 +18,8 @@ import java.util.*;
 
 import static se.swedsoft.bookkeeping.calc.SSMainBookCalculator.SSMainBookRow;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.MAINBOOK;
+
 
 /**
  * Date: 2006-feb-17
@@ -92,9 +94,7 @@ public class SSMainBookPrinter extends SSPrinter {
         this.iProject = iProject;
         this.iResultUnit = iResultUnit;
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("mainbook.jrxml");
-        setDetail("mainbook.jrxml");
+        setReportLayout(MAINBOOK);
     }
 
     /**

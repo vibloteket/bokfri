@@ -19,6 +19,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.ACCOUNTSPAYABLE;
+import static se.swedsoft.bookkeeping.print.ReportLayout.ACCOUNTSPAYABLE_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -113,10 +116,7 @@ public class SSAccountsPayablePrinter extends SSPrinter {
         addParameter("periodTitle", iBundle.getString("accountspayablereport.periodtitle"));
         addParameter("periodText", iDate);
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("accountspayable.jrxml");
-        setDetail("accountspayable.jrxml");
-        setSummary("accountspayable.jrxml");
+        setReportLayout(ACCOUNTSPAYABLE);
     }
 
     /**
@@ -234,10 +234,7 @@ public class SSAccountsPayablePrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("accountspayable.row.jrxml");
-            setSummary("accountspayable.row.jrxml");
+            setReportLayout(ACCOUNTSPAYABLE_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

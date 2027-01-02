@@ -16,6 +16,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.PICKINGSLIP;
+import static se.swedsoft.bookkeeping.print.ReportLayout.PICKINGSLIP_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -66,13 +69,7 @@ public class SSPickingslipPrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        setDetail("sales/pickingslip.jrxml");
-        setColumnHeader("sales/pickingslip.jrxml");
+        setReportLayout(PICKINGSLIP);
 
         addParameters();
 
@@ -205,13 +202,7 @@ public class SSPickingslipPrinter extends SSPrinter {
         }
 
         private void initialize() {
-            setMargins(0, 0, 0, 0);
-
-            setColumnHeader("sales/pickingslip.rows.jrxml");
-            setDetail("sales/pickingslip.rows.jrxml");
-
-            setPageFooter("sales/pickingslip.rows.jrxml");
-            setLastPageFooter("sales/pickingslip.rows.jrxml");
+            setReportLayout(PICKINGSLIP_ROWS);
         }
 
         /**

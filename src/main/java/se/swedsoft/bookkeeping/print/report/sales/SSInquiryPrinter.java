@@ -12,6 +12,9 @@ import se.swedsoft.bookkeeping.print.SSPrinter;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.INQUIRY;
+import static se.swedsoft.bookkeeping.print.ReportLayout.INQUIRY_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -37,14 +40,7 @@ public class SSInquiryPrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        setDetail("sales/inquiry.jrxml");
-        setColumnHeader("sales/inquiry.jrxml");
-        setBackground("sales/inquiry.jrxml");
+        setReportLayout(INQUIRY);
 
         addParameters();
 
@@ -158,13 +154,7 @@ public class SSInquiryPrinter extends SSPrinter {
          *
          */
         public SSRowReport() {
-            setMargins(0, 0, 0, 0);
-
-            setColumnHeader("sales/inquiry.rows.jrxml");
-            setDetail("sales/inquiry.rows.jrxml");
-
-            setPageFooter("sales/inquiry.rows.jrxml");
-            setLastPageFooter("sales/inquiry.rows.jrxml");
+            setReportLayout(INQUIRY_ROWS);
         }
 
         /**

@@ -10,6 +10,8 @@ import se.swedsoft.bookkeeping.gui.util.SSBundle;
 import se.swedsoft.bookkeeping.gui.util.model.SSDefaultTableModel;
 import se.swedsoft.bookkeeping.print.SSPrinter;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.ACCOUNTPLAN;
+
 
 /**
  * Date: 2006-feb-16
@@ -49,9 +51,7 @@ public class SSAccountPlanPrinter extends SSPrinter {
     private void initialize(SSAccountPlan pAccountPlan) {
         iAccountPlan = pAccountPlan;
 
-        setPageHeader("header.jrxml");
-        setColumnHeader("accountplan.jrxml");
-        setDetail("accountplan.jrxml");
+        setReportLayout(ACCOUNTPLAN);
     }
 
     /**

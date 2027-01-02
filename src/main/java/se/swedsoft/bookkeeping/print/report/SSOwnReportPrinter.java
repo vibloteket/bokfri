@@ -21,6 +21,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.OWNREPORT;
+
 
 /**
  * Date: 2006-feb-17
@@ -100,10 +102,7 @@ public class SSOwnReportPrinter extends SSPrinter {
 
         iSummaries = new HashMap<>();
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("resultcolumns.jrxml");
-        setDetail("resultown.jrxml");
-        setSummary("resultown.jrxml");
+        setReportLayout(OWNREPORT);
     }
 
     /**

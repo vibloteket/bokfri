@@ -18,6 +18,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.OUTPAYMENTLIST;
+import static se.swedsoft.bookkeeping.print.ReportLayout.OUTPAYMENTLIST_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -63,10 +66,7 @@ public class SSOutpaymentListPrinter extends SSPrinter {
     }
 
     private void configureReport() {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("outpaymentlist.jrxml");
-        setDetail("outpaymentlist.jrxml");
-        setSummary("outpaymentlist.jrxml");
+        setReportLayout(OUTPAYMENTLIST);
     }
 
     /**
@@ -166,10 +166,7 @@ public class SSOutpaymentListPrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("outpaymentlist.row.jrxml");
-            setSummary("outpaymentlist.row.jrxml");
+            setReportLayout(OUTPAYMENTLIST_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

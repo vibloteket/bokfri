@@ -15,6 +15,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.INVENTORYLIST;
+import static se.swedsoft.bookkeeping.print.ReportLayout.INVENTORYLIST_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -43,9 +46,7 @@ public class SSInventoryListPrinter extends SSPrinter {
         // Get all orders
         this.iInventories = iInventories;
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("inventorylist.jrxml");
-        setDetail("inventorylist.jrxml");
+        setReportLayout(INVENTORYLIST);
     }
 
     /**
@@ -130,10 +131,7 @@ public class SSInventoryListPrinter extends SSPrinter {
          *
          */
         public SSInventoryRowPrinter() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("inventorylist.row.jrxml");
-            setSummary("inventorylist.row.jrxml");
+            setReportLayout(INVENTORYLIST_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.MULTI;
+
 
 /**
  * Date: 2006-mar-02
@@ -71,8 +73,7 @@ public class SSMultiPrinter extends SSPrinter {
     public SSMultiPrinter() {
         iSubReports = new LinkedList<>();
 
-        setMargins(0, 0, 0, 0);
-        setDetail("multireport.jrxml");
+        setReportLayout(MULTI);
     }
 
     /**

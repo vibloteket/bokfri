@@ -16,6 +16,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.STOCKACCOUNT;
+
 
 /**
  * Date: 2006-mar-03
@@ -42,9 +44,7 @@ public class SSStockAccountPrinter extends SSPrinter {
 
         iStock.update();
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("stockaccount.jrxml");
-        setDetail("stockaccount.jrxml");
+        setReportLayout(STOCKACCOUNT);
     }
 
     /**
@@ -63,9 +63,7 @@ public class SSStockAccountPrinter extends SSPrinter {
                 SSBundle.getBundle().getString("stockvaluereport.periodtitle"));
         addParameter("periodText", iDate);
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("stockaccount.jrxml");
-        setDetail("stockaccount.jrxml");
+        setReportLayout(STOCKACCOUNT);
     }
 
     /**

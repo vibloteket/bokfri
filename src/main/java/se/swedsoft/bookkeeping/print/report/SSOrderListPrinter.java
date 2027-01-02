@@ -16,6 +16,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.ORDERLIST;
+import static se.swedsoft.bookkeeping.print.ReportLayout.ORDERLIST_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -44,10 +47,7 @@ public class SSOrderListPrinter extends SSPrinter {
         // Get all orders
         this.iOrders = iOrders;
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("orderlist.jrxml");
-        setDetail("orderlist.jrxml");
-        setSummary("orderlist.jrxml");
+        setReportLayout(ORDERLIST);
     }
 
     /**
@@ -154,10 +154,7 @@ public class SSOrderListPrinter extends SSPrinter {
          *
          */
         public SSOrderRowPrinter() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("orderlist.row.jrxml");
-            setSummary("orderlist.row.jrxml");
+            setReportLayout(ORDERLIST_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

@@ -18,6 +18,9 @@ import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.VATREPORT2015;
+import static se.swedsoft.bookkeeping.print.ReportLayout.VATREPORT2015_ROWS;
+
 
 /**
  * $Id$
@@ -83,9 +86,7 @@ public class SSVATReport2015Printer extends SSPrinter {    private static final 
         this.iStartVoucher = iStartVoucher;
         iAccounts = iAccountingYear.getAccounts();
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("vatreport2015.jrxml");
-        setDetail("vatreport2015.jrxml");
+        setReportLayout(VATREPORT2015);
 
         calculate();
     }
@@ -453,9 +454,7 @@ public class SSVATReport2015Printer extends SSPrinter {    private static final 
         }
 
         private void initialize() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("vatreport2015.rows.jrxml");
+            setReportLayout(VATREPORT2015_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 
