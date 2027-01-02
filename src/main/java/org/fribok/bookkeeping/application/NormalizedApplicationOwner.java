@@ -1575,6 +1575,72 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return value;
         }
 
+        public record CompanyDeliveryDefaults(String term, String method, String estimate) {}
+
+        public final class DeliveryDefaultsReview {
+            private final CompanyDeliveryDefaults defaults;
+            private final List<String> terms, methods;
+
+            private DeliveryDefaultsReview(CompanyDeliveryDefaults defaults, List<String> terms, List<String> methods) {
+                this.defaults = defaults;
+                this.terms = terms;
+                this.methods = methods;
+            }
+            private Selection selection() { return Selection.this; }
+            public CompanyDeliveryDefaults defaults() { return defaults; }
+            public List<String> terms() { return terms; }
+            public List<String> methods() { return methods; }
+        }
+
+        public DeliveryDefaultsReview companyDeliveryDefaults() throws SQLException {
+            return readSelection(connection -> {
+                var register = new NormalizedRegisterStore(connection);
+                try (var query = connection.prepareStatement(
+                        "SELECT delivery_term_name, delivery_way_name, estimated_delivery FROM company WHERE legacy_id=?")) {
+                    query.setInt(1, company.id());
+                    try (var row = query.executeQuery()) {
+                        if (!row.next()) throw new SQLException("Selected company no longer exists");
+                        return new DeliveryDefaultsReview(new CompanyDeliveryDefaults(
+                                row.getString(1), row.getString(2), row.getString(3)),
+                                register.getDeliveryTerms().stream().map(term -> term.getName()).toList(),
+                                register.getDeliveryWays().stream().map(method -> method.getName()).toList());
+                    }
+                }
+            });
+        }
+
+        public void saveCompanyDeliveryDefaults(DeliveryDefaultsReview review, CompanyDeliveryDefaults proposed)
+                throws SQLException {
+            if (review == null || review.selection() != this || proposed == null) {
+                throw new IllegalArgumentException("Company selection changed");
+            }
+            if ((proposed.term() != null && !review.terms().contains(proposed.term()))
+                    || (proposed.method() != null && !review.methods().contains(proposed.method()))) {
+                throw new IllegalArgumentException("Choose a reviewed delivery term and method");
+            }
+            var old = review.defaults();
+            var estimate = Objects.equals(old.estimate(), proposed.estimate())
+                    ? old.estimate() : companyText(proposed.estimate(), 255);
+            writeSelection(true, connection -> {
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET delivery_term_name=?, delivery_way_name=?, estimated_delivery=? WHERE legacy_id=?
+                        AND delivery_term_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND delivery_way_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND estimated_delivery IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        """)) {
+                    update.setString(1, proposed.term());
+                    update.setString(2, proposed.method());
+                    update.setString(3, estimate);
+                    update.setInt(4, company.id());
+                    update.setString(5, old.term());
+                    update.setString(6, old.method());
+                    update.setString(7, old.estimate());
+                    if (update.executeUpdate() != 1) throw new SQLException("Company delivery defaults changed; review again");
+                }
+                return null;
+            });
+        }
+
         /** Company VAT reporting interval; null or a historical value may be read but not assigned. */
         public final class VatPeriodReview {
             private final Integer months;
