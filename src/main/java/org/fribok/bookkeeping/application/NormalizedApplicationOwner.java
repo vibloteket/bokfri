@@ -4,6 +4,7 @@ import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedCatalogue;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Distribution;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template;
@@ -3366,6 +3367,40 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     rollback(connection, failure);
                     throw failure;
                 }
+            }
+        }
+    }
+
+    /** Creates a company from an explicit CLI draft, including its initial lookup values. */
+    public void createPreparedCompany(se.swedsoft.bookkeeping.data.SSNewCompany company) throws SQLException {
+        if (company == null || company.getName() == null || company.getName().isBlank()) {
+            throw new IllegalArgumentException("Company name is required");
+        }
+        synchronized (gate) {
+            requireAvailable();
+            Integer previousId = company.getId();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var identities = companyIdentities(connection);
+                    if (identities.stream().anyMatch(existing -> Objects.equals(existing.name(), company.getName()))) {
+                        throw new IllegalArgumentException("Company name already exists");
+                    }
+                    company.setId(Math.addExact(identities.stream().mapToInt(Company::id).max().orElse(-1), 1));
+                    new NormalizedAccountingWriter(clock).addCompany(connection, company);
+                    connection.commit();
+                    committed = true;
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Company created but connection close failed; do not retry", failure);
+                throw failure;
+            } finally {
+                if (!committed) company.setId(previousId);
             }
         }
     }

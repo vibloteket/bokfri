@@ -259,6 +259,14 @@ public final class BokfriRuntime implements AutoCloseable {
             new org.fribok.bookkeeping.service.company.CompanyService(database()).create(company);
             return;
         }
+        if (hasCurrentSchema()) {
+            commitWithOutcome("COMPANY_CREATE_COMMIT_UNKNOWN", () -> {
+                applicationOwner.createPreparedCompany(company);
+                return null;
+            });
+            return;
+        }
+        // Older verified catalogs retain the existing typed creation path without upgrading.
         if (company == null || company.getName() == null || company.getName().isBlank()) {
             throw new IllegalArgumentException("Company name is required");
         }
