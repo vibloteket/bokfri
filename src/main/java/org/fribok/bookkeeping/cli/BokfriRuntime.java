@@ -1,5 +1,7 @@
 package org.fribok.bookkeeping.cli;
 
+import org.fribok.bookkeeping.application.NormalizedApplicationOwner;
+import org.fribok.bookkeeping.application.NormalizedFileApplication;
 import org.fribok.bookkeeping.service.backup.BackupDetails;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
@@ -72,11 +74,14 @@ public final class BokfriRuntime implements AutoCloseable {
     private final NormalizedSupplierInvoiceStore supplierInvoiceStore;
     private final NormalizedOutpaymentStore outpaymentStore;
     private final int dataFormat;
+    private final NormalizedApplicationOwner journalOwner;
+    private NormalizedApplicationOwner.Selection journalSelection;
 
     private BokfriRuntime(SSDB database, int dataFormat) {
         this.database = database;
         this.dataFormat = dataFormat;
         this.connection = null;
+        this.journalOwner = null;
         this.normalizedStore = null;
         this.registerStore = null;
         this.invoiceStore = null;
@@ -85,10 +90,11 @@ public final class BokfriRuntime implements AutoCloseable {
         this.outpaymentStore = null;
     }
 
-    private BokfriRuntime(Connection connection, int dataFormat) {
+    private BokfriRuntime(Connection connection, int dataFormat, Path dataDir) {
         this.database = null;
         this.dataFormat = dataFormat;
         this.connection = connection;
+        this.journalOwner = NormalizedFileApplication.openExisting(dataDir, Clock.systemUTC());
         this.normalizedStore = new NormalizedAccountingStore(connection, Clock.systemDefaultZone());
         this.registerStore = new NormalizedRegisterStore(connection);
         this.invoiceStore = new NormalizedInvoiceStore(connection);
@@ -130,7 +136,7 @@ public final class BokfriRuntime implements AutoCloseable {
                 SSDB stale = SSDB.getInstance();
                 stale.setCurrentYear(null);
                 stale.setCurrentCompany(null);
-                return new BokfriRuntime(connection, format);
+                return new BokfriRuntime(connection, format, dataDir);
             }
             format = DataFormatManager.checkAndInitialize(connection, databaseExisted);
             SSDB database = SSDB.getInstance();
@@ -617,36 +623,24 @@ public final class BokfriRuntime implements AutoCloseable {
         return created.credit();
     }
 
-    /** Plans a normalized customer journal without legacy globals or SQL writes. */
-    public NormalizedCustomerJournalService.Plan planCustomerJournal(
+    /** Plans a customer journal via the format-3 application owner. */
+    NormalizedApplicationOwner.Selection.CustomerJournalReview planCustomerJournal(
             boolean credit, java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
-        SSNewCompany company = requireCurrentCompany();
-        SSNewAccountingYear year = normalizedStore().getCurrentYear();
+        var company = requireCurrentCompany();
+        var year = normalizedStore().getCurrentYear();
         if (year == null) throw new SQLException("No selected accounting year");
-        var service = new NormalizedCustomerJournalService(
-                connection, Clock.systemUTC());
-        return credit ? service.planCredits(company.getId(), year.getId(), from, to)
-                : service.planInvoices(company.getId(), year.getId(), from, to);
+        journalSelection = journalOwner.select(company.getId(), year.getId());
+        return journalSelection.previewCustomerJournal(credit, from, to);
     }
 
-    /** Posts and commits a validated normalized customer journal as one application operation. */
-    public NormalizedCustomerJournalService.Posted commitCustomerJournal(
-            NormalizedCustomerJournalService.Plan plan) throws SQLException {
-        if (plan.companyId() != requireCurrentCompany().getId()
-                || normalizedStore().getCurrentYear() == null
-                || plan.yearId() != normalizedStore().getCurrentYear().getId()) {
-            throw new SQLException("Journal plan does not match current selection");
+    NormalizedCustomerJournalService.Posted commitCustomerJournal(
+            NormalizedApplicationOwner.Selection.CustomerJournalReview review) throws SQLException {
+        var year = normalizedStore().getCurrentYear();
+        if (journalSelection == null || journalSelection.company().id() != requireCurrentCompany().getId()
+                || year == null || journalSelection.year().id() != year.getId()) {
+            throw new SQLException("Journal review does not match current selection");
         }
-        var posted = new NormalizedCustomerJournalService(
-                connection, Clock.systemUTC()).post(plan);
-        try {
-            connection.commit();
-        } catch (SQLException failure) {
-            try { connection.rollback(); }
-            catch (SQLException rollback) { failure.addSuppressed(rollback); }
-            throw failure;
-        }
-        return posted;
+        return journalSelection.postCustomerJournal(review);
     }
 
     /** Plans a normalized supplier journal without legacy globals or SQL writes. */
@@ -1249,6 +1243,7 @@ public final class BokfriRuntime implements AutoCloseable {
             database.shutdown();
             return;
         }
+        if (journalOwner != null) journalOwner.close();
         if (connection != null) {
             // Discard uncommitted work, then shut the HSQLDB file database down cleanly.
             // Cleanup failures are intentionally swallowed here, matching the legacy

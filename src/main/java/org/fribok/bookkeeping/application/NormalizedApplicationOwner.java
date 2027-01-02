@@ -50,6 +50,7 @@ import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders;
 import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders.Draft;
 import org.fribok.bookkeeping.service.backup.BackupService;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
+import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
 import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneration;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
@@ -810,6 +811,38 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     }
                     throw failure;
                 }
+            }
+        }
+
+        /** One reviewed customer journal, valid only for the lease that prepared it. */
+        public final class CustomerJournalReview {
+            private final NormalizedCustomerJournalService.Plan plan;
+            private boolean consumed;
+
+            private CustomerJournalReview(NormalizedCustomerJournalService.Plan plan) { this.plan = plan; }
+            private Selection selection() { return Selection.this; }
+            public NormalizedCustomerJournalService.Plan plan() { return plan; }
+        }
+
+        public CustomerJournalReview previewCustomerJournal(boolean credit, LocalDate from, LocalDate to)
+                throws SQLException {
+            return readSelection(connection -> {
+                var service = new NormalizedCustomerJournalService(connection, clock);
+                return new CustomerJournalReview(credit ? service.planCredits(company.id(), year.id(), from, to)
+                        : service.planInvoices(company.id(), year.id(), from, to));
+            });
+        }
+
+        public NormalizedCustomerJournalService.Posted postCustomerJournal(CustomerJournalReview review)
+                throws SQLException {
+            synchronized (gate) {
+                requireLease(this);
+                if (review == null || review.selection() != this || review.consumed) {
+                    throw new SQLException("Customer journal requires a fresh review for this selection");
+                }
+                review.consumed = true;
+                return writeSelection(true, connection -> new NormalizedCustomerJournalService(connection, clock)
+                        .post(review.plan));
             }
         }
 
