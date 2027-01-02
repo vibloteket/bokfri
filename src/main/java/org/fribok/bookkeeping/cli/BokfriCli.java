@@ -730,6 +730,7 @@ public class BokfriCli implements Runnable {
                     CompanyVatRates::definition,
                     CompanyRegistration::definition,
                     CompanyDocumentDefaults::definition,
+                    CompanyPaymentDefaults::definition,
                     CompanyPaymentDetails::definition,
                     CompanyRounding::definition,
                     CliInputSchemas.Company::definition);
@@ -796,6 +797,61 @@ public class BokfriCli implements Runnable {
                 return 0;
             } catch (IllegalArgumentException failure) {
                 throw new CliException("COMPANY_REGISTRATION_INVALID", failure.getMessage(), failure);
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
+        }
+    }
+
+    static class CompanyPaymentDefaults implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("payment-defaults", "Show or preview format 3 late interest and reminder fee",
+                    CompanyPaymentDefaults::new, CompanyPaymentDefaults::bindArguments);
+        }
+
+        CompanyCommand command;
+        String interest, fee;
+        boolean commit;
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext context) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--interest", "percent", STRING, value -> interest = value, "Late interest percentage; empty clears");
+            args.option("--reminder-fee", "amount", STRING, value -> fee = value, "Reminder fee; empty clears");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed defaults");
+        }
+
+        private static BigDecimal value(String supplied, BigDecimal old) {
+            return supplied == null ? old : supplied.isEmpty() ? null : new BigDecimal(supplied);
+        }
+
+        @Override public Integer call() {
+            boolean proposed = interest != null || fee != null;
+            if (commit && !proposed) {
+                throw new CliException("COMPANY_PAYMENT_DEFAULTS_INVALID", "Provide at least one default with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyPaymentDefaults();
+                var old = review.defaults();
+                var next = proposed ? selection.proposeCompanyPaymentDefaults(review,
+                        new org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection.CompanyPaymentDefaults(
+                                value(interest, old.interest()), value(fee, old.reminderFee()))) : null;
+                if (commit) selection.saveCompanyPaymentDefaults(review, next);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("current", old);
+                result.put("proposed", next);
+                result.put("committed", commit);
+                root.output(result, "Company payment defaults: " + old + (next == null ? ""
+                        : " → " + next + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (NumberFormatException failure) {
+                throw new CliException("COMPANY_PAYMENT_DEFAULTS_INVALID", "Provide decimal values", failure);
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_PAYMENT_DEFAULTS_INVALID", failure.getMessage(), failure);
             } catch (Exception failure) {
                 throw databaseFailure(failure);
             }

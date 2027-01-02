@@ -77,4 +77,39 @@ class NormalizedCompanyPaymentDefaultsTest {
             assertEquals(0, rate.compareTo(created.getStoredDelayInterest()));
         }
     }
+
+    @Test
+    void cliPreviewsAndCommitsOnlySuppliedDefaults(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + java.nio.file.Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url);
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var before = cli(temp, 0).required("current");
+            var preview = cli(temp, 0, "--interest", "17.125", "--reminder-fee", "45.95");
+            assertFalse(preview.required("committed").asBoolean());
+            assertEquals(0, new BigDecimal("45.95").compareTo(preview.at("/proposed/reminderFee").decimalValue()));
+            assertEquals("COMPANY_PAYMENT_DEFAULTS_INVALID", cli(temp, 1, "--reminder-fee", "45.951")
+                    .at("/error/code").asText());
+            assertEquals(before, cli(temp, 0).required("current"));
+            cli(temp, 0, "--interest", "17.125", "--reminder-fee", "45.95", "--commit");
+            cli(temp, 0, "--reminder-fee", "", "--commit");
+            var after = cli(temp, 0).required("current");
+            assertEquals(0, new BigDecimal("17.125").compareTo(after.required("interest").decimalValue()));
+            assertTrue(after.required("reminderFee").isNull());
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode cli(Path data, int expected, String... options)
+            throws Exception {
+        var args = new java.util.ArrayList<>(List.of("--config", data.resolve("cli.yaml").toString(),
+                "--data-dir", data.toString(), "--company-id", "71", "--year-id", "11", "--format", "json",
+                "company", "payment-defaults"));
+        args.addAll(List.of(options));
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args.toArray(String[]::new),
+                new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
 }
