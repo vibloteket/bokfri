@@ -1446,6 +1446,64 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Company defaults; changing these does not rewrite issued documents. */
+        public record CompanyPaymentDefaults(BigDecimal interest, BigDecimal reminderFee) {}
+
+        public final class PaymentDefaultsReview {
+            private final CompanyPaymentDefaults defaults;
+            private PaymentDefaultsReview(CompanyPaymentDefaults defaults) { this.defaults = defaults; }
+            public CompanyPaymentDefaults defaults() { return defaults; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PaymentDefaultsReview companyPaymentDefaults() throws SQLException {
+            return readSelection(connection -> {
+                try (var query = connection.prepareStatement(
+                        "SELECT delay_interest, reminder_fee FROM company WHERE legacy_id=?")) {
+                    query.setInt(1, company.id());
+                    try (var row = query.executeQuery()) {
+                        if (!row.next()) throw new SQLException("Selected company no longer exists");
+                        return new PaymentDefaultsReview(new CompanyPaymentDefaults(row.getBigDecimal(1), row.getBigDecimal(2)));
+                    }
+                }
+            });
+        }
+
+        public void saveCompanyPaymentDefaults(PaymentDefaultsReview review, CompanyPaymentDefaults proposed)
+                throws SQLException {
+            if (review == null || review.selection() != this || proposed == null) {
+                throw new IllegalArgumentException("Company selection changed");
+            }
+            var old = review.defaults();
+            var interest = paymentDefault(proposed.interest(), old.interest(), 30, BigDecimal.valueOf(100));
+            var fee = paymentDefault(proposed.reminderFee(), old.reminderFee(), 2, null);
+            writeSelection(true, connection -> {
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET delay_interest=?, reminder_fee=? WHERE legacy_id=?
+                        AND delay_interest IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        AND reminder_fee IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        """)) {
+                    update.setBigDecimal(1, interest);
+                    update.setBigDecimal(2, fee);
+                    update.setInt(3, company.id());
+                    update.setBigDecimal(4, old.interest());
+                    update.setBigDecimal(5, old.reminderFee());
+                    if (update.executeUpdate() != 1) throw new SQLException("Company payment defaults changed; review again");
+                }
+                return null;
+            });
+        }
+
+        private static BigDecimal paymentDefault(BigDecimal input, BigDecimal old, int decimals, BigDecimal maximum) {
+            if (Objects.equals(input, old) || input == null) return input;
+            var value = input.stripTrailingZeros();
+            if (value.signum() < 0 || value.scale() > decimals || value.precision() - (long) value.scale() > 70
+                    || (maximum != null && value.compareTo(maximum) > 0)) {
+                throw new IllegalArgumentException("Invalid company payment default");
+            }
+            return value;
+        }
+
         /** Company VAT reporting interval; null or a historical value may be read but not assigned. */
         public final class VatPeriodReview {
             private final Integer months;

@@ -65,6 +65,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JButton paymentDefaults = new JButton(text("paymentdefaults"));
     private final JButton vatRates = new JButton(text("vatrates"));
     private final JButton vatPeriod = new JButton(text("vatperiod"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
@@ -252,6 +253,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(inputVatDefault);
         inputVatDefault.setName("workspace-input-vat-default");
         inputVatDefault.addActionListener(event -> editInputVatDefault());
+        actions.add(paymentDefaults);
+        paymentDefaults.setName("workspace-payment-defaults");
+        paymentDefaults.addActionListener(event -> editCompanyPaymentDefaults());
         actions.add(vatRates);
         vatRates.setName("workspace-vat-rates");
         vatRates.addActionListener(event -> editCompanyVatRates());
@@ -864,6 +868,40 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyPaymentDefaults() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "paymentdefaultsfailed", lease::companyPaymentDefaults, review -> {
+            var old = review.defaults();
+            var interest = new javax.swing.JTextField(GuiNumbers.display(old.interest()), 24);
+            var fee = new javax.swing.JTextField(GuiNumbers.display(old.reminderFee()), 24);
+            interest.setName("company-delay-interest");
+            fee.setName("company-reminder-fee");
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("paymentdefaultshelp"),
+                    text("paymentdefaultsinterest"), interest, text("paymentdefaultsfee"), fee},
+                    paymentDefaults.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            Selection.CompanyPaymentDefaults next;
+            try {
+                next = new Selection.CompanyPaymentDefaults(readPaymentDefault(interest.getText(), old.interest(), 30),
+                        readPaymentDefault(fee.getText(), old.reminderFee(), 2));
+            } catch (NumberFormatException e) {
+                status.setText(text("paymentdefaultsfailed"));
+                return;
+            }
+            if (next.equals(old)) return;
+            settingsTask(lease, "paymentdefaultsfailed", () -> {
+                lease.saveCompanyPaymentDefaults(review, next);
+                return next;
+            }, saved -> status.setText(text("paymentdefaultssaved")));
+        });
+    }
+
+    private static java.math.BigDecimal readPaymentDefault(String input, java.math.BigDecimal old, int decimals) {
+        if (input.equals(GuiNumbers.display(old))) return old;
+        return input.isBlank() ? null : GuiNumbers.parse(input, decimals);
+    }
+
     private void editCompanyVatRates() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1247,6 +1285,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         paymentDetails.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
+        paymentDefaults.setEnabled(companyContact.isEnabled());
         vatRates.setEnabled(companyContact.isEnabled());
         vatPeriod.setEnabled(companyContact.isEnabled());
         yearDates.setEnabled(active && selected != null && selected.isActive());
