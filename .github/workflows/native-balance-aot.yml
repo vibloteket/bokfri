@@ -1,0 +1,39 @@
+name: Native build-time balance sheet
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/8-balance-aot]
+permissions:
+  contents: read
+jobs:
+  balance-sheet:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+        with:
+          distribution: graalvm-community
+          java-version: '25.0.2'
+          cache: maven
+      - name: Assemble demo JAR
+        run: >-
+          mvn -B -ntp -Dmaven.test.skip=true package dependency:build-classpath
+          -Dmdep.includeScope=test -Dmdep.outputFile=target/native-cp.txt
+      - name: Generate the report and evaluator and trace ordinary metadata only
+        run: bash packaging/native/balance-aot.sh prepare
+      - name: Build without agent-captured evaluator classes
+        run: time bash packaging/native/balance-aot.sh build
+      - name: Compare populated and empty PDFs under en-US and sv-SE
+        run: |
+          set -o pipefail
+          bash packaging/native/balance-aot.sh compare | tee -a "$GITHUB_STEP_SUMMARY"

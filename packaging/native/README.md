@@ -27,7 +27,7 @@ under en-US and sv-SE. It covers the balance sheet only, not the full PDF galler
 
 ## Build-time balance-sheet probe (#8)
 
-This separate Linux probe uses the normal CLI with its standard balance-sheet
+This separate Linux and Windows probe uses the normal CLI with its standard balance-sheet
 layout. The build JVM assembles the same layout as the runtime path and writes a
 `.jasper` definition and an ordinary evaluator `.class` file. The `.jasper`
 contains a class key rather than evaluator bytecode; the generated factory uses
@@ -35,7 +35,8 @@ ordinary constructor calls. The agent still records resource, reflection and
 serialization metadata, but class-definition capture is disabled and the build
 rejects captured-class files. Other reports and release packaging are unchanged.
 
-From the repository root with GraalVM 25, Maven and `jq` on `PATH`:
+From Bash at the repository root (Git Bash on Windows), with GraalVM 25, Maven
+and `jq` on `PATH` and the platform's Native Image C compiler available:
 
 ```sh
 mvn -B -ntp -Dmaven.test.skip=true package dependency:build-classpath \

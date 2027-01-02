@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux balance-sheet-only Native Image experiment; run from the repository root.
+# Balance-sheet-only Native Image experiment; run from the repository root.
 set -euo pipefail
 
 work=target/native-balance-aot
@@ -10,11 +10,23 @@ classes=$work/classes
 meta=$work/meta
 bin=$work/bin
 main=org.fribok.bookkeeping.Launcher
-classpath="$classes:$jar"
+sep=:
+builder=native-image
+exe=$bin/bokfri
+if [[ ${RUNNER_OS:-} == Windows || $OSTYPE == msys* ]]; then
+    export MSYS2_ARG_CONV_EXCL='*'
+    base=$(cygpath -am "$work")
+    export LOCALAPPDATA=$base/data APPDATA=$base/config
+    sep=';'
+    builder=native-image.cmd
+    exe+=.exe
+else
+    export XDG_DATA_HOME=$base/data XDG_CONFIG_HOME=$base/config
+fi
+classpath="$classes$sep$jar"
 profile=(-Duser.home="$base/home" -Djava.awt.headless=true -Dbokfri.reportDate=2026-03-15)
 aot=(-Dbokfri.experimental.buildTimeBalance=true)
 cli=(--config "$base/config/demo.config" --data-dir "$base/data/demo" --format json)
-export XDG_DATA_HOME=$base/data XDG_CONFIG_HOME=$base/config
 
 render() {
     local mode=$1 tag=$2 fixture=$3 company=0 year=1 pdf
@@ -28,7 +40,7 @@ render() {
         jvm) launcher=(java "${profile[@]}" "${locale[@]}" -jar "$jar") ;;
         trace) launcher=(java "${profile[@]}" "${locale[@]}" "${aot[@]}"
             -agentlib:native-image-agent=config-merge-dir="$meta" -cp "$classpath" "$main") ;;
-        native) launcher=("$bin/bokfri" "${profile[@]}" "${locale[@]}" "${aot[@]}" -Djava.home="$base/bin") ;;
+        native) launcher=("$exe" "${profile[@]}" "${locale[@]}" "${aot[@]}" -Djava.home="$base/bin") ;;
         *) return 2 ;;
     esac
     pdf=$base/$fixture-$tag-$mode.pdf
@@ -64,15 +76,22 @@ case ${1:-} in
         test ! -e "$meta/predefined-classes-config.json" && test ! -e "$meta/agent-extracted-predefined-classes" || {
             echo 'Refusing to build with agent-captured classes' >&2; exit 1;
         }
-        native-image @packaging/native/bokfri.args "$@" -H:ConfigurationFileDirectories="$meta" \
-            '-H:IncludeResources=reports/build-time/(balance|no-pages)\.jasper' \
+        # Embed both reports, including the fallback which the empty-year fixture may not use.
+        jq '.resources |= (. + [{glob:"reports/build-time/balance.jasper"},
+            {glob:"reports/build-time/no-pages.jasper"}] | unique)' \
+            "$meta/reachability-metadata.json" > "$meta/reachability-metadata.tmp"
+        mv "$meta/reachability-metadata.tmp" "$meta/reachability-metadata.json"
+        "$builder" @packaging/native/bokfri.args "$@" -H:ConfigurationFileDirectories="$meta" \
             -cp "$classpath" "$main" -o "$bin/bokfri"
         # The probe uses this directory as java.home; AWT requires the layout.
         mkdir -p "$bin"/{lib,conf}
+        if [[ $builder == native-image.cmd ]]; then
+            cp "$(cygpath -u "$JAVA_HOME")/lib/fontconfig.bfc" "$bin/lib/"
+        fi
         ;;
     compare)
-        test -x "$bin/bokfri"
-        pdfbox="$jar:$(tr -d '\r\n' <target/native-cp.txt)"
+        test -x "$exe"
+        pdfbox="$jar$sep$(tr -d '\r\n' <target/native-cp.txt)"
         for tag in en-US sv-SE; do
             for fixture in demo empty; do
                 render jvm "$tag" "$fixture"
