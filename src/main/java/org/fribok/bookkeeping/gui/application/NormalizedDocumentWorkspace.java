@@ -82,6 +82,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton registration = new JButton(text("registration"));
     private final JButton rounding = new JButton(text("rounding"));
     private final JButton measurementUnits = new JButton(text("measurementunits"));
+    private final JButton outgoingMail = new JButton(text("outgoingmail"));
     private final JButton paymentDetails = new JButton(text("paymentdetails"));
     private final JButton standardText = new JButton(SSBundle.getBundle().getString("companyframe.pages.standardtexts"));
     private final JButton yearEndLock = new JButton(text("yearendlock"));
@@ -270,6 +271,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(measurementUnits);
         measurementUnits.setName("workspace-measurement-units");
         measurementUnits.addActionListener(event -> editCompanyMeasurementUnits());
+        actions.add(outgoingMail);
+        outgoingMail.setName("workspace-outgoing-mail");
+        outgoingMail.addActionListener(event -> editOutgoingMail());
         actions.add(paymentDetails);
         paymentDetails.setName("workspace-company-payment-details");
         paymentDetails.addActionListener(event -> editCompanyPaymentDetails());
@@ -1064,6 +1068,34 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editOutgoingMail() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "outgoingmailfailed", lease::outgoingMail, review -> {
+            if (review.authenticated()) {
+                status.setText(text("outgoingmailauth"));
+                return;
+            }
+            var current = review.settings();
+            var host = new javax.swing.JTextField(current.host(), 26);
+            var port = new javax.swing.JTextField(Objects.toString(current.port(), ""), 8);
+            var bcc = new javax.swing.JTextField(current.bcc(), 26);
+            var security = new JComboBox<>(new String[] {"STARTTLS", "SSL_TLS"});
+            security.setSelectedItem(current.security());
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("outgoingmailhelp"),
+                    text("outgoingmailhost"), host, "Port", port, "TLS", security, "Bcc", bcc},
+                    outgoingMail.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !available() || selected != lease) return;
+            String hostValue = host.getText(), portValue = port.getText(), bccValue = bcc.getText();
+            String mode = (String) security.getSelectedItem();
+            settingsTask(lease, "outgoingmailfailed", () -> {
+                lease.saveOutgoingMail(review, new Selection.OutgoingMail(hostValue,
+                        Integer.valueOf(portValue.strip()), mode, bccValue));
+                return true;
+            }, saved -> status.setText(text("outgoingmailsaved")));
+        });
+    }
+
     private void editCompanyPaymentDetails() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1582,6 +1614,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         companyLogo.setEnabled(companyContact.isEnabled());
         declaration.setEnabled(companyContact.isEnabled());
         registration.setEnabled(companyContact.isEnabled());
+        outgoingMail.setEnabled(companyContact.isEnabled());
         paymentDetails.setEnabled(companyContact.isEnabled());
         measurementUnits.setEnabled(companyContact.isEnabled());
         rounding.setEnabled(companyContact.isEnabled());
