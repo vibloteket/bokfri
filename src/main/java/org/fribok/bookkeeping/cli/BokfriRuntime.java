@@ -309,6 +309,19 @@ public final class BokfriRuntime implements AutoCloseable {
             return;
         }
         var catalog = accountPlanCatalog();
+        if (hasCurrentSchema()) {
+            try {
+                plan.setId(applicationOwner.importAccountPlan(plan));
+                return;
+            } catch (NormalizedApplicationOwner.DuplicateAccountPlanException duplicate) {
+                throw new CliException("ACCOUNT_PLAN_EXISTS", duplicate.getMessage(), duplicate);
+            } catch (SQLException | RuntimeException failure) {
+                if (!applicationOwner.isBlocked()) throw failure;
+                throw new CliException("ACCOUNT_PLAN_IMPORT_COMMIT_UNKNOWN",
+                        "Account-plan import outcome is unknown; inspect the database before retrying", failure);
+            }
+        }
+        // Recovered older catalogues retain their existing import support without schema changes.
         if (catalog.getAccountPlans().stream()
                 .anyMatch(existing -> Objects.equals(existing.getName(), plan.getName()))) {
             throw new CliException("ACCOUNT_PLAN_EXISTS",
