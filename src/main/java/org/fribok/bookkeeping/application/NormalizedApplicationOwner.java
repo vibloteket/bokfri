@@ -961,6 +961,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     .create(company.id(), year.id(), draft));
         }
 
+        public NormalizedCustomerInvoiceCreation.Created createPreparedCustomerInvoice(
+                se.swedsoft.bookkeeping.data.SSInvoice invoice) throws SQLException {
+            return writeSelection(true, connection -> new NormalizedCustomerInvoiceCreation(connection, clock)
+                    .createPrepared(company.id(), year.id(), invoice));
+        }
+
         public NormalizedSupplierInvoiceCreation.Created createSupplierInvoice(NormalizedSupplierInvoiceCreation.Draft draft)
                 throws SQLException {
             return createInvoice(connection -> new NormalizedSupplierInvoiceCreation(connection, clock)

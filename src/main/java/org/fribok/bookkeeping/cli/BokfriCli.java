@@ -4468,7 +4468,11 @@ public class BokfriCli implements Runnable {
             InvoiceInput input = readInvoiceInput(file);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
-                runtime.selectYear(company, context.yearId());
+                var year = runtime.selectYear(company, context.yearId());
+                if (runtime.isNormalized() && (input.getDate().isBefore(year.getLocalFrom())
+                        || input.getDate().isAfter(year.getLocalTo()))) {
+                    throw new CliException("INVOICE_INVALID", "Invoice date must be within the selected accounting year");
+                }
                 if (!runtime.isNormalized()) {
                     runtime.database().init(false);
                 }

@@ -2054,12 +2054,18 @@ class BokfriCliTest {
                 "{\"customerNumber\":\"K100\",\"date\":\"%s\",\"rows\":["
                         + "{\"description\":\"Konsultarbete\",\"quantity\":2,\"unitPrice\":500,"
                         + "\"vatRate\":25,\"salesAccount\":%d}]}", yearFrom, salesAccount));
+        var preview = checkedJson(context, "invoice", "validate", "--file", invoiceFile.toString());
+        Path outsideYear = Files.writeString(temporaryDirectory.resolve("outside-year-invoice.json"),
+                Files.readString(invoiceFile).replace(yearFrom, LocalDate.parse(yearFrom).minusDays(1).toString()));
+        var refused = execute(concat(context, "invoice", "create", "--file", outsideYear.toString()));
+        assertThat(refused.exitCode()).isNotZero();
+        assertThat(new ObjectMapper().readTree(refused.stderr()).at("/error/code").asText()).isEqualTo("INVOICE_INVALID");
         Result created = execute(concat(context, "invoice", "create", "--file",
                 invoiceFile.toString()));
         assertThat(created.exitCode()).as(created.stderr()).isZero();
         JsonNode createdJson = new ObjectMapper().readTree(created.stdout());
         int invoiceNumber = createdJson.path("number").asInt();
-        assertThat(invoiceNumber).isPositive();
+        assertThat(invoiceNumber).isPositive().isEqualTo(preview.required("number").asInt());
         assertThat(createdJson.path("total").asText()).isEqualTo("1250.00");
         // Details are built before the number is assigned, matching legacy create output.
         assertThat(createdJson.path("balance").isNull()).isTrue();
