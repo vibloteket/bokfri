@@ -18,6 +18,9 @@ import org.fribok.bookkeeping.dataformat.NormalizedInpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedOutpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
+import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Address;
+import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
+import se.swedsoft.bookkeeping.data.SSAddress;
 import org.fribok.bookkeeping.dataformat.NormalizedSaleValuesStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.service.SaleValuesData;
@@ -432,17 +435,43 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getCustomers();
     }
 
-    /**
-     * Adds a customer to the selected company, committing in normalized mode, mirroring the
-     * legacy internal-commit contract of {@code SSDB.addCustomer}.
-     */
+    /** Adds a customer to the selected company. */
     public void addCustomer(SSCustomer customer) throws SQLException {
         if (isNormalized()) {
-            registerStore.addCustomer(requireCurrentCompany().getId(), customer);
-            connection.commit();
-            return;
+            prepareCustomer(customer, true);
+        } else {
+            database().addCustomer(customer);
         }
-        database().addCustomer(customer);
+    }
+
+    void prepareCustomer(SSCustomer customer, boolean apply) throws SQLException {
+        var currency = customer.getStoredInvoiceCurrency();
+        var payment = customer.getPaymentTerm();
+        var term = customer.getDeliveryTerm();
+        var way = customer.getDeliveryWay();
+        var details = new Details(customer.getNumber(), customer.getName(), customer.getEMail(),
+                customer.getPhone1(), customer.getPhone2(), customer.getTelefax(), customer.getRegistrationNumber(),
+                customer.getOurContactPerson(), customer.getYourContactPerson(), customer.getVATNumber(),
+                customer.getBankgiro(), customer.getPlusgiro(), customer.getAccountNumber(), customer.getClearingNumber(),
+                customer.getEuSaleCommodity(), customer.getEuSaleYhirdPartCommodity(), customer.getTaxFree(),
+                customer.getHideUnitprice(), currency == null ? null : currency.getName(),
+                payment == null ? null : payment.getName(), term == null ? null : term.getName(),
+                way == null ? null : way.getName(), customer.getCreditLimit(), customer.getDiscount(),
+                customer.getComment(), profileAddress(customer.getInvoiceAddress()), profileAddress(customer.getDeliveryAddress()));
+        try {
+            applicationOwner.prepareCustomer(requireCurrentCompany().getId(), details, apply);
+        } catch (IllegalArgumentException failure) {
+            throw new CliException("CUSTOMER_INVALID", failure.getMessage(), failure);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("CUSTOMER_CREATE_COMMIT_UNKNOWN",
+                    "Customer create commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
+    private static Address profileAddress(SSAddress address) {
+        return address == null ? null : new Address(address.getName(), address.getAddress1(), address.getAddress2(),
+                address.getZipCode(), address.getCity(), address.getCountry());
     }
 
     NormalizedApplicationOwner.CustomerWorkbookResult importCustomerWorkbook(Path file, boolean apply)

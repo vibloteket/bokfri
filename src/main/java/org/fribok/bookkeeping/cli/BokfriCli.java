@@ -3284,13 +3284,15 @@ public class BokfriCli implements Runnable {
             CustomerInput input = readCustomerInput(file);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
-                SSCustomer customer = toCustomer(input, runtime);
+                SSCustomer customer = toCustomer(input, runtime, company);
                 CustomerValidationResult validation =
                         CustomerValidator.validate(customer, runtime.getCustomers());
                 if (!validation.valid()) {
                     throw customerValidationFailure(validation);
                 }
-                if (persist()) {
+                if (runtime.isNormalized()) {
+                    runtime.prepareCustomer(customer, persist());
+                } else if (persist()) {
                     runtime.addCustomer(customer);
                 }
                 Map<String, Object> result = new LinkedHashMap<>();
@@ -6987,9 +6989,18 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    private static SSCustomer toCustomer(CustomerInput input, BokfriRuntime runtime)
+    private static SSCustomer toCustomer(CustomerInput input, BokfriRuntime runtime, SSNewCompany company)
             throws java.sql.SQLException {
-        SSCustomer customer = new SSCustomer();
+        SSCustomer customer = runtime.isNormalized() ? SSCustomer.forPersistence() : new SSCustomer();
+        if (runtime.isNormalized()) {
+            customer.setInvoiceAddress(new SSAddress());
+            customer.setDeliveryAddress(new SSAddress());
+            customer.setOurContactPerson(company.getContactPerson());
+            customer.setInvoiceCurrency(company.getCurrency());
+            customer.setPaymentTerm(company.getPaymentTerm());
+            customer.setDeliveryTerm(company.getDeliveryTerm());
+            customer.setDeliveryWay(company.getDeliveryWay());
+        }
         customer.setNumber(normalized(input.getNumber()));
         customer.setName(normalized(input.getName()));
         customer.setRegistrationNumber(normalized(input.getRegistrationNumber()));
