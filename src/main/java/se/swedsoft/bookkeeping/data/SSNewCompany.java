@@ -285,6 +285,11 @@ public class SSNewCompany implements Serializable {    private static final Logg
         return iUseRecommendedDeclarationType ? recommendedDeclarationType(iLegalForm) : iDeclarationType;
     }
 
+    /** Returns the stored manual choice even while the recommendation is enabled. */
+    public String getStoredDeclarationType() {
+        return iDeclarationType;
+    }
+
     /** Stores an explicit declaration-type ID; unknown IDs are preserved for compatibility. */
     public void setDeclarationType(String declarationType) {
         iDeclarationType = declarationType;

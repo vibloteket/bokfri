@@ -34,6 +34,10 @@ class CompanyDetailsStagingConverterTest {
             new SchemaMigrationRunner(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))
                     .migrate(target,NormalizedSchemaMigrations.load());
             SSNewCompany company=company();
+            company.setLegalForm("limited_company");
+            company.setDeclarationType("future-manual-type");
+            company.setUseRecommendedDeclarationType(true);
+            company.setSruReportChoices(java.util.Map.of("ink2:2026", "future-choice"));
             try(var s=legacy.prepareStatement("INSERT INTO tbl_company (id,company) VALUES (?,?)")){
                 s.setInt(1,7);s.setObject(2,company);s.executeUpdate();legacy.commit();
             }
@@ -41,6 +45,16 @@ class CompanyDetailsStagingConverterTest {
             new AccountingCoreStagingConverter().convert(legacy,target);
             var result=new CompanyDetailsStagingConverter().convert(legacy,target);
             assertThat(result.sourceFingerprint()).isEqualTo(result.destinationFingerprint());
+            var imported = new NormalizedAccountingReader().companies(target).getFirst();
+            assertThat(imported.getLegalForm()).isEqualTo("limited_company");
+            assertThat(imported.getDeclarationType()).isEqualTo("ink2");
+            assertThat(imported.getStoredDeclarationType()).isEqualTo("future-manual-type");
+            assertThat(imported.getSruReportChoices()).isEqualTo(company.getSruReportChoices());
+            try (var sql = target.createStatement()) {
+                sql.executeUpdate("UPDATE company_sru_choice SET choice_value='different'");
+            }
+            assertThat(new CompanyDetailsStagingConverter().fingerprintNormalized(target))
+                    .isNotEqualTo(result.destinationFingerprint());
             assertThat(result.companies()).isEqualTo(1);assertThat(result.addresses()).isEqualTo(2);
             assertThat(result.standardTexts()).isEqualTo(2);assertThat(result.defaultAccounts()).isEqualTo(2);
             assertThat(result.counters()).isEqualTo(2);
@@ -55,14 +69,16 @@ class CompanyDetailsStagingConverterTest {
     }
 
     @Test
-    void pausedConvertersRejectIdentityBeforeAnyDestinationWrites() throws Exception {
+    void olderSchemaRejectsDeclarationMetadataBeforeAnyDestinationWrites() throws Exception {
         try (Connection legacy = connection("identity_legacy"); Connection target = connection("identity_target")) {
             createLegacySchema(legacy);
             new SchemaMigrationRunner(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))
-                    .migrate(target, NormalizedSchemaMigrations.load());
+                    .migrate(target, NormalizedSchemaMigrations.load().stream().filter(m -> m.version() < 33).toList());
             SSNewCompany company = company();
             company.setLegalForm("future-form");
             company.setDeclarationType("ink2");
+            company.setUseRecommendedDeclarationType(true);
+            company.setSruReportChoices(java.util.Map.of("ink2/future/4010", "future-choice"));
             try (var insert = legacy.prepareStatement("INSERT INTO tbl_company (id,company) VALUES (?,?)")) {
                 insert.setInt(1, 7);
                 insert.setObject(2, company);
