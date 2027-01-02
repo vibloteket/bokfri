@@ -187,6 +187,59 @@ class NormalizedApplicationMigratedAccountingGuiTest {
     }
 
     @Test
+    void productionCliUsesReviewedInputVatForSupplierJournalsUnderBothLegacyTraps(@TempDir Path temp)
+            throws Exception {
+        Path data = temp.resolve("normalized");
+        extract(data);
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+        var context = List.of("--company-id", "40", "--year-id", "47");
+        var supplier = Files.writeString(temp.resolve("supplier.json"),
+                """
+                {"number":"TRAP-SUPPLIER","name":"Guarded journal supplier"}
+                """);
+        var invoice = Files.writeString(temp.resolve("supplier-invoice.json"),
+                """
+                {"supplierNumber":"TRAP-SUPPLIER","date":"%s","vat":25,"rows":[
+                  {"description":"Supplies","quantity":1,"unitPrice":100,"account":4010}]}
+                """.formatted(DATE));
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var serializationGuard = rejectDeserialization()) {
+            var defaults = cli(data, context, List.of("company", "input-vat"));
+            int original = defaults.required("current").asInt();
+            int replacement = -1;
+            for (var account : defaults.required("eligibleAccounts")) {
+                if (account.asInt() != original) {
+                    replacement = account.asInt();
+                    break;
+                }
+            }
+            assertTrue(replacement > 0, "Fixture needs an alternative eligible input VAT account");
+            String proposed = Integer.toString(replacement);
+            cli(data, context, List.of("company", "input-vat", "--account", proposed));
+            assertEquals(original, cli(data, context, List.of("company", "input-vat")).required("current").asInt());
+            cli(data, context, List.of("company", "input-vat", "--account", proposed, "--commit"));
+            cli(data, context, List.of("supplier", "create", "--file", supplier.toString()));
+            String number = cli(data, context, List.of("supplier-invoice", "create", "--file", invoice.toString()))
+                    .required("number").asText();
+            var journal = new ArrayList<>(List.of("supplier-invoice", "journal", "--from", DATE.toString(),
+                    "--to", DATE.toString()));
+            assertFalse(cli(data, context, journal).required("committed").asBoolean());
+            assertFalse(cli(data, context, List.of("supplier-invoice", "show", number)).required("entered").asBoolean());
+            journal.add("--commit");
+            var posted = cli(data, context, journal);
+            var ledger = cli(data, context, List.of("voucher", "show", posted.required("voucherNumber").asText()));
+            var vat = new ArrayList<Integer>();
+            for (var row : ledger.required("rows")) {
+                if (new BigDecimal(row.path("debit").asText("0")).compareTo(new BigDecimal("25.00")) == 0) {
+                    vat.add(row.required("account").asInt());
+                }
+            }
+            assertEquals(List.of(replacement), vat);
+            assertTrue(cli(data, context, List.of("supplier-invoice", "show", number)).required("entered").asBoolean());
+        }
+    }
+
+    @Test
     void productionCliRendersRevenueReportsUnderBothLegacyTraps(@TempDir Path temp) throws Exception {
         Path data = temp.resolve("normalized");
         extract(data);
