@@ -1,5 +1,11 @@
 package org.fribok.bookkeeping.cli;
 
+import static org.fribok.bookkeeping.cli.CliArguments.DATE;
+import static org.fribok.bookkeeping.cli.CliArguments.LONG;
+import static org.fribok.bookkeeping.cli.CliArguments.Mode.REQUIRED;
+import static org.fribok.bookkeeping.cli.CliArguments.PATH;
+import static org.fribok.bookkeeping.cli.CliCommandTree.command;
+
 import static org.fribok.bookkeeping.cli.CliTableFormatter.Column.left;
 import static org.fribok.bookkeeping.cli.CliTableFormatter.Column.right;
 
@@ -10,7 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -18,40 +23,56 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
 
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
-import org.fribok.bookkeeping.dataformat.MigrationRecoveryInspector;
+import org.fribok.bookkeeping.application.NormalizedFileApplication;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingReader;
 import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.service.report.NormalizedOwnReportCalculation;
 import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
-import se.swedsoft.bookkeeping.print.ReportService;
 import se.swedsoft.bookkeeping.util.SSException;
 
-@CliMetadata.Command(name = "own-report", mixinStandardHelpOptions = true,
-        description = "Read own reports from an existing normalized database",
-        subcommands = {OwnReportCommand.ListReports.class, OwnReportCommand.Show.class})
 final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
-    @CliMetadata.Spec CliContext spec;
+    static CliCommandTree.Definition<?> definition() {
+        return command("own-report", "Read own reports from an existing normalized database",
+                OwnReportCommand::new, OwnReportCommand::bindArguments,
+                OwnReportCommand.ListReports::definition,
+                OwnReportCommand.Show::definition);
+    }
+
+    @Override
+    void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+        this.spec = cliContext;
+        super.bindArguments(args, parentCommand, cliContext);
+    }
+
+    CliContext spec;
 
     @Override public void run() {
         throw new CliSyntaxException(spec, "An own-report command is required");
     }
 
-    @CliMetadata.Command(name = "list", mixinStandardHelpOptions = true,
-            description = "List the selected company's own reports and their stable IDs")
     static class ListReports implements Callable<Integer> {
-        @CliMetadata.ParentCommand OwnReportCommand command;
+        static CliCommandTree.Definition<?> definition() {
+            return command("list", "List the selected company's own reports and their stable IDs",
+                    ListReports::new, ListReports::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OwnReportCommand) parentCommand;
+        }
+
+        OwnReportCommand command;
 
         @Override public Integer call() {
             var root = command.parent;
             var selection = root.resolveContext(true, false);
-            try (var connection = open(selection.dataDir())) {
+            try (var catalog = open(selection.dataDir())) {
+                var connection = catalog.connection();
                 var context = companyContext(connection, selection);
                 var reports = new NormalizedOwnReportStore(connection).list(selection.companyId());
                 var rows = reports.stream().map(report -> {
@@ -71,14 +92,28 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         }
     }
 
-    @CliMetadata.Command(name = "show", mixinStandardHelpOptions = true,
-            description = "Show budget, actual and deviation for a report and explicit date interval")
     static class Show implements Callable<Integer> {
-        @CliMetadata.ParentCommand OwnReportCommand command;
-        @CliMetadata.Option(names = "--id", required = true, description = "Stable ID from own-report list") long id;
-        @CliMetadata.Option(names = "--from", required = true) LocalDate from;
-        @CliMetadata.Option(names = "--to", required = true) LocalDate to;
-        @CliMetadata.Option(names = "--output", description = "Export the own report to a new PDF file") Path output;
+        static CliCommandTree.Definition<?> definition() {
+            return command("show",
+                    "Show budget, actual and deviation for a report and explicit date interval",
+                            Show::new, Show::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+            this.command = (OwnReportCommand) parentCommand;
+            args.option("--id", "id", LONG, value -> this.id = value,
+                    "Stable ID from own-report list", REQUIRED);
+            args.option("--from", "from", DATE, value -> this.from = value, "", REQUIRED);
+            args.option("--to", "to", DATE, value -> this.to = value, "", REQUIRED);
+            args.option("--output", "output", PATH, value -> this.output = value,
+                    "Export the own report to a new PDF file");
+        }
+
+        OwnReportCommand command;
+        long id;
+        LocalDate from;
+        LocalDate to;
+        Path output;
 
         @Override public Integer call() {
             var root = command.parent;
@@ -86,31 +121,20 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
             if (to.isBefore(from)) {
                 throw new CliException("REPORT_INVALID", "An ordered date interval is required");
             }
-            Map<String, Object> context;
-            NormalizedOwnReportCalculation.Figures figures;
-            NormalizedOwnReportPdf.Snapshot pdf = null;
-            try (var connection = open(selection.dataDir())) {
-                context = companyContext(connection, selection);
-                var year = new NormalizedAccountingReader().years(connection, selection.companyId()).stream()
-                        .filter(candidate -> Objects.equals(candidate.getId(), selection.yearId()))
-                        .findFirst().orElseThrow(() -> new CliException("YEAR_NOT_FOUND",
-                                "The selected year does not belong to the selected company"));
-                context.put("yearFrom", year.getLocalFrom());
-                context.put("yearTo", year.getLocalTo());
-                if (output == null) {
-                    figures = new NormalizedOwnReportCalculation(connection)
-                            .calculate(selection.companyId(), selection.yearId(), id, from, to)
-                            .orElseThrow(this::missingReport);
-                } else {
-                    pdf = NormalizedOwnReportPdf.capture(connection, selection.companyId(), selection.yearId(),
-                            id, from, to).orElseThrow(this::missingReport);
-                    figures = pdf.figures();
+            ReportResult report;
+            try {
+                // Keep the documented V18+ reader for catalogs that are not on the current schema.
+                try (var catalog = open(selection.dataDir())) {
+                    report = catalog.currentSchema() ? null : readCompatible(catalog.connection(), selection);
                 }
+                if (report == null) report = readCurrent(selection);
             } catch (IOException | SQLException | CliException exception) {
                 throw BokfriCli.databaseFailure(exception);
             }
+            var figures = report.figures();
+            var pdf = report.pdf();
             var result = new LinkedHashMap<String, Object>();
-            result.put("selection", context);
+            result.put("selection", report.context());
             result.put("report", figures);
             String suffix = "";
             if (pdf != null) {
@@ -140,6 +164,52 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
             return 0;
         }
 
+        private record ReportResult(Map<String, Object> context, NormalizedOwnReportCalculation.Figures figures,
+                                    NormalizedOwnReportPdf.Snapshot pdf) {}
+
+        private ReportResult readCurrent(BokfriCli.ResolvedContext selection) throws SQLException {
+            try (var owner = NormalizedFileApplication.openExisting(selection.dataDir(), Clock.systemUTC())) {
+                var lease = owner.select(selection.companyId(), selection.yearId());
+                var context = selection.asMap();
+                context.put("companyName", lease.company().name());
+                context.put("yearFrom", lease.year().from());
+                context.put("yearTo", lease.year().to());
+                if (output == null) {
+                    var figures = lease.reports().ownReportFigures(id, from, to).orElseThrow(this::missingReport);
+                    return new ReportResult(context, figures, null);
+                }
+                var pdf = lease.reports().ownReport(id, from, to).orElseThrow(this::missingReport);
+                return new ReportResult(context, pdf.figures(), pdf);
+            } catch (org.fribok.bookkeeping.application.NormalizedApplicationOwner.SelectionNotFoundException failure) {
+                if (failure.companyMissing()) {
+                    throw new CliException("COMPANY_NOT_FOUND", "No company has ID " + selection.companyId(), failure);
+                }
+                throw yearNotFound();
+            }
+        }
+
+        private ReportResult readCompatible(Connection connection, BokfriCli.ResolvedContext selection) throws SQLException {
+            var context = companyContext(connection, selection);
+            var year = new NormalizedAccountingReader().years(connection, selection.companyId()).stream()
+                    .filter(candidate -> Objects.equals(candidate.getId(), selection.yearId()))
+                    .findFirst().orElseThrow(this::yearNotFound);
+            context.put("yearFrom", year.getLocalFrom());
+            context.put("yearTo", year.getLocalTo());
+            if (output == null) {
+                var figures = new NormalizedOwnReportCalculation(connection)
+                        .calculate(selection.companyId(), selection.yearId(), id, from, to)
+                        .orElseThrow(this::missingReport);
+                return new ReportResult(context, figures, null);
+            }
+            var pdf = NormalizedOwnReportPdf.capture(connection, selection.companyId(), selection.yearId(), id, from, to)
+                    .orElseThrow(this::missingReport);
+            return new ReportResult(context, pdf.figures(), pdf);
+        }
+
+        private CliException yearNotFound() {
+            return new CliException("YEAR_NOT_FOUND", "The selected year does not belong to the selected company");
+        }
+
         private CliException missingReport() {
             return new CliException("REPORT_NOT_FOUND", "No own report has ID " + id);
         }
@@ -154,32 +224,14 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException(target.toString());
         }
-        var rendered = pdf.render();
         Files.createDirectories(target.getParent());
-        Path staged = Files.createTempFile(target.getParent(), ".bokfri-own-report-", ".part");
         try {
-            new ReportService().exportPdf(rendered, staged, true);
-            // As for displayed report snapshots, a hard link publishes a complete file without clobbering.
-            try {
-                Files.createLink(target, staged);
-            } catch (UnsupportedOperationException exception) {
-                throw new IOException("PDF destination must support hard links", exception);
-            }
-        } catch (IOException | RuntimeException | Error failure) {
-            try {
-                Files.deleteIfExists(staged);
-            } catch (IOException cleanup) {
-                failure.addSuppressed(cleanup);
-            }
-            throw failure;
+            return pdf.export(target);
+        } catch (net.sf.jasperreports.engine.JRException exception) {
+            throw new IOException("Could not export PDF to " + target, exception);
+        } catch (UnsupportedOperationException exception) {
+            throw new IOException("PDF destination must support hard links", exception);
         }
-        try {
-            Files.deleteIfExists(staged);
-        } catch (IOException cleanup) {
-            org.slf4j.LoggerFactory.getLogger(OwnReportCommand.class)
-                    .warn("PDF published but temporary-file cleanup failed: {}", staged, cleanup);
-        }
-        return target;
     }
 
     private static String decimal(Map<Integer, BigDecimal> amounts, int account) {
@@ -197,24 +249,19 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
         return result;
     }
 
-    private static Connection open(Path data) throws IOException, SQLException {
-        MigrationRecoveryInspector.requireOpenable(data);
-        Path catalog = data.resolve("db/JFSDB");
-        Path propertiesFile = data.resolve("db/JFSDB.properties");
-        if (!Files.isRegularFile(propertiesFile)) {
-            throw new CliException("DATABASE_NOT_FOUND", "No existing database at " + catalog);
+    private record Catalog(Connection connection, boolean currentSchema) implements AutoCloseable {
+        @Override public void close() throws SQLException { connection.close(); }
+    }
+
+    private static Catalog open(Path data) throws IOException, SQLException {
+        Connection connection;
+        try {
+            connection = NormalizedFileApplication.connectExisting(data);
+        } catch (java.nio.file.NoSuchFileException missing) {
+            throw new CliException("DATABASE_NOT_FOUND", "No existing database at " + data.resolve("db/JFSDB"), missing);
+        } catch (NormalizedFileApplication.UnsupportedEngineException unsupported) {
+            throw new CliException("NORMALIZED_STORAGE_REQUIRED", unsupported.getMessage(), unsupported);
         }
-        var properties = new Properties();
-        try (var input = Files.newInputStream(propertiesFile)) {
-            properties.load(input);
-        }
-        if (properties.getProperty("version", "").startsWith("1.")) {
-            throw new CliException("NORMALIZED_STORAGE_REQUIRED",
-                    "Own reports require database format 3; this database uses the legacy HSQLDB engine");
-        }
-        // Keep the normal file lock: the HSQLDB URL option readonly=true bypasses it.
-        var connection = DriverManager.getConnection("jdbc:hsqldb:file:" + catalog
-                + ";ifexists=true;shutdown=true", "sa", "");
         try {
             connection.setReadOnly(true);
             connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
@@ -224,12 +271,12 @@ final class OwnReportCommand extends BokfriCli.CliCommand implements Runnable {
                 throw new CliException("NORMALIZED_STORAGE_REQUIRED",
                         "Own reports require database format 3; found " + format);
             }
-            var installed = new SchemaMigrationRunner(Clock.systemUTC())
-                    .validateInstalled(connection, NormalizedSchemaMigrations.load());
+            var migrations = NormalizedSchemaMigrations.load();
+            var installed = new SchemaMigrationRunner(Clock.systemUTC()).validateInstalled(connection, migrations);
             if (!installed.contains(18)) {
                 throw new CliException("NORMALIZED_SCHEMA_REQUIRED", "Own reports require schema version 18 or later");
             }
-            return connection;
+            return new Catalog(connection, installed.size() == migrations.size());
         } catch (IOException | SQLException | RuntimeException exception) {
             try {
                 connection.close();

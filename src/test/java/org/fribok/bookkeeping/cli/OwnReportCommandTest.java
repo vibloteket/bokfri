@@ -175,9 +175,26 @@ class OwnReportCommandTest {
         assertThat(Files.readAllBytes(script)).isEqualTo(original);
     }
 
+    @Test
+    void readsAndExportsFromV18WithoutUpgradingIt() throws Exception {
+        Path data = temp.resolve("v18");
+        Path config = temp.resolve("selection.config");
+        seed(data, 18);
+        Path script = data.resolve("db/JFSDB.script");
+        byte[] before = Files.readAllBytes(script);
+        var result = execute(data, config, "1", "11", "json", "show", "--id", REPORT_ID,
+                "--from", "2025-01-01", "--to", "2026-03-01", "--output", temp.resolve("v18.pdf").toString()).json();
+        assertThat(result.at("/report/actual/3001").decimalValue()).isEqualByComparingTo("125.50");
+        assertThat(Files.readAllBytes(script)).isEqualTo(before);
+    }
+
     private static void seed(Path data) throws Exception {
+        seed(data, NormalizedSchemaMigrations.load().size());
+    }
+
+    private static void seed(Path data, int version) throws Exception {
         try (var connection = create(data); var sql = connection.createStatement()) {
-            new SchemaMigrationRunner(Clock.systemUTC()).migrate(connection, NormalizedSchemaMigrations.load());
+            new SchemaMigrationRunner(Clock.systemUTC()).migrate(connection, NormalizedSchemaMigrations.load().subList(0, version));
             sql.executeUpdate("INSERT INTO company(id,legacy_id,name) VALUES (10,1,'Selected company'),(20,2,'Other')");
             sql.executeUpdate("""
                     INSERT INTO accounting_year(id,legacy_id,company_id,starts_on,ends_on) VALUES

@@ -200,7 +200,8 @@ class BokfriCliTest {
         List<List<String>> paths = new ArrayList<>();
         collectCommandPaths(CliCommandTree.root(), List.of(), paths);
 
-        assertThat(paths).hasSize(148).contains(List.of("voucher", "correct"),
+        assertThat(paths).hasSize(159).contains(List.of("company", "identity"), List.of("company", "measurement-units"), List.of("company", "payment-defaults"), List.of("company", "rounding"), List.of("company", "vat-rates"), List.of("company", "payment-details"), List.of("company", "document-defaults"), List.of("company", "registration"), List.of("voucher", "correct"), List.of("company", "input-vat"),
+                List.of("year", "posting-lock"), List.of("company", "vat-period"),
                 List.of("database", "recover-account-plans"),
                 List.of("database", "recover-periodic-invoices"), List.of("own-report"),
                 List.of("own-report", "list"), List.of("own-report", "show"));
@@ -627,12 +628,23 @@ class BokfriCliTest {
         int firstAccount = accountList.get(0).path("number").asInt();
         int secondAccount = accountList.get(1).path("number").asInt();
 
+        try (var db = DriverManager.getConnection("jdbc:hsqldb:file:" + data.resolve("db/JFSDB")
+                + ";ifexists=true;shutdown=true", "sa", ""); var sql = db.createStatement()) {
+            sql.executeUpdate("UPDATE account SET project_required=TRUE WHERE number=" + firstAccount
+                    + " AND accounting_year_id=(SELECT id FROM accounting_year WHERE legacy_id=" + yearId + ")");
+            sql.executeUpdate("INSERT INTO project(company_id,number,name,concluded) "
+                    + "SELECT id,'CLI-TEST','Local project',FALSE FROM company WHERE legacy_id=" + companyId);
+        }
         Path voucherFile = temporaryDirectory.resolve("normalized-voucher.json");
-        Files.writeString(voucherFile, String.format(
-                "{\"date\":\"%s\",\"description\":\"Normalized voucher\",\"rows\":["
-                        + "{\"account\":%d,\"debit\":100.00},"
-                        + "{\"account\":%d,\"credit\":100.00}]}",
-                yearFrom, firstAccount, secondAccount));
+        var voucherJson = """
+                {"date":"%s","description":"Normalized voucher","rows":[
+                  {"account":%d,"debit":100.00,"project":"%s"},{"account":%d,"credit":100.00}]}
+                """;
+        Files.writeString(voucherFile, voucherJson.formatted(yearFrom, firstAccount, "UNKNOWN", secondAccount));
+        Result invalid = execute(concat(context, "voucher", "validate", "--file", voucherFile.toString()));
+        assertThat(invalid.exitCode()).isNotZero();
+        assertThat(invalid.stderr()).contains("PROJECT_REQUIRED");
+        Files.writeString(voucherFile, voucherJson.formatted(yearFrom, firstAccount, "CLI-TEST", secondAccount));
 
         Result created = execute(concat(context, "voucher", "create", "--file",
                 voucherFile.toString()));
@@ -1006,7 +1018,8 @@ class BokfriCliTest {
         assertThat(secondYear.exitCode()).as(secondYear.stderr()).isZero();
         int secondYearId = new ObjectMapper().readTree(secondYear.stdout()).path("id").asInt();
 
-        execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        Result normalized = execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        assertThat(normalized.exitCode()).as(normalized.stderr()).isZero();
 
         String[] firstContext = {"--data-dir", data.toString(), "--company-id",
                 Integer.toString(companyId), "--year-id", Integer.toString(yearId),
@@ -1032,6 +1045,24 @@ class BokfriCliTest {
         assertThat(new ObjectMapper().readTree(rejected.stderr()).at("/error/code").asText())
                 .isEqualTo("OPENING_BALANCE_INVALID");
 
+        Files.writeString(unbalanced, String.format(
+                "{\"balances\":[{\"account\":%d,\"amount\":100.004},{\"account\":%d,\"amount\":-100.00}]}",
+                debitAccount, creditAccount));
+        Result fractionalDifference = execute(concat(secondContext, "opening-balance", "set",
+                "--file", unbalanced.toString()));
+        assertThat(fractionalDifference.exitCode()).isEqualTo(1);
+        assertThat(fractionalDifference.stderr()).contains("OPENING_BALANCE_INVALID", "balance exactly");
+        Result bookedYear = execute(concat(firstContext, "opening-balance", "set",
+                "--file", openingFile.toString()));
+        assertThat(bookedYear.exitCode()).isEqualTo(1);
+        assertThat(bookedYear.stderr()).contains("OPENING_BALANCE_INVALID", "without journals");
+        assertThat(execute(concat(firstContext, "opening-balance", "show")).stdout()).isEqualTo(shown.stdout());
+
+        Result wrongSource = execute(concat(secondContext, "opening-balance", "carry-forward",
+                "--from-year-id", Integer.toString(secondYearId), "--commit"));
+        assertThat(wrongSource.exitCode()).isEqualTo(1);
+        assertThat(wrongSource.stderr()).contains("OPENING_BALANCE_INVALID", "adjacent predecessor");
+
         // carry-forward preview writes nothing; commit stores rounded balance totals.
         Result preview = execute(concat(secondContext, "opening-balance", "carry-forward",
                 "--from-year-id", Integer.toString(yearId)));
@@ -1053,6 +1084,18 @@ class BokfriCliTest {
         JsonNode afterJson = new ObjectMapper().readTree(after.stdout());
         assertThat(afterJson.path("debitTotal").asText()).isEqualTo("125.00");
         assertThat(afterJson.path("creditTotal").asText()).isEqualTo("125.00");
+
+        Files.writeString(voucherFile, String.format(
+                "{\"date\":\"%s\",\"description\":\"Target voucher\",\"rows\":["
+                        + "{\"account\":%d,\"debit\":25.00},{\"account\":%d,\"credit\":25.00}]}",
+                secondFrom, debitAccount, creditAccount));
+        Result posted = execute(concat(secondContext, "voucher", "create", "--file", voucherFile.toString()));
+        assertThat(posted.exitCode()).as(posted.stderr()).isZero();
+        Result blocked = execute(concat(secondContext, "opening-balance", "carry-forward",
+                "--from-year-id", Integer.toString(yearId), "--commit"));
+        assertThat(blocked.exitCode()).isEqualTo(1);
+        assertThat(blocked.stderr()).contains("OPENING_BALANCE_INVALID", "without journals");
+        assertThat(execute(concat(secondContext, "opening-balance", "show")).stdout()).isEqualTo(after.stdout());
     }
 
     @Test
@@ -1112,7 +1155,8 @@ class BokfriCliTest {
                 "--file", templateFile.toString(), "--apply");
         assertThat(templateImport.exitCode()).as(templateImport.stderr()).isZero();
 
-        execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        var normalized = execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        assertThat(normalized.exitCode()).as(normalized.stderr()).isZero();
 
         String[] context = {"--data-dir", data.toString(), "--company-id",
                 Integer.toString(companyId), "--year-id", Integer.toString(yearId),
@@ -1161,6 +1205,47 @@ class BokfriCliTest {
         JsonNode templateReimportJson = new ObjectMapper().readTree(templateReimport.stdout());
         assertThat(templateReimportJson.path("applied").asBoolean()).isTrue();
         assertThat(templateReimportJson.path("newCount").asInt()).isZero();
+
+    }
+
+    @Test
+    void normalizedVoucherTemplateBatchRollsBackOnLateFailure() throws Exception {
+        Path data = temporaryDirectory.resolve("normalized-template-batch");
+        extractLegacyDatabase(data.resolve("db"));
+        var normalized = execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        assertThat(normalized.exitCode()).as(normalized.stderr()).isZero();
+        var companies = checkedJson(new String[]{"--data-dir", data.toString(), "--format", "json"}, "company", "list");
+        int companyId = companies.required("companies").get(0).required("id").asInt();
+        var template = new se.swedsoft.bookkeeping.data.SSVoucherTemplate();
+        var templateRow = new se.swedsoft.bookkeeping.data.SSVoucherTemplate.SSVoucherTemplateRow();
+        templateRow.setAccountNr(1930);
+        templateRow.setDebet(BigDecimal.ZERO);
+        template.getRows().add(templateRow);
+        String[] companyContext = {"--data-dir", data.toString(), "--company-id", Integer.toString(companyId),
+                "--format", "json"};
+        var workbook = new org.fribok.bookkeeping.service.spreadsheet.VoucherTemplateSpreadsheetService();
+        template.setDescription("CLI batch first");
+        var second = new se.swedsoft.bookkeeping.data.SSVoucherTemplate();
+        second.setDescription("CLI batch second");
+        second.getRows().add(templateRow);
+        var batch = workbook.write(List.of(template, second), temporaryDirectory.resolve("template-batch.xlsx"), false);
+        assertThat(checkedJson(companyContext, "voucher-template", "import", "--file", batch.toString())
+                .required("newCount").asInt()).isEqualTo(2);
+        var dbUrl = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        try (var db = java.sql.DriverManager.getConnection(dbUrl, "sa", ""); var sql = db.createStatement()) {
+            sql.execute("ALTER TABLE voucher_template_row ADD CONSTRAINT late_template CHECK(template_name <> 'CLI batch second')");
+        }
+        assertThat(execute(concat(companyContext, "voucher-template", "import", "--file", batch.toString(), "--apply"))
+                .exitCode()).isNotZero();
+        assertThat(checkedJson(companyContext, "voucher-template", "import", "--file", batch.toString())
+                .required("newCount").asInt()).isEqualTo(2);
+        try (var db = java.sql.DriverManager.getConnection(dbUrl, "sa", ""); var sql = db.createStatement()) {
+            sql.execute("ALTER TABLE voucher_template_row DROP CONSTRAINT late_template");
+        }
+        assertThat(checkedJson(companyContext, "voucher-template", "import", "--file", batch.toString(), "--apply")
+                .required("newCount").asInt()).isEqualTo(2);
+        assertThat(checkedJson(companyContext, "voucher-template", "import", "--file", batch.toString())
+                .required("duplicateCount").asInt()).isEqualTo(2);
     }
 
     @Test
@@ -1361,14 +1446,6 @@ class BokfriCliTest {
                 var month = SSMonth.splitYearIntoMonths(year).get(0);
                 year.getBudget().getBudget().get(month).put(account, new BigDecimal("999.00"));
                 runtime.database().updateAccountingYear(year);
-                var voucher = new SSVoucher();
-                voucher.setLocalDate(year.getLocalFrom());
-                voucher.setDescription("Remove existing voucher");
-                var row = new SSVoucherRow();
-                row.setAccount(account);
-                row.setDebet(new BigDecimal("1.00"));
-                voucher.addVoucherRow(row);
-                runtime.addVoucher(voucher);
                 var previous = new SSNewAccountingYear();
                 previous.setLocalFrom(year.getLocalFrom().minusYears(1));
                 previous.setLocalTo(year.getLocalFrom().minusDays(1));
@@ -1413,7 +1490,7 @@ class BokfriCliTest {
             assertThat(lines).anyMatch(line -> line.startsWith("#IB 0 1930 100.00"));
             assertThat(lines).anyMatch(line -> line.startsWith("#IB 0 2440 -100.00"));
             assertThat(lines).noneMatch(line -> line.contains("OLD-P") || line.contains("OLD-U"));
-            assertThat(lines).noneMatch(line -> line.contains("Remove existing voucher") || line.contains("999.00"));
+            assertThat(lines).noneMatch(line -> line.contains("999.00"));
             if (type.equals("4")) {
                 assertThat(lines).anyMatch(line -> line.startsWith("#VER A 42"));
                 assertThat(lines).anyMatch(line -> line.startsWith("#UB 0 1930 225.00"));
@@ -1455,7 +1532,16 @@ class BokfriCliTest {
             assertThat(Files.readAllBytes(data.resolve("sie-import.history"))).containsExactly(history);
             Result allowed = execute(concat(context, "sie", "import", "--file", input.toString(),
                     "--commit", "--allow-already-imported"));
-            assertThat(allowed.exitCode()).as(allowed.stderr()).isZero();
+            if (type.equals("4")) {
+                assertThat(allowed.exitCode()).isEqualTo(1);
+                assertThat(allowed.stderr()).contains("containing posted vouchers");
+                assertThat(Files.readAllBytes(data.resolve("sie-import.history"))).containsExactly(history);
+                Result after = execute(concat(context, "sie", "export", "--output", exported.toString(), "--overwrite"));
+                assertThat(after.exitCode()).as(after.stderr()).isZero();
+                assertThat(SIEFile.readFile(exported.toFile()).stream().sorted().toList()).isEqualTo(lines);
+            } else {
+                assertThat(allowed.exitCode()).as(allowed.stderr()).isZero();
+            }
             assertThat(Files.readAllBytes(input)).containsExactly(source);
         }
     }
@@ -2041,12 +2127,18 @@ class BokfriCliTest {
                 "{\"customerNumber\":\"K100\",\"date\":\"%s\",\"rows\":["
                         + "{\"description\":\"Konsultarbete\",\"quantity\":2,\"unitPrice\":500,"
                         + "\"vatRate\":25,\"salesAccount\":%d}]}", yearFrom, salesAccount));
+        var preview = checkedJson(context, "invoice", "validate", "--file", invoiceFile.toString());
+        Path outsideYear = Files.writeString(temporaryDirectory.resolve("outside-year-invoice.json"),
+                Files.readString(invoiceFile).replace(yearFrom, LocalDate.parse(yearFrom).minusDays(1).toString()));
+        var refused = execute(concat(context, "invoice", "create", "--file", outsideYear.toString()));
+        assertThat(refused.exitCode()).isNotZero();
+        assertThat(new ObjectMapper().readTree(refused.stderr()).at("/error/code").asText()).isEqualTo("INVOICE_INVALID");
         Result created = execute(concat(context, "invoice", "create", "--file",
                 invoiceFile.toString()));
         assertThat(created.exitCode()).as(created.stderr()).isZero();
         JsonNode createdJson = new ObjectMapper().readTree(created.stdout());
         int invoiceNumber = createdJson.path("number").asInt();
-        assertThat(invoiceNumber).isPositive();
+        assertThat(invoiceNumber).isPositive().isEqualTo(preview.required("number").asInt());
         assertThat(createdJson.path("total").asText()).isEqualTo("1250.00");
         // Details are built before the number is assigned, matching legacy create output.
         assertThat(createdJson.path("balance").isNull()).isTrue();
@@ -2158,9 +2250,21 @@ class BokfriCliTest {
         Path payment = temporaryDirectory.resolve("correction-payment.json");
         Files.writeString(payment, String.format("{\"date\":\"%s\",\"text\":\"Partial payment\","
                 + "\"rows\":[{\"invoiceNumber\":%d,\"amount\":25}]}", date, number));
+        JsonNode paymentPreview = checkedJson(context, "inpayment", "validate", "--file", payment.toString());
+        assertThat(paymentPreview.required("dryRun").asBoolean()).isTrue();
+        assertThat(paymentPreview.required("created").asBoolean()).isFalse();
+        assertThat(checkedJson(context, "invoice", "show", Integer.toString(number))
+                .required("balance").asText()).isEqualTo("100.00");
+        Path outsideYear = Files.writeString(temporaryDirectory.resolve("outside-year-payment.json"),
+                Files.readString(payment).replace(date, LocalDate.parse(date).minusDays(1).toString()));
+        Result refused = execute(concat(context, "inpayment", "create", "--file", outsideYear.toString()));
+        assertThat(refused.exitCode()).isNotZero();
+        assertThat(mapper.readTree(refused.stderr()).at("/error/code").asText()).isEqualTo("OUTPAYMENT_INVALID");
+        assertThat(refused.stderr()).contains("within the selected accounting year");
         Result paid = execute(concat(context, "inpayment", "create", "--file", payment.toString()));
         assertThat(paid.exitCode()).as(paid.stderr()).isZero();
         int paymentNumber = mapper.readTree(paid.stdout()).required("number").asInt();
+        assertThat(paymentNumber).isEqualTo(paymentPreview.required("number").asInt());
         JsonNode pending = checkedJson(context, "inpayment", "show", Integer.toString(paymentNumber));
         assertThat(pending.required("entered").asBoolean()).isFalse();
         assertThat(pending.at("/rows/0/invoiceNumber").asInt()).isEqualTo(number);
@@ -2199,7 +2303,10 @@ class BokfriCliTest {
         Result journal = execute(concat(context, "credit-invoice", "journal", "--from", date, "--to", date, "--commit"));
         assertThat(journal.exitCode()).as(journal.stderr()).isZero();
         assertJournalPosting(context, mapper.readTree(booked.stdout()), 1510, sales, "100.00");
-        assertJournalPosting(context, mapper.readTree(journal.stdout()), sales, 1510, "75.00");
+        JsonNode creditJournal = mapper.readTree(journal.stdout());
+        assertThat(creditJournal.required("debitTotal").asText()).isEqualTo("75.00");
+        assertThat(creditJournal.required("creditTotal").asText()).isEqualTo("75.00");
+        assertJournalPosting(context, creditJournal, sales, 1510, "75.00");
         JsonNode source = mapper.readTree(execute(concat(context, "invoice", "show", Integer.toString(number))).stdout());
         assertThat(source.path("entered").asBoolean()).isTrue();
         assertThat(new java.math.BigDecimal(source.path("total").asText())).isEqualByComparingTo("100");
@@ -2384,11 +2491,18 @@ class BokfriCliTest {
                 "{\"supplierNumber\":\"L100\",\"date\":\"%s\",\"vat\":50,\"rows\":["
                         + "{\"description\":\"Inköp\",\"quantity\":2,\"unitPrice\":100,"
                         + "\"account\":%d}]}", yearFrom, expenseAccount));
+        var invoicePreview = checkedJson(context, "supplier-invoice", "validate", "--file", invoiceFile.toString());
+        var outsideYear = Files.writeString(temporaryDirectory.resolve("outside-year-supplier-invoice.json"),
+                Files.readString(invoiceFile).replace(yearFrom, LocalDate.parse(yearFrom).minusDays(1).toString()));
+        var outsideYearRefusal = execute(concat(context, "supplier-invoice", "create", "--file", outsideYear.toString()));
+        assertThat(outsideYearRefusal.exitCode()).isNotZero();
+        assertThat(new ObjectMapper().readTree(outsideYearRefusal.stderr()).at("/error/code").asText())
+                .isEqualTo("SUPPLIER_INVOICE_INVALID");
         Result created = execute(concat(context, "supplier-invoice", "create", "--file",
                 invoiceFile.toString()));
         assertThat(created.exitCode()).as(created.stderr()).isZero();
         int invoiceNumber = new ObjectMapper().readTree(created.stdout()).path("number").asInt();
-        assertThat(invoiceNumber).isPositive();
+        assertThat(invoiceNumber).isPositive().isEqualTo(invoicePreview.required("number").asInt());
 
         Result listed = execute(concat(context, "supplier-invoice", "list"));
         assertThat(listed.exitCode()).isZero();
@@ -2406,6 +2520,8 @@ class BokfriCliTest {
 
         JsonNode invoiceJournal = checkedJson(context, "supplier-invoice", "journal",
                 "--from", yearFrom, "--to", yearFrom, "--commit");
+        assertThat(invoiceJournal.required("debitTotal").asText()).isEqualTo("250.00");
+        assertThat(invoiceJournal.required("creditTotal").asText()).isEqualTo("250.00");
         Path payment = Files.writeString(temporaryDirectory.resolve("supplier-payment.json"), """
                 {"date":"%s","text":"Partial payment","rows":[{"invoiceNumber":%d,"amount":25}]}
                 """.formatted(yearFrom, invoiceNumber));
@@ -2467,6 +2583,8 @@ class BokfriCliTest {
         assertThat(duplicate.stderr()).contains("SUPPLIER_CREDIT_INVOICE_INVALID", "remaining invoice balance");
         JsonNode creditJournal = checkedJson(context, "supplier-credit-invoice", "journal",
                 "--from", yearFrom, "--to", yearFrom, "--commit");
+        assertThat(creditJournal.required("debitTotal").asText()).isEqualTo("225.00");
+        assertThat(creditJournal.required("creditTotal").asText()).isEqualTo("225.00");
         assertThat(creditJournal.required("supplierCreditInvoiceNumbers").get(0).asInt()).isEqualTo(creditNumber);
         JsonNode persistedCredit = checkedJson(context, "supplier-credit-invoice", "show", Integer.toString(creditNumber));
         assertThat(persistedCredit.required("entered").asBoolean()).isTrue();
@@ -2533,7 +2651,8 @@ class BokfriCliTest {
         JsonNode previewJson = new ObjectMapper().readTree(preview.stdout());
         assertThat(previewJson.path("committed").asBoolean()).isFalse();
         assertThat(new java.math.BigDecimal(previewJson.path("debitTotal").asText()))
-                .isEqualByComparingTo(new java.math.BigDecimal(previewJson.path("creditTotal").asText()));
+                .isEqualByComparingTo(new java.math.BigDecimal(previewJson.path("creditTotal").asText()))
+                .isGreaterThanOrEqualTo(new BigDecimal("1250.00"));
         // The fixture can contain its own unbooked invoices in the period.
         assertThat(previewJson.path("invoiceCount").asInt()).isGreaterThanOrEqualTo(1);
         assertThat(previewJson.path("invoiceNumbers").toString())
@@ -2545,6 +2664,11 @@ class BokfriCliTest {
         JsonNode committedJson = new ObjectMapper().readTree(committed.stdout());
         assertThat(committedJson.path("committed").asBoolean()).isTrue();
         assertThat(committedJson.path("voucherNumber").asInt()).isPositive();
+        var ledgerVoucher = checkedJson(context, "voucher", "show", committedJson.required("voucherNumber").asText());
+        for (String field : List.of("debitTotal", "creditTotal")) {
+            assertThat(committedJson.required(field)).isEqualTo(previewJson.required(field));
+            assertThat(committedJson.required(field)).isEqualTo(ledgerVoucher.required(field));
+        }
 
         Result shown = execute(concat(context, "invoice", "show",
                 Integer.toString(invoiceNumber)));

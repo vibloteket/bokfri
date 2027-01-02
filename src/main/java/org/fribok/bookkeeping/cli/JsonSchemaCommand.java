@@ -6,7 +6,10 @@ import java.util.concurrent.Callable;
 
 /** Base for database-independent schema subcommands. */
 abstract class JsonSchemaCommand implements Callable<Integer> {
-    @CliMetadata.Spec
+    void bindArguments(CliArguments args, Object parentCommand, CliContext cliContext) {
+        this.spec = cliContext;
+    }
+
     CliContext spec;
 
     private final String name;

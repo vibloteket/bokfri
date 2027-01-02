@@ -86,6 +86,17 @@ public final class NormalizedAccountMaintenance {
         if (sql.getAutoCommit() || sql.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
             throw new SQLException("Account deletion requires a caller-owned serializable transaction");
         }
+        try (var query = sql.prepareStatement("""
+                SELECT y.id,y.starts_on FROM accounting_year y JOIN company c ON c.id=y.company_id
+                WHERE c.legacy_id=? AND y.legacy_id=?
+                """)) {
+            query.setInt(1, company);
+            query.setInt(2, year);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Selected year no longer exists");
+                NormalizedPostingPeriods.requireOpen(sql, rows.getLong(1), rows.getObject(2, java.time.LocalDate.class));
+            }
+        }
         if (expected == null || !list().contains(expected)) {
             throw new IllegalArgumentException("Kontot har ändrats. Läs in kontoplanen igen.");
         }

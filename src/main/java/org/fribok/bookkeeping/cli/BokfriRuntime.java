@@ -1,10 +1,12 @@
 package org.fribok.bookkeeping.cli;
 
+import org.fribok.bookkeeping.application.NormalizedApplicationOwner;
+import org.fribok.bookkeeping.application.NormalizedFileApplication;
 import org.fribok.bookkeeping.service.backup.BackupDetails;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
-import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierCreditCreation;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.dataformat.DataFormatException;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
@@ -16,6 +18,9 @@ import org.fribok.bookkeeping.dataformat.NormalizedInpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedOutpaymentStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
+import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Address;
+import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
+import se.swedsoft.bookkeeping.data.SSAddress;
 import org.fribok.bookkeeping.dataformat.NormalizedSaleValuesStore;
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.service.SaleValuesData;
@@ -72,11 +77,14 @@ public final class BokfriRuntime implements AutoCloseable {
     private final NormalizedSupplierInvoiceStore supplierInvoiceStore;
     private final NormalizedOutpaymentStore outpaymentStore;
     private final int dataFormat;
+    private final NormalizedApplicationOwner applicationOwner;
+    private NormalizedApplicationOwner.Selection applicationSelection;
 
     private BokfriRuntime(SSDB database, int dataFormat) {
         this.database = database;
         this.dataFormat = dataFormat;
         this.connection = null;
+        this.applicationOwner = null;
         this.normalizedStore = null;
         this.registerStore = null;
         this.invoiceStore = null;
@@ -85,10 +93,11 @@ public final class BokfriRuntime implements AutoCloseable {
         this.outpaymentStore = null;
     }
 
-    private BokfriRuntime(Connection connection, int dataFormat) {
+    private BokfriRuntime(Connection connection, int dataFormat, Path dataDir) {
         this.database = null;
         this.dataFormat = dataFormat;
         this.connection = connection;
+        this.applicationOwner = NormalizedFileApplication.openExisting(dataDir, Clock.systemUTC());
         this.normalizedStore = new NormalizedAccountingStore(connection, Clock.systemDefaultZone());
         this.registerStore = new NormalizedRegisterStore(connection);
         this.invoiceStore = new NormalizedInvoiceStore(connection);
@@ -130,7 +139,7 @@ public final class BokfriRuntime implements AutoCloseable {
                 SSDB stale = SSDB.getInstance();
                 stale.setCurrentYear(null);
                 stale.setCurrentCompany(null);
-                return new BokfriRuntime(connection, format);
+                return new BokfriRuntime(connection, format, dataDir);
             }
             format = DataFormatManager.checkAndInitialize(connection, databaseExisted);
             SSDB database = SSDB.getInstance();
@@ -250,6 +259,14 @@ public final class BokfriRuntime implements AutoCloseable {
             new org.fribok.bookkeeping.service.company.CompanyService(database()).create(company);
             return;
         }
+        if (hasCurrentSchema()) {
+            commitWithOutcome("COMPANY_CREATE_COMMIT_UNKNOWN", () -> {
+                applicationOwner.createPreparedCompany(company);
+                return null;
+            });
+            return;
+        }
+        // Older verified catalogs retain the existing typed creation path without upgrading.
         if (company == null || company.getName() == null || company.getName().isBlank()) {
             throw new IllegalArgumentException("Company name is required");
         }
@@ -300,6 +317,19 @@ public final class BokfriRuntime implements AutoCloseable {
             return;
         }
         var catalog = accountPlanCatalog();
+        if (hasCurrentSchema()) {
+            try {
+                plan.setId(applicationOwner.importAccountPlan(plan));
+                return;
+            } catch (NormalizedApplicationOwner.DuplicateAccountPlanException duplicate) {
+                throw new CliException("ACCOUNT_PLAN_EXISTS", duplicate.getMessage(), duplicate);
+            } catch (SQLException | RuntimeException failure) {
+                if (!applicationOwner.isBlocked()) throw failure;
+                throw new CliException("ACCOUNT_PLAN_IMPORT_COMMIT_UNKNOWN",
+                        "Account-plan import outcome is unknown; inspect the database before retrying", failure);
+            }
+        }
+        // Recovered older catalogues retain their existing import support without schema changes.
         if (catalog.getAccountPlans().stream()
                 .anyMatch(existing -> Objects.equals(existing.getName(), plan.getName()))) {
             throw new CliException("ACCOUNT_PLAN_EXISTS",
@@ -334,9 +364,43 @@ public final class BokfriRuntime implements AutoCloseable {
         if (!isNormalized()) {
             return new org.fribok.bookkeeping.service.year.AccountingYearService(database()).create(from, to, plan);
         }
-        requireCurrentCompany();
+        var company = requireCurrentCompany();
         accountPlanCatalog();
-        SSNewAccountingYear year = org.fribok.bookkeeping.service.year.AccountingYearService.prepare(
+        if (!hasCurrentSchema()) return createYearOnOlderSchema(from, to, plan);
+        var years = normalizedStore.getYears();
+        var current = normalizedStore.getCurrentYear();
+        var anchor = current == null ? years.stream().findFirst().orElse(null) : current;
+        if (plan == null || plan.getId() == null) throw new IllegalArgumentException("Account plan is required");
+        NormalizedApplicationOwner.Year created;
+        try {
+            var review = anchor == null ? applicationOwner.previewFirstYear(company.getId(), from, to, plan.getId())
+                    : applicationOwner.previewYear(applicationOwner.select(company.getId(), anchor.getId()),
+                            from, to, plan.getId());
+            created = applicationOwner.createYear(review);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("YEAR_CREATE_COMMIT_UNKNOWN",
+                    "Year creation outcome is unknown; inspect the database before retrying", failure);
+        }
+        var stored = normalizedStore.getYears().stream().filter(candidate -> candidate.getId() == created.id())
+                .findFirst().orElseThrow(() -> new SQLException("Year created but cannot be reloaded; do not retry"));
+        return hydrateYear(stored);
+    }
+
+    private boolean hasCurrentSchema() throws SQLException {
+        try {
+            var migrations = org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations.load();
+            return new org.fribok.bookkeeping.dataformat.SchemaMigrationRunner(Clock.systemUTC())
+                    .validateInstalled(connection, migrations).size() == migrations.size();
+        } catch (IOException failure) {
+            throw new SQLException("Cannot load packaged normalized schema history", failure);
+        }
+    }
+
+    /** Retains recovered V19 catalogue support without silently upgrading the database. */
+    private SSNewAccountingYear createYearOnOlderSchema(java.time.LocalDate from, java.time.LocalDate to,
+            SSAccountPlan plan) throws SQLException {
+        var year = org.fribok.bookkeeping.service.year.AccountingYearService.prepare(
                 from, to, plan, normalizedStore.getYears());
         year.setId(normalizedStore.nextAccountingYearId());
         year.setVouchers(new java.util.ArrayList<>());
@@ -344,13 +408,13 @@ public final class BokfriRuntime implements AutoCloseable {
             normalizedStore.addAccountingYear(year);
             connection.commit();
             return year;
-        } catch (SQLException | RuntimeException exception) {
+        } catch (SQLException | RuntimeException failure) {
             try {
                 connection.rollback();
             } catch (SQLException rollback) {
-                exception.addSuppressed(rollback);
+                failure.addSuppressed(rollback);
             }
-            throw exception;
+            throw failure;
         }
     }
 
@@ -376,8 +440,7 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Returns the next free voucher number in the selected accounting year. */
     public int nextVoucherNumber() throws SQLException {
         if (isNormalized()) {
-            return normalizedStore.getVouchers().stream()
-                    .mapToInt(SSVoucher::getNumber).max().orElse(0) + 1;
+            return normalizedStore.nextVoucherNumber();
         }
         return database().getLastVoucherNumber() + 1;
     }
@@ -396,6 +459,34 @@ public final class BokfriRuntime implements AutoCloseable {
         database().addVoucher(voucher, false);
     }
 
+    int prepareManualVoucher(org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Draft draft,
+            boolean post) throws SQLException {
+        var commands = selectApplicationYear().vouchers();
+        try {
+            var review = commands.preview(draft);
+            return post ? commands.post(review) : review.number();
+        } catch (IllegalArgumentException invalid) {
+            throw new CliException("VOUCHER_INVALID", invalid.getMessage(), invalid);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("VOUCHER_CREATE_COMMIT_UNKNOWN",
+                    "Voucher commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
+    /** Assigns new numbers to a normalized XLSX batch and commits it as one unit. */
+    void addSpreadsheetVouchers(List<SSVoucher> vouchers) throws SQLException {
+        if (!isNormalized()) throw new IllegalStateException("Batch import requires normalized storage");
+        if (vouchers.isEmpty()) return;
+        try {
+            selectApplicationYear().addSpreadsheetVouchers(vouchers);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("VOUCHER_IMPORT_COMMIT_UNKNOWN",
+                    "Voucher import commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
     /** Lists the customers of the selected company from the active storage. */
     public List<SSCustomer> getCustomers() throws SQLException {
         return isNormalized()
@@ -403,17 +494,54 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getCustomers();
     }
 
-    /**
-     * Adds a customer to the selected company, committing in normalized mode, mirroring the
-     * legacy internal-commit contract of {@code SSDB.addCustomer}.
-     */
+    /** Adds a customer to the selected company. */
     public void addCustomer(SSCustomer customer) throws SQLException {
         if (isNormalized()) {
-            registerStore.addCustomer(requireCurrentCompany().getId(), customer);
-            connection.commit();
-            return;
+            prepareCustomer(customer, true);
+        } else {
+            database().addCustomer(customer);
         }
-        database().addCustomer(customer);
+    }
+
+    void prepareCustomer(SSCustomer customer, boolean apply) throws SQLException {
+        var currency = customer.getStoredInvoiceCurrency();
+        var payment = customer.getPaymentTerm();
+        var term = customer.getDeliveryTerm();
+        var way = customer.getDeliveryWay();
+        var details = new Details(customer.getNumber(), customer.getName(), customer.getEMail(),
+                customer.getPhone1(), customer.getPhone2(), customer.getTelefax(), customer.getRegistrationNumber(),
+                customer.getOurContactPerson(), customer.getYourContactPerson(), customer.getVATNumber(),
+                customer.getBankgiro(), customer.getPlusgiro(), customer.getAccountNumber(), customer.getClearingNumber(),
+                customer.getEuSaleCommodity(), customer.getEuSaleYhirdPartCommodity(), customer.getTaxFree(),
+                customer.getHideUnitprice(), currency == null ? null : currency.getName(),
+                payment == null ? null : payment.getName(), term == null ? null : term.getName(),
+                way == null ? null : way.getName(), customer.getCreditLimit(), customer.getDiscount(),
+                customer.getComment(), profileAddress(customer.getInvoiceAddress()), profileAddress(customer.getDeliveryAddress()));
+        try {
+            applicationOwner.prepareCustomer(requireCurrentCompany().getId(), details, apply);
+        } catch (IllegalArgumentException failure) {
+            throw new CliException("CUSTOMER_INVALID", failure.getMessage(), failure);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("CUSTOMER_CREATE_COMMIT_UNKNOWN",
+                    "Customer create commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
+    private static Address profileAddress(SSAddress address) {
+        return address == null ? null : new Address(address.getName(), address.getAddress1(), address.getAddress2(),
+                address.getZipCode(), address.getCity(), address.getCountry());
+    }
+
+    NormalizedApplicationOwner.CustomerWorkbookResult importCustomerWorkbook(Path file, boolean apply)
+            throws IOException, SQLException {
+        try {
+            return applicationOwner.importCustomerWorkbook(requireCurrentCompany().getId(), file, apply);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("CUSTOMER_IMPORT_COMMIT_UNKNOWN",
+                    "Customer import commit outcome is unknown; inspect the database before retrying", failure);
+        }
     }
 
     /** Lists the suppliers of the selected company from the active storage. */
@@ -423,14 +551,33 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getSuppliers();
     }
 
-    /** Adds a supplier to the selected company, committing in normalized mode. */
+    /** Adds a supplier to the selected company. */
     public void addSupplier(SSSupplier supplier) throws SQLException {
-        if (isNormalized()) {
-            registerStore.addSupplier(requireCurrentCompany().getId(), supplier);
-            connection.commit();
-            return;
+        if (isNormalized()) prepareSupplier(supplier, true);
+        else database().addSupplier(supplier);
+    }
+
+    int prepareSupplier(SSSupplier supplier, boolean apply) throws SQLException {
+        try {
+            return applicationOwner.prepareSupplier(requireCurrentCompany().getId(), supplier, apply);
+        } catch (IllegalArgumentException failure) {
+            throw new CliException("SUPPLIER_INVALID", failure.getMessage(), failure);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("SUPPLIER_CREATE_COMMIT_UNKNOWN",
+                    "Supplier create commit outcome is unknown; inspect the database before retrying", failure);
         }
-        database().addSupplier(supplier);
+    }
+
+    NormalizedApplicationOwner.SupplierWorkbookResult importSupplierWorkbook(Path file, boolean apply)
+            throws IOException, SQLException {
+        try {
+            return applicationOwner.importSupplierWorkbook(requireCurrentCompany().getId(), file, apply);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("SUPPLIER_IMPORT_COMMIT_UNKNOWN",
+                    "Supplier import commit outcome is unknown; inspect the database before retrying", failure);
+        }
     }
 
     /** Returns the next free outpayment number across the selected company's suppliers. */
@@ -446,14 +593,22 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getProducts();
     }
 
-    /** Adds a product to the selected company, committing in normalized mode. */
+    /** Adds a product to the selected company. */
     public void addProduct(SSProduct product) throws SQLException {
-        if (isNormalized()) {
-            registerStore.addProduct(requireCurrentCompany().getId(), product);
-            connection.commit();
-            return;
+        if (isNormalized()) prepareProduct(product, true);
+        else database().addProduct(product);
+    }
+
+    void prepareProduct(SSProduct product, boolean apply) throws SQLException {
+        try {
+            selectApplicationYear().prepareArticle(product, apply);
+        } catch (IllegalArgumentException failure) {
+            throw new CliException("PRODUCT_INVALID", failure.getMessage(), failure);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("PRODUCT_CREATE_COMMIT_UNKNOWN",
+                    "Product create commit outcome is unknown; inspect the database before retrying", failure);
         }
-        database().addProduct(product);
     }
 
     /** Lists the customer invoices of the selected company from the active storage. */
@@ -483,9 +638,11 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Adds an unbooked invoice to the selected company, committing in normalized mode. */
     public void addInvoice(SSInvoice invoice) throws SQLException {
         if (isNormalized()) {
-            invoice.setNumber(invoiceStore.nextInvoiceNumber(requireCurrentCompany().getId()));
-            invoiceStore.addInvoice(requireCurrentCompany().getId(), invoice);
-            connection.commit();
+            try {
+                selectApplicationYear().createPreparedCustomerInvoice(invoice);
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("INVOICE_INVALID", failure.getMessage(), failure);
+            }
             return;
         }
         database().addInvoice(invoice);
@@ -562,100 +719,72 @@ public final class BokfriRuntime implements AutoCloseable {
         database().updateCompany(company);
     }
 
-    /** Plans a normalized booked-invoice credit using a unique business number and stable source identity. */
-    public org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService.Plan planCustomerCredit(
+    /** Resolves a unique business number and reviews the credit in the application lease. */
+    NormalizedApplicationOwner.Selection.CustomerCreditReview planCustomerCredit(
             int invoiceNumber, java.time.LocalDate date, java.math.BigDecimal amount) throws SQLException {
-        int company = requireCurrentCompany().getId();
+        return selectApplicationYear().previewCustomerCreditByNumber(invoiceNumber, date, amount)
+                .orElseThrow(() -> new CliException("INVOICE_NOT_FOUND", "No invoice has number " + invoiceNumber));
+    }
+
+    SSCreditInvoice commitCustomerCredit(NormalizedApplicationOwner.Selection.CustomerCreditReview review)
+            throws SQLException {
+        return requireApplicationYear().createCustomerCredit(review);
+    }
+
+    private NormalizedApplicationOwner.Selection selectApplicationYear() throws SQLException {
+        var company = requireCurrentCompany();
         var year = normalizedStore().getCurrentYear();
         if (year == null) throw new SQLException("No selected accounting year");
-        var matches = invoiceStore.listInvoices(company).stream()
-                .filter(item -> java.util.Objects.equals(item.document().getNumber(), invoiceNumber)).toList();
-        if (matches.isEmpty()) throw new CliException("INVOICE_NOT_FOUND", "No invoice has number " + invoiceNumber);
-        if (matches.size() != 1) throw new CliException("CREDIT_INVOICE_INVALID", "Original invoice number is ambiguous");
-        return new org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService(connection, Clock.systemUTC())
-                .plan(company, year.getId(), matches.get(0).id(), date, amount);
+        applicationSelection = applicationOwner.select(company.getId(), year.getId());
+        return applicationSelection;
     }
 
-    /** Creates and commits a normalized credit correction once, without posting or changing the original. */
-    public SSCreditInvoice commitCustomerCredit(
-            org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService.Plan plan) throws SQLException {
-        if (plan.companyId() != requireCurrentCompany().getId() || normalizedStore().getCurrentYear() == null
-                || plan.yearId() != normalizedStore().getCurrentYear().getId()) {
-            throw new SQLException("Credit plan does not match current selection");
+    private NormalizedApplicationOwner.Selection requireApplicationYear() throws SQLException {
+        var year = normalizedStore().getCurrentYear();
+        if (applicationSelection == null || applicationSelection.company().id() != requireCurrentCompany().getId()
+                || year == null || applicationSelection.year().id() != year.getId()) {
+            throw new SQLException("Review does not match current selection");
         }
-        var created = new org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService(
-                connection, Clock.systemUTC()).create(plan);
-        try { connection.commit(); }
-        catch (SQLException failure) {
-            try { connection.rollback(); }
-            catch (SQLException rollback) { failure.addSuppressed(rollback); }
-            throw failure;
-        }
-        return created.credit();
+        return applicationSelection;
     }
 
-    /** Plans a normalized customer journal without legacy globals or SQL writes. */
-    public NormalizedCustomerJournalService.Plan planCustomerJournal(
-            boolean credit, java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
-        SSNewCompany company = requireCurrentCompany();
-        SSNewAccountingYear year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        var service = new NormalizedCustomerJournalService(
-                connection, Clock.systemUTC());
-        return credit ? service.planCredits(company.getId(), year.getId(), from, to)
-                : service.planInvoices(company.getId(), year.getId(), from, to);
+    @FunctionalInterface
+    private interface AccountingCommit<T> {
+        T run() throws SQLException;
     }
 
-    /** Posts and commits a validated normalized customer journal as one application operation. */
-    public NormalizedCustomerJournalService.Posted commitCustomerJournal(
-            NormalizedCustomerJournalService.Plan plan) throws SQLException {
-        if (plan.companyId() != requireCurrentCompany().getId()
-                || normalizedStore().getCurrentYear() == null
-                || plan.yearId() != normalizedStore().getCurrentYear().getId()) {
-            throw new SQLException("Journal plan does not match current selection");
-        }
-        var posted = new NormalizedCustomerJournalService(
-                connection, Clock.systemUTC()).post(plan);
+    private <T> T commitWithOutcome(String code, AccountingCommit<T> operation) throws SQLException {
         try {
-            connection.commit();
-        } catch (SQLException failure) {
-            try { connection.rollback(); }
-            catch (SQLException rollback) { failure.addSuppressed(rollback); }
-            throw failure;
+            return operation.run();
+        } catch (SQLException | RuntimeException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException(code,
+                    "Commit outcome is unknown; inspect the database before retrying", failure);
         }
-        return posted;
     }
 
-    /** Plans a normalized supplier journal without legacy globals or SQL writes. */
-    public NormalizedSupplierJournalService.Plan planSupplierJournal(
+    /** Plans a customer journal via the format-3 application owner. */
+    NormalizedApplicationOwner.Selection.CustomerJournalReview planCustomerJournal(
             boolean credit, java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
-        SSNewCompany company = requireCurrentCompany();
-        SSNewAccountingYear year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        var service = new NormalizedSupplierJournalService(
-                connection, Clock.systemUTC());
-        return credit ? service.planCredits(company.getId(), year.getId(), from, to)
-                : service.planInvoices(company.getId(), year.getId(), from, to);
+        return selectApplicationYear().previewCustomerJournal(credit, from, to);
     }
 
-    /** Posts and commits a validated normalized supplier journal as one application operation. */
-    public NormalizedSupplierJournalService.Posted commitSupplierJournal(
-            NormalizedSupplierJournalService.Plan plan) throws SQLException {
-        if (plan.companyId() != requireCurrentCompany().getId()
-                || normalizedStore().getCurrentYear() == null
-                || plan.yearId() != normalizedStore().getCurrentYear().getId()) {
-            throw new SQLException("Journal plan does not match current selection");
-        }
-        var posted = new NormalizedSupplierJournalService(
-                connection, Clock.systemUTC()).post(plan);
-        try {
-            connection.commit();
-        } catch (SQLException failure) {
-            try { connection.rollback(); }
-            catch (SQLException rollback) { failure.addSuppressed(rollback); }
-            throw failure;
-        }
-        return posted;
+    NormalizedCustomerJournalService.Posted commitCustomerJournal(
+            NormalizedApplicationOwner.Selection.CustomerJournalReview review) throws SQLException {
+        return commitWithOutcome("CUSTOMER_JOURNAL_COMMIT_UNKNOWN",
+                () -> requireApplicationYear().postCustomerJournal(review));
+    }
+
+    /** Plans a supplier journal via the format-3 application owner. */
+    NormalizedApplicationOwner.Selection.SupplierJournalReview planSupplierJournal(
+            boolean credit, java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
+        return selectApplicationYear().previewSupplierJournal(credit, from, to);
+    }
+
+    NormalizedSupplierJournalService.Posted commitSupplierJournal(
+            NormalizedApplicationOwner.Selection.SupplierJournalReview review) throws SQLException {
+        return commitWithOutcome("SUPPLIER_JOURNAL_COMMIT_UNKNOWN",
+                () -> requireApplicationYear().postSupplierJournal(review));
     }
 
     /** Marks an invoice as booked and stores its voucher snapshot in the active storage. */
@@ -686,23 +815,41 @@ public final class BokfriRuntime implements AutoCloseable {
         return invoice.generateVoucher();
     }
 
-    NormalizedPaymentJournalService.Plan planPaymentJournal(NormalizedPaymentJournalService.Direction direction,
-            java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
-        var year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        return new NormalizedPaymentJournalService(connection, Clock.systemUTC())
-                .plan(direction, requireCurrentCompany().getId(), year.getId(), from, to);
+    NormalizedApplicationOwner.Selection.ArticleImportPreview previewArticleImport(Path file)
+            throws IOException, SQLException {
+        return selectApplicationYear().previewArticleImport(file);
     }
 
-    int commitPaymentJournal(NormalizedPaymentJournalService.Plan plan) throws SQLException {
-        var year = normalizedStore().getCurrentYear();
-        if (year == null || year.getId() != plan.preview().year()
-                || requireCurrentCompany().getId() != plan.preview().company()) {
-            throw new SQLException("Payment journal plan does not match current selection");
+    int applyArticleImport(NormalizedApplicationOwner.Selection.ArticleImportPreview preview) throws SQLException {
+        try {
+            return requireApplicationYear().applyRegisterImport(preview.token());
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("PRODUCT_IMPORT_COMMIT_UNKNOWN",
+                    "Product import outcome is unknown; inspect the database before retrying", failure);
         }
-        var posted = new NormalizedPaymentJournalService(connection, Clock.systemUTC()).post(plan);
-        connection.commit();
-        return posted.voucherNumber();
+    }
+
+    NormalizedApplicationOwner.PaymentRegistrationPreview planPaymentRegistration(
+            NormalizedPaymentRegistrationService.NumberedDraft draft) throws SQLException {
+        return selectApplicationYear().previewPaymentByNumber(draft);
+    }
+
+    NormalizedPaymentRegistrationService.Preview commitPaymentRegistration(
+            NormalizedApplicationOwner.PaymentRegistrationPreview token) throws SQLException {
+        return commitWithOutcome("PAYMENT_REGISTRATION_COMMIT_UNKNOWN",
+                () -> requireApplicationYear().registerPayment(token));
+    }
+
+    NormalizedApplicationOwner.PaymentJournalPreview planPaymentJournal(
+            NormalizedPaymentJournalService.Direction direction, java.time.LocalDate from,
+            java.time.LocalDate to) throws SQLException {
+        return selectApplicationYear().previewPaymentJournal(direction, from, to);
+    }
+
+    int commitPaymentJournal(NormalizedApplicationOwner.PaymentJournalPreview token) throws SQLException {
+        return commitWithOutcome("PAYMENT_JOURNAL_COMMIT_UNKNOWN",
+                () -> requireApplicationYear().postPaymentJournal(token).voucherNumber());
     }
 
     /** Marks a credit invoice as booked and stores its voucher snapshot. */
@@ -773,22 +920,12 @@ public final class BokfriRuntime implements AutoCloseable {
 
     /** Returns the number the next created inpayment receives in the active storage. */
     public int nextInpaymentNumber() throws SQLException {
-        if (isNormalized()) {
-            return inpaymentStore.nextInpaymentNumber(requireCurrentCompany().getId());
-        }
         return new org.fribok.bookkeeping.service.inpayment.InpaymentService(database())
                 .nextNumber();
     }
 
-    /** Adds an inpayment to the selected company, committing in normalized mode. */
+    /** Adds an inpayment via the legacy runtime. */
     public void addInpayment(SSInpayment inpayment) throws SQLException {
-        if (isNormalized()) {
-            inpayment.setNumber(
-                    inpaymentStore.nextInpaymentNumber(requireCurrentCompany().getId()));
-            inpaymentStore.addInpayment(requireCurrentCompany().getId(), inpayment);
-            connection.commit();
-            return;
-        }
         database().addInpayment(inpayment);
     }
 
@@ -799,6 +936,15 @@ public final class BokfriRuntime implements AutoCloseable {
                     "Normalized storage is not active for this database (data format " + dataFormat + ")");
         }
         return outpaymentStore;
+    }
+
+    NormalizedApplicationOwner.ProductExport productExport(boolean stock) throws SQLException {
+        if (!isNormalized()) throw new IllegalStateException("Normalized storage is required");
+        var company = requireCurrentCompany();
+        if (hasCurrentSchema()) return applicationOwner.productExport(company.getId(), stock);
+        var products = getProducts().stream().sorted(java.util.Comparator.comparing(SSProduct::getNumber,
+                java.util.Comparator.nullsLast(String::compareTo))).toList();
+        return new NormalizedApplicationOwner.ProductExport(company, products, stock ? normalizedStock(products) : null);
     }
 
     /** Reads all-time stock for the supplied selected-company register without legacy cache access. */
@@ -843,10 +989,11 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Adds a supplier invoice to the selected company, committing in normalized mode. */
     public void addSupplierInvoice(SSSupplierInvoice invoice) throws SQLException {
         if (isNormalized()) {
-            invoice.setNumber(supplierInvoiceStore.nextSupplierInvoiceNumber(
-                    requireCurrentCompany().getId()));
-            supplierInvoiceStore.addSupplierInvoice(requireCurrentCompany().getId(), invoice);
-            connection.commit();
+            try {
+                selectApplicationYear().createPreparedSupplierInvoice(invoice);
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("SUPPLIER_INVOICE_INVALID", failure.getMessage(), failure);
+            }
             return;
         }
         database().addSupplierInvoice(invoice);
@@ -875,32 +1022,17 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Plans against the selected normalized company/year and commits only for create. */
     SSSupplierCreditInvoice normalizedSupplierCredit(int invoiceNumber, java.time.LocalDate date,
             java.math.BigDecimal amount, boolean persist) throws SQLException {
-        int company = requireCurrentCompany().getId();
-        var year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        // The CLI has only read selection data so far; start a fresh snapshot for the operation.
-        connection.rollback();
-        connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
-        var matches = supplierInvoiceStore.listSupplierInvoices(company).stream()
-                .filter(item -> Objects.equals(item.document().getNumber(), invoiceNumber)).toList();
-        if (matches.isEmpty()) {
-            throw new CliException("SUPPLIER_INVOICE_NOT_FOUND", "No supplier invoice has number " + invoiceNumber);
-        }
-        if (matches.size() != 1) throw new IllegalArgumentException("Original supplier invoice number is ambiguous");
-        var service = new NormalizedSupplierCreditCreation(connection, Clock.systemUTC());
-        var plan = service.plan(company, year.getId(), matches.getFirst().id(), date, amount);
-        if (!persist) {
-            connection.rollback();
-            return plan.credit();
-        }
-        var saved = service.create(plan);
+        var selection = selectApplicationYear();
+        var review = selection.previewSupplierCreditByNumber(invoiceNumber, date, amount)
+                .orElseThrow(() -> new CliException("SUPPLIER_INVOICE_NOT_FOUND", "No supplier invoice has number " + invoiceNumber));
+        if (!persist) return review.credit();
         try {
-            connection.commit();
+            return selection.createSupplierCredit(review);
         } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
             throw new CliException("SUPPLIER_CREDIT_COMMIT_UNKNOWN",
                     "Supplier credit commit outcome is unknown; inspect the database before retrying", failure);
         }
-        return saved.credit();
     }
 
     /** Returns the next supplier credit invoice number in legacy storage. */
@@ -923,22 +1055,12 @@ public final class BokfriRuntime implements AutoCloseable {
 
     /** Returns the number the next created outpayment receives in the active storage. */
     public int nextOutpaymentVoucherNumber() throws SQLException {
-        if (isNormalized()) {
-            return outpaymentStore.nextOutpaymentNumber(requireCurrentCompany().getId());
-        }
         return new org.fribok.bookkeeping.service.outpayment.OutpaymentService(database())
                 .nextNumber();
     }
 
-    /** Adds an outpayment to the selected company, committing in normalized mode. */
+    /** Adds an outpayment via the legacy runtime. */
     public void addOutpayment(SSOutpayment outpayment) throws SQLException {
-        if (isNormalized()) {
-            outpayment.setNumber(
-                    outpaymentStore.nextOutpaymentNumber(requireCurrentCompany().getId()));
-            outpaymentStore.addOutpayment(requireCurrentCompany().getId(), outpayment);
-            connection.commit();
-            return;
-        }
         database().addOutpayment(outpayment);
     }
 
@@ -1000,23 +1122,43 @@ public final class BokfriRuntime implements AutoCloseable {
                         database());
     }
 
+    org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan currentOpeningBalances(
+            SSNewAccountingYear year) throws SQLException {
+        if (!isNormalized() || !hasCurrentSchema()) return openingBalanceService().current(year);
+        return selectApplicationYear().currentOpeningBalances();
+    }
+
+    org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan prepareOpeningBalances(
+            SSNewAccountingYear year, java.util.Map<Integer, java.math.BigDecimal> values, boolean apply)
+            throws SQLException {
+        if (!isNormalized() || !hasCurrentSchema()) {
+            var service = openingBalanceService();
+            return apply ? service.replace(year, values) : service.validate(year, values);
+        }
+        var selection = selectApplicationYear();
+        return commitWithOutcome("OPENING_BALANCE_COMMIT_UNKNOWN", () -> selection.prepareOpeningBalances(values, apply));
+    }
+
+    org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan carryOpeningBalances(
+            SSNewAccountingYear from, SSNewAccountingYear to, boolean commit) throws SQLException {
+        if (!isNormalized() || !hasCurrentSchema()) {
+            return openingBalanceService().carryForward(from, to, commit);
+        }
+        normalizedStore.setCurrentYear(to);
+        var selection = selectApplicationYear();
+        return commitWithOutcome("OPENING_BALANCE_COMMIT_UNKNOWN",
+                () -> selection.carryOpeningBalances(from.getId(), commit));
+    }
+
     /** Atomically replaces the selected year and company dimensions from a detached SIE graph. */
     public void replaceSieYear(
             se.swedsoft.bookkeeping.importexport.sie.SSSIEImporter.ReplacementData replacement) throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Explicit replacement requires normalized storage");
         try {
-            normalizedStore.replaceAccountingYear(replacement.year());
-            registerStore.replaceDimensions(normalizedStore.getCurrentCompany().getId(), replacement.year().getId(),
-                    replacement.projects(), replacement.resultUnits());
-            connection.commit();
+            selectApplicationYear().replaceSieYear(replacement);
             normalizedStore.setCurrentYear(replacement.year());
-        } catch (SQLException | RuntimeException exception) {
-            try {
-                connection.rollback();
-            } catch (SQLException rollbackFailure) {
-                exception.addSuppressed(rollbackFailure);
-            }
-            throw exception;
+        } catch (SQLException failure) {
+            throw sieCommitFailure(failure);
         }
     }
 
@@ -1032,16 +1174,16 @@ public final class BokfriRuntime implements AutoCloseable {
     public void addSieVouchers(List<SSVoucher> vouchers) throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Batch import requires normalized storage");
         try {
-            for (SSVoucher voucher : vouchers) normalizedStore.addVoucher(voucher);
-            connection.commit();
-        } catch (SQLException | RuntimeException exception) {
-            try {
-                connection.rollback();
-            } catch (SQLException rollbackFailure) {
-                exception.addSuppressed(rollbackFailure);
-            }
-            throw exception;
+            selectApplicationYear().addSieVouchers(vouchers);
+        } catch (SQLException failure) {
+            throw sieCommitFailure(failure);
         }
+    }
+
+    private SQLException sieCommitFailure(SQLException failure) {
+        if (!applicationOwner.isBlocked()) return failure;
+        throw new CliException("SIE_IMPORT_COMMIT_UNKNOWN",
+                "SIE import commit outcome is unknown; inspect the database before retrying", failure);
     }
 
     /** Builds the explicit, hydrated context used by normalized SIE exports. */
@@ -1105,17 +1247,30 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getVoucherTemplates();
     }
 
-    /**
-     * Adds or replaces a voucher template of the selected company, committing in normalized
-     * mode, mirroring the legacy internal-commit contract of {@code SSDB.addVoucherTemplate}.
-     */
-    public void addVoucherTemplate(se.swedsoft.bookkeeping.data.SSVoucherTemplate template)
-            throws SQLException {
-        if (isNormalized()) {
-            normalizedStore.addVoucherTemplate(template);
-            connection.commit();
-            return;
+    NormalizedApplicationOwner.TemplateWorkbookResult importVoucherTemplates(
+            List<se.swedsoft.bookkeeping.data.SSVoucherTemplate> templates, boolean apply) throws SQLException {
+        var definitions = templates.stream().map(template -> {
+            var rows = new java.util.ArrayList<org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.TemplateRow>();
+            for (var row : template.getRows()) {
+                rows.add(new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.TemplateRow(
+                        rows.size(), row.getAccountNr(), row.getDebet() != null));
+            }
+            var modified = template.getLocalDateTime();
+            return new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template(
+                    template.getDescription(), template.getDescription(), modified == null ? null
+                            : org.fribok.bookkeeping.dataformat.LegacySwedishTimeResolver.resolve(modified).instant()
+                                    .atOffset(java.time.ZoneOffset.UTC), rows);
+        }).toList();
+        try {
+            return applicationOwner.importVoucherTemplates(requireCurrentCompany().getId(), definitions, apply);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("VOUCHER_TEMPLATE_IMPORT_COMMIT_UNKNOWN",
+                    "Voucher template import outcome is unknown; inspect the database before retrying", failure);
         }
+    }
+
+    public void addVoucherTemplate(se.swedsoft.bookkeeping.data.SSVoucherTemplate template) {
         database().addVoucherTemplate(template);
     }
 
@@ -1226,6 +1381,7 @@ public final class BokfriRuntime implements AutoCloseable {
             database.shutdown();
             return;
         }
+        if (applicationOwner != null) applicationOwner.close();
         if (connection != null) {
             // Discard uncommitted work, then shut the HSQLDB file database down cleanly.
             // Cleanup failures are intentionally swallowed here, matching the legacy

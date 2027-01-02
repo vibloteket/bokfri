@@ -19,6 +19,22 @@ import java.util.Objects;
 /** Reads the accounting core from a normalized catalog into the existing domain objects. */
 public final class NormalizedAccountingReader {
 
+    /** Returns the next positive voucher number without loading any voucher rows. */
+    public int nextVoucherNumber(Connection connection, int yearLegacyId) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                SELECT MAX(v.number) FROM accounting_year y
+                LEFT JOIN voucher v ON v.accounting_year_id=y.id WHERE y.legacy_id=? GROUP BY y.id
+                """)) {
+            query.setInt(1, yearLegacyId);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) throw new SQLException("Selected accounting year no longer exists");
+                int last = row.getInt(1);
+                if (last == Integer.MAX_VALUE) throw new SQLException("Voucher numbers exhausted in selected year");
+                return Math.max(0, last) + 1;
+            }
+        }
+    }
+
     public List<SSNewCompany> companies(Connection connection) throws SQLException {
         Objects.requireNonNull(connection, "connection");
         List<SSNewCompany> companies = new ArrayList<>();
@@ -48,7 +64,9 @@ public final class NormalizedAccountingReader {
                 companies.add(company);
             }
         }
+        boolean declarationSupported = CompanyDeclarationMetadata.available(connection);
         for (SSNewCompany company : companies) {
+            if (declarationSupported) CompanyDeclarationMetadata.read(connection, company.getId()).apply(company);
             readExportCompanyFields(connection, company);
         }
         return companies;
@@ -129,10 +147,13 @@ public final class NormalizedAccountingReader {
         }
         company.setStandardTexts(texts);
         try (var statement = connection.prepareStatement("SELECT c.contact_person,c.vat_period,"
-                + "cu.code,cu.description,cu.exchange_rate,p.name,p.description,u.name,u.description "
+                + "cu.code,cu.description,cu.exchange_rate,p.name,p.description,u.name,u.description, "
+                + "dt.name,dt.description,dw.name,dw.description,c.estimated_delivery "
                 + "FROM company c LEFT JOIN currency cu ON cu.code=c.currency_code "
                 + "LEFT JOIN payment_term p ON p.name=c.payment_term_name "
-                + "LEFT JOIN unit_definition u ON u.name=c.standard_unit_name WHERE c.legacy_id=?")) {
+                + "LEFT JOIN unit_definition u ON u.name=c.standard_unit_name "
+                + "LEFT JOIN delivery_term dt ON dt.name=c.delivery_term_name "
+                + "LEFT JOIN delivery_way dw ON dw.name=c.delivery_way_name WHERE c.legacy_id=?")) {
             statement.setInt(1, company.getId());
             try (ResultSet result = statement.executeQuery()) {
                 if (result.next()) {
@@ -152,6 +173,15 @@ public final class NormalizedAccountingReader {
                         company.setStandardUnit(new se.swedsoft.bookkeeping.data.common.SSUnit(
                                 result.getString(8), result.getString(9)));
                     }
+                    if (result.getString(10) != null) {
+                        company.setDeliveryTerm(new se.swedsoft.bookkeeping.data.common.SSDeliveryTerm(
+                                result.getString(10), result.getString(11)));
+                    }
+                    if (result.getString(12) != null) {
+                        company.setDeliveryWay(new se.swedsoft.bookkeeping.data.common.SSDeliveryWay(
+                                result.getString(12), result.getString(13)));
+                    }
+                    company.setEstimatedDelivery(result.getString(14));
                 }
             }
         }

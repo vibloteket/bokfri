@@ -79,15 +79,15 @@ class NormalizedAccountingWriterTest {
             voucher.setDescription("Uppdaterad");
             voucher.getRows().clear();
             voucher.addVoucherRow(new SSVoucherRow(sales, null, new BigDecimal("50.00")));
-            writer.updateVoucher(connection, 11, voucher);
+            assertThatThrownBy(() -> writer.updateVoucher(connection, 11, voucher))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("Posted vouchers");
+            assertThatThrownBy(() -> writer.deleteVoucher(connection, 11, 1))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("Posted vouchers");
             connection.commit();
             read = reader.vouchers(connection, 11).get(0);
-            assertThat(read.getDescription()).isEqualTo("Uppdaterad");
-            assertThat(read.getRows()).hasSize(1);
-
-            writer.deleteVoucher(connection, 11, 1);
-            connection.commit();
-            assertThat(reader.vouchers(connection, 11)).isEmpty();
+            assertThat(read.getDescription()).isEqualTo("Test");
+            assertThat(read.getRows()).hasSize(2);
+            assertThat(read.getRows().getFirst().getDebet()).isEqualByComparingTo("100.00");
 
             company.setName("Uppdaterat AB");
             writer.updateCompany(connection, company);
@@ -97,6 +97,34 @@ class NormalizedAccountingWriterTest {
             writer.deleteCompany(connection, 7);
             connection.commit();
             assertThat(reader.companies(connection)).isEmpty();
+        }
+    }
+
+    @Test
+    void numbersVouchersWithinTheSelectedYearAndRejectsExhaustion() throws Exception {
+        try (var connection = connection()) {
+            migrate(connection);
+            var reader = new NormalizedAccountingReader();
+            var writer = new NormalizedAccountingWriter(Clock.systemUTC());
+            var company = new SSNewCompany();
+            company.setId(7);
+            writer.addCompany(connection, company);
+            for (int id : new int[] {11, 12}) {
+                var year = new SSNewAccountingYear();
+                year.setId(id);
+                year.setLocalFrom(LocalDate.of(2026 + id - 11, 1, 1));
+                year.setLocalTo(LocalDate.of(2026 + id - 11, 12, 31));
+                writer.addAccountingYear(connection, 7, year);
+            }
+            assertThat(reader.nextVoucherNumber(connection, 11)).isEqualTo(1);
+            writer.addVoucher(connection, 11, new SSVoucher(41, LocalDate.of(2026, 1, 1)));
+            assertThat(reader.nextVoucherNumber(connection, 11)).isEqualTo(42);
+            assertThat(reader.nextVoucherNumber(connection, 12)).isEqualTo(1);
+            writer.addVoucher(connection, 11, new SSVoucher(Integer.MAX_VALUE, LocalDate.of(2026, 1, 2)));
+            assertThatThrownBy(() -> reader.nextVoucherNumber(connection, 11))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("exhausted");
+            assertThatThrownBy(() -> reader.nextVoucherNumber(connection, 99))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("no longer exists");
         }
     }
 

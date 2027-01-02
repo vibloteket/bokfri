@@ -48,6 +48,38 @@ class NormalizedApplicationVatSettlementSourceReviewTest {
     }
 
     @Test
+    void onlyVerifiedApprovalsCoverDatesAndAnyKnownOverlapRemainsBlocking() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner()) {
+            prepared(f, owner);
+            var selection = owner.select(71, 11);
+            var reports = selection.reports();
+            var period = new org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period(FROM, TO);
+            var id = selection.recordVatEvidence(selection.reviewVatEvidence(), "Recorder", "Archive",
+                    List.of(period), List.of()).id();
+            var unapproved = reports.vatSettlementReview(FROM, TO);
+            assertFalse(reports.inspectApprovedVatHistory(unapproved).findings().isEmpty());
+            assertTrue(reports.inspectVatHistoryScenario(unapproved, List.of(id)).findings().isEmpty());
+
+            selection.approveVatEvidence(selection.reviewVatEvidence(), id, "Reviewer");
+            assertEquals(CHANGED, reports.checkVatSettlementSources(unapproved));
+            assertFalse(reports.inspectApprovedVatHistory(unapproved).findings().isEmpty());
+            var approved = reports.vatSettlementReview(FROM, TO);
+            assertTrue(reports.inspectApprovedVatHistory(approved).findings().isEmpty());
+
+            selection.recordVatEvidence(selection.reviewVatEvidence(), "Recorder", "Prior settlement",
+                    List.of(), List.of(period));
+            var blocked = reports.inspectApprovedVatHistory(reports.vatSettlementReview(FROM, TO));
+            assertEquals(List.of(id), blocked.assumedEvidenceIds());
+            assertEquals(List.of(new org.fribok.bookkeeping.service.vat.VatSettlementHistory.Finding(
+                    org.fribok.bookkeeping.service.vat.VatSettlementHistory.Kind.KNOWN_SETTLEMENT_OVERLAP, period)), blocked.findings());
+
+            sql(f, "UPDATE vat_history_evidence SET evidence_reference='Changed' WHERE id=" + id);
+            assertThrows(SQLException.class, () -> reports.checkVatSettlementSources(approved));
+            assertThrows(SQLException.class, () -> reports.vatSettlementReview(FROM, TO));
+        }
+    }
+
+    @Test
     void evidenceReadUsesLeaseWithoutHydratingVouchersOrCommittingTest() throws Exception {
         try (var f = new Fixture();
                 var observed = new Observed(f);
@@ -164,10 +196,11 @@ class NormalizedApplicationVatSettlementSourceReviewTest {
                 assertThrows(
                         UnsupportedOperationException.class, () -> review.preview().rows().clear());
                 assertEquals(
-                        List.of("preview"),
+                        List.of("preview", "reviewId"),
                         Arrays.stream(review.getClass().getDeclaredMethods())
                                 .filter(m -> java.lang.reflect.Modifier.isPublic(m.getModifiers()))
                                 .map(m -> m.getName())
+                                .sorted()
                                 .toList());
             }
         }

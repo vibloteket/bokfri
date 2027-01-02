@@ -242,8 +242,9 @@ public class SSBalanceCalculator {
                         ? iRow.getAccount()
                         : iRow.getAccount(pAccounts);
 
-                // Skip the row is crossed or invalid
-                if (!iRow.isValid() || iRow.isCrossed()) {
+                // Reuse the resolved account; isValid() would consult legacy SSDB again.
+                if (iRowAccount == null || (iRow.getDebet() == null && iRow.getCredit() == null)
+                        || iRow.isCrossed()) {
                     continue;
                 }
 

@@ -100,8 +100,12 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
     private final JTextField from = new JTextField();
     private final JTextField to = new JTextField();
     private final JButton load = new JButton(text("load"));
+    private final JButton suggestVatDates = new JButton(text("vatsuggest"));
     private final JButton generate = new JButton(text("generate"));
     private final JButton recheckSources = new JButton(text("checksources"));
+    private final JButton postVat = new JButton(text("vatpost"));
+    private final JButton approveEvidence = new JButton(text("vatevidenceapprove"));
+    private final JButton recordEvidence = new JButton(text("vatevidencerecord"));
     private final JButton historyScenario = new JButton(text("vathistoryscenario"));
     private final JButton export = new JButton(text("exportpdf"));
     private final JButton loadOwnTitle = new JButton(text("ownloadtitle"));
@@ -180,8 +184,12 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         from.setName("financial-report-from");
         to.setName("financial-report-to");
         load.setName("financial-report-load");
+        suggestVatDates.setName("financial-report-suggest-vat-dates");
         generate.setName("financial-report-generate");
         recheckSources.setName("financial-report-check-sources");
+        postVat.setName("financial-report-post-vat");
+        approveEvidence.setName("financial-report-approve-evidence");
+        recordEvidence.setName("financial-report-record-evidence");
         historyScenario.setName("financial-report-history-scenario");
         export.setName("financial-report-export-pdf");
         loadOwnTitle.setName("financial-report-own-load-title");
@@ -225,8 +233,12 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         JPanel actions = new JPanel();
         actions.add(load);
         actions.add(generate);
+        actions.add(suggestVatDates);
         actions.add(recheckSources);
         actions.add(historyScenario);
+        actions.add(recordEvidence);
+        actions.add(approveEvidence);
+        actions.add(postVat);
         actions.add(export);
         actions.add(exportOwnLayout);
         ownTitleActions.add(loadOwnTitle);
@@ -269,8 +281,12 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         from.getDocument().addDocumentListener(edits);
         to.getDocument().addDocumentListener(edits);
         load.addActionListener(e -> load());
+        suggestVatDates.addActionListener(e -> suggestVatDates());
         generate.addActionListener(e -> generate());
         recheckSources.addActionListener(e -> checkSources());
+        postVat.addActionListener(e -> postVat());
+        approveEvidence.addActionListener(e -> approveEvidence());
+        recordEvidence.addActionListener(e -> recordEvidence());
         historyScenario.addActionListener(e -> historyScenario());
         export.addActionListener(e -> exportSnapshot(false));
         exportOwnLayout.addActionListener(e -> exportSnapshot(true));
@@ -361,6 +377,24 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         clearOwnTitle();
         if (!closed && !busy) status.setText(text("instructions"));
         controls();
+    }
+
+    private static boolean isVat(Kind kind) {
+        return kind == Kind.VAT || kind == Kind.VAT_DECLARATION || kind == Kind.VAT_SETTLEMENT_PREVIEW;
+    }
+
+    private void suggestVatDates() {
+        if (!available() || !isVat(selectedKind())) return;
+        run(selection::suggestVatDates, suggestion -> {
+            if (suggestion.isEmpty()) {
+                status.setText(text("vatsuggestnone"));
+                return;
+            }
+            var dates = suggestion.orElseThrow();
+            from.setText(dates.from().toString());
+            to.setText(dates.to().toString());
+            status.setText(text("instructions"));
+        }, false);
     }
 
     private void load() {
@@ -863,6 +897,124 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                 + scope.maximumVoucher();
     }
 
+    private void postVat() {
+        if (!available() || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW || sourceReview == null) return;
+        var lease = selection;
+        var review = sourceReview;
+        var proposal = review.preview();
+        var actor = new JTextField(24);
+        actor.setName("vat-post-actor");
+        var message = new Object[] {text("vatpostwarning"),
+                proposal.scope().companyName() + " / " + proposal.scope().year(),
+                proposal.report().from() + " – " + proposal.report().to(),
+                text("vatevidenceactor"), actor};
+        if (JOptionPane.showConfirmDialog(this, message, text("vatpost"), JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION
+                || !available() || selection != lease || sourceReview != review) return;
+        String postedBy = actor.getText();
+        if (postedBy.isBlank()) {
+            status.setText(text("vatpostinvalid"));
+            return;
+        }
+        run(() -> lease.postVatSettlement(review, postedBy), number -> {
+            clear();
+            status.setText(text("vatposted") + " " + number);
+            firePropertyChange("voucherPosted", null, lease);
+        }, false);
+    }
+
+    private void approveEvidence() {
+        if (!available() || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW || sourceReview == null) return;
+        var lease = selection;
+        var proposal = sourceReview;
+        run(lease::reviewVatEvidence, review -> showApprovalForm(lease, proposal, review), false);
+    }
+
+    private void showApprovalForm(Selection lease, NormalizedFinancialReports.VatSettlementReview proposal,
+            Selection.VatEvidenceReview review) {
+        var claims = review.history().evidence().stream()
+                .filter(claim -> !claim.claimedCoverage().isEmpty() || !claim.knownSettlements().isEmpty())
+                .toList();
+        if (claims.isEmpty()) {
+            status.setText(text("vatevidenceempty"));
+            return;
+        }
+        var choices = new JComboBox<>(claims.stream().map(claim -> "#" + claim.id()).toArray(String[]::new));
+        choices.setName("vat-approval-claim");
+        choices.setSelectedIndex(-1);
+        var details = new JTextArea(8, 48);
+        details.setEditable(false);
+        details.setLineWrap(true);
+        details.setWrapStyleWord(true);
+        choices.addActionListener(event -> {
+            int index = choices.getSelectedIndex();
+            if (index < 0) return;
+            var claim = claims.get(index);
+            details.setText(claim.recordedAt() + " | " + raw(claim.recordedBy()) + "\n" + raw(claim.reference())
+                    + "\n" + text("vathistorycoverage") + " " + claim.claimedCoverage()
+                    + "\n" + text("vathistoryknown") + " " + claim.knownSettlements());
+            details.setCaretPosition(0);
+        });
+        var actor = new JTextField(24);
+        actor.setName("vat-approval-actor");
+        if (JOptionPane.showConfirmDialog(this, new Object[] {text("vatevidenceapprovalwarning"), choices,
+                new JScrollPane(details), text("vatevidenceactor"), actor}, text("vatevidenceapprove"),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            status.setText(text("generated"));
+            return;
+        }
+        if (!available() || selection != lease || sourceReview != proposal) return;
+        if (choices.getSelectedIndex() < 0 || actor.getText().isBlank()) {
+            status.setText(text("vatevidenceapprovalinvalid"));
+            return;
+        }
+        long id = claims.get(choices.getSelectedIndex()).id();
+        String approvedBy = actor.getText();
+        run(() -> lease.approveVatEvidence(review, id, approvedBy), approval -> {
+            clear();
+            status.setText(text("vatevidenceapproved") + " #" + approval.evidenceId());
+        }, false);
+    }
+
+    private void recordEvidence() {
+        if (!available() || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW || sourceReview == null) return;
+        var lease = selection;
+        var proposal = sourceReview.preview();
+        run(lease::reviewVatEvidence, review -> showEvidenceForm(lease, proposal, review), false);
+    }
+
+    private void showEvidenceForm(Selection lease, NormalizedFinancialReports.VatSettlementPreview proposal,
+            Selection.VatEvidenceReview review) {
+        var actor = new JTextField(24);
+        actor.setName("vat-evidence-actor");
+        var reference = new JTextField(24);
+        reference.setName("vat-evidence-reference");
+        var covered = new JCheckBox(text("vathistorycoverage"));
+        covered.setName("vat-evidence-coverage");
+        var settled = new JCheckBox(text("vathistoryknown"));
+        settled.setName("vat-evidence-settled");
+        var period = new VatSettlementHistory.Period(proposal.report().from(), proposal.report().to());
+        var form = new Object[] {text("vatevidencenotapproval"), period.first() + " – " + period.last(),
+                text("vatevidenceactor"), actor, text("vatevidencereference"), reference, covered, settled};
+        if (JOptionPane.showConfirmDialog(this, form, text("vatevidencerecord"), JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            status.setText(text("generated"));
+            return;
+        }
+        if (!available() || selection != lease || sourceReview == null || sourceReview.preview() != proposal) return;
+        if (actor.getText().isBlank() || reference.getText().isBlank() || !covered.isSelected() && !settled.isSelected()) {
+            status.setText(text("vatevidenceinvalid"));
+            return;
+        }
+        var coverage = covered.isSelected() ? java.util.List.of(period) : java.util.List.<VatSettlementHistory.Period>of();
+        var known = settled.isSelected() ? java.util.List.of(period) : java.util.List.<VatSettlementHistory.Period>of();
+        String recordedBy = actor.getText(), source = reference.getText();
+        run(() -> lease.recordVatEvidence(review, recordedBy, source, coverage, known), stored -> {
+            clear();
+            status.setText(text("vatevidencesaved") + " #" + stored.id());
+        }, false);
+    }
+
     /** Explicit hypothetical history only: no acceptance, posting, SQL read or PDF mutation. */
     private void historyScenario() {
         if (!available() || selectedKind() != Kind.VAT_SETTLEMENT_PREVIEW || sourceReview == null) {
@@ -1074,6 +1226,8 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
         boolean enabled = available();
         Kind selected = selectedKind();
         kind.setEnabled(enabled);
+        suggestVatDates.setVisible(isVat(selected));
+        suggestVatDates.setEnabled(enabled && isVat(selected));
         export.setEnabled(enabled && displayedSnapshot != null);
         exportOwnLayout.setVisible(selected == Kind.OWN);
         exportOwnLayout.setEnabled(enabled && selected == Kind.OWN && ownLayoutSnapshot != null);
@@ -1082,6 +1236,12 @@ public final class NormalizedFinancialReportsPanel extends JPanel implements Aut
                         && selected == Kind.VAT_SETTLEMENT_PREVIEW
                         && sourceReview != null
                         && displayedSnapshot != null);
+        postVat.setVisible(selected == Kind.VAT_SETTLEMENT_PREVIEW);
+        postVat.setEnabled(enabled && selected == Kind.VAT_SETTLEMENT_PREVIEW && sourceReview != null);
+        approveEvidence.setVisible(selected == Kind.VAT_SETTLEMENT_PREVIEW);
+        approveEvidence.setEnabled(enabled && selected == Kind.VAT_SETTLEMENT_PREVIEW && sourceReview != null);
+        recordEvidence.setVisible(selected == Kind.VAT_SETTLEMENT_PREVIEW);
+        recordEvidence.setEnabled(enabled && selected == Kind.VAT_SETTLEMENT_PREVIEW && sourceReview != null);
         historyScenario.setEnabled(
                 enabled && selected == Kind.VAT_SETTLEMENT_PREVIEW
                         && sourceReview != null && displayedSnapshot != null);

@@ -7,6 +7,7 @@ import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Year;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentView;
 import org.fribok.bookkeeping.gui.supplierinvoice.SupplierDocumentView;
 
+import se.swedsoft.bookkeeping.gui.util.GuiNumbers;
 import se.swedsoft.bookkeeping.gui.util.SSBundle;
 
 import java.awt.BorderLayout;
@@ -21,6 +22,7 @@ import java.util.concurrent.ExecutionException;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import se.swedsoft.bookkeeping.gui.company.pages.CompanyIdentityChoices;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -64,7 +66,22 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea context = area();
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JButton deliveryDefaults = new JButton(text("deliverydefaults"));
+    private final JButton paymentDefaults = new JButton(text("paymentdefaults"));
+    private final JButton vatRates = new JButton(text("vatrates"));
+    private final JButton vatPeriod = new JButton(text("vatperiod"));
+    private final JButton paymentAccounts = new JButton(text("paymentaccounts"));
+    private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
+    private final JButton companyIdentity = new JButton(text("companyidentity"));
+    private final JButton declaration = new JButton(text("declaration"));
+    private final JButton registration = new JButton(text("registration"));
+    private final JButton rounding = new JButton(text("rounding"));
+    private final JButton measurementUnits = new JButton(text("measurementunits"));
+    private final JButton paymentDetails = new JButton(text("paymentdetails"));
+    private final JButton standardText = new JButton(SSBundle.getBundle().getString("companyframe.pages.standardtexts"));
+    private final JButton yearEndLock = new JButton(text("yearendlock"));
+    private final JButton postingLock = new JButton(text("postinglock"));
     private final JButton yearDates = new JButton(text("yeardates"));
     private final JButton deleteYear = new JButton(text("yeardelete"));
     private final JButton deleteCompany = new JButton(text("companydelete"));
@@ -180,8 +197,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         yearCreation.addPropertyChangeListener("busy", event -> controls());
         companyCreation.addPropertyChangeListener("busy", event -> controls());
         vouchers.addPropertyChangeListener("busy", event -> controls());
+        vouchers.addPropertyChangeListener("voucherPosted", event -> invalidateVoucherRegister(event.getNewValue()));
+        voucherReversal.addPropertyChangeListener("voucherPosted", event -> invalidateVoucherRegister(event.getNewValue()));
         voucherRegister.addPropertyChangeListener("busy", event -> controls());
         voucherReversal.addPropertyChangeListener("busy", event -> controls());
+        reports.addPropertyChangeListener("voucherPosted", event -> invalidateVoucherRegister(event.getNewValue()));
         reports.addPropertyChangeListener("busy", event -> {
             checkHealth();
             controls();
@@ -191,6 +211,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         accounts.addPropertyChangeListener("busy", event -> controls());
         planCatalogue.addPropertyChangeListener("busy", event -> controls());
         paymentJournals.addPropertyChangeListener("busy", event -> controls());
+        paymentJournals.addPropertyChangeListener("voucherPosted", event -> invalidateVoucherRegister(event.getNewValue()));
         accountingDefinitions.addPropertyChangeListener("busy", event -> controls());
         supplierContacts.addPropertyChangeListener("busy", event -> {
             if (application.isBlocked()) checkHealth();
@@ -227,10 +248,55 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         var actions = new JPanel();
         actions.add(createInvoice);
         actions.add(companyContact);
+        actions.add(companyIdentity);
+        companyIdentity.setName("workspace-company-identity");
+        companyIdentity.addActionListener(event -> editCompanyIdentity());
+        actions.add(declaration);
+        declaration.setName("workspace-company-declaration");
+        declaration.addActionListener(event -> editCompanyDeclaration());
+        actions.add(registration);
+        registration.setName("workspace-company-registration");
+        registration.addActionListener(event -> editCompanyRegistration());
+        actions.add(rounding);
+        rounding.setName("workspace-company-rounding");
+        rounding.addActionListener(event -> editCompanyRounding());
+        actions.add(measurementUnits);
+        measurementUnits.setName("workspace-measurement-units");
+        measurementUnits.addActionListener(event -> editCompanyMeasurementUnits());
+        actions.add(paymentDetails);
+        paymentDetails.setName("workspace-company-payment-details");
+        paymentDetails.addActionListener(event -> editCompanyPaymentDetails());
+        actions.add(standardText);
+        standardText.setName("workspace-standard-text");
+        standardText.addActionListener(event -> editStandardText());
+        actions.add(paymentAccounts);
+        paymentAccounts.setName("workspace-payment-accounts");
+        paymentAccounts.addActionListener(event -> editPaymentAccounts());
+        actions.add(inputVatDefault);
+        inputVatDefault.setName("workspace-input-vat-default");
+        inputVatDefault.addActionListener(event -> editInputVatDefault());
+        actions.add(deliveryDefaults);
+        deliveryDefaults.setName("workspace-delivery-defaults");
+        deliveryDefaults.addActionListener(event -> editCompanyDeliveryDefaults());
+        actions.add(paymentDefaults);
+        paymentDefaults.setName("workspace-payment-defaults");
+        paymentDefaults.addActionListener(event -> editCompanyPaymentDefaults());
+        actions.add(vatRates);
+        vatRates.setName("workspace-vat-rates");
+        vatRates.addActionListener(event -> editCompanyVatRates());
+        actions.add(vatPeriod);
+        vatPeriod.setName("workspace-vat-period");
+        vatPeriod.addActionListener(event -> editVatPeriod());
         actions.add(deleteCompany);
         deleteCompany.setName("workspace-company-delete");
         deleteCompany.addActionListener(event -> deleteCompany());
         actions.add(yearDates);
+        actions.add(yearEndLock);
+        yearEndLock.setName("workspace-year-end-lock");
+        yearEndLock.addActionListener(event -> lockReconciledYear());
+        actions.add(postingLock);
+        postingLock.setName("workspace-posting-lock");
+        postingLock.addActionListener(event -> advancePostingLock());
         actions.add(deleteYear);
         deleteYear.setName("workspace-year-delete");
         deleteYear.addActionListener(event -> deleteYear());
@@ -651,12 +717,19 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     if (!available() || !lease.isActive()) return;
                     var current = reviewed.contact();
                     var address = current.postalAddress();
+                    var delivery = current.deliveryAddress();
                     String[] keys = {"contactperson", "contactphone", "contactemail", "contactwebsite",
-                        "postalname", "postalline1", "postalline2", "postalcode", "postalcity", "postalcountry"};
+                        "postalname", "postalline1", "postalline2", "postalcode", "postalcity", "postalcountry",
+                        "deliveryname", "deliveryline1", "deliveryline2", "deliverycode", "deliverycity", "deliverycountry",
+                        "contactphone2", "contactfax"};
                     String[] values = {current.person(), current.phone(), current.email(), current.website(),
                         address == null ? null : address.name(), address == null ? null : address.line1(),
                         address == null ? null : address.line2(), address == null ? null : address.postalCode(),
-                        address == null ? null : address.city(), address == null ? null : address.country()};
+                        address == null ? null : address.city(), address == null ? null : address.country(),
+                        delivery == null ? null : delivery.name(), delivery == null ? null : delivery.line1(),
+                        delivery == null ? null : delivery.line2(), delivery == null ? null : delivery.postalCode(),
+                        delivery == null ? null : delivery.city(), delivery == null ? null : delivery.country(),
+                        current.phone2(), current.fax()};
                     var fields = new JPanel(new GridLayout(keys.length, 2));
                     var inputs = new javax.swing.JTextField[keys.length];
                     for (int i = 0; i < inputs.length; i++) {
@@ -669,13 +742,20 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                     if (javax.swing.JOptionPane.showConfirmDialog(NormalizedDocumentWorkspace.this, fields,
                             text("contactedit"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
                             || selected != lease || !available()) return;
-                    boolean addressChanged = java.util.stream.IntStream.range(4, inputs.length)
+                    boolean addressChanged = java.util.stream.IntStream.range(4, 10)
                             .anyMatch(i -> !java.util.Objects.toString(values[i], "").equals(inputs[i].getText()));
                     var postal = addressChanged ? new Selection.CompanyPostalAddress(inputs[4].getText(),
                             inputs[5].getText(), inputs[6].getText(), inputs[7].getText(), inputs[8].getText(),
                             inputs[9].getText()) : address;
+                    boolean deliveryChanged = java.util.stream.IntStream.range(10, 16)
+                            .anyMatch(i -> !Objects.toString(values[i], "").equals(inputs[i].getText()));
+                    var nextDelivery = deliveryChanged ? new Selection.CompanyPostalAddress(inputs[10].getText(),
+                            inputs[11].getText(), inputs[12].getText(), inputs[13].getText(), inputs[14].getText(),
+                            inputs[15].getText()) : delivery;
                     var proposal = new Selection.CompanyContact(inputs[0].getText(), inputs[1].getText(),
-                            inputs[2].getText(), inputs[3].getText(), postal);
+                            inputs[2].getText(), inputs[3].getText(), postal, nextDelivery,
+                            Objects.toString(values[16], "").equals(inputs[16].getText()) ? values[16] : inputs[16].getText(),
+                            Objects.toString(values[17], "").equals(inputs[17].getText()) ? values[17] : inputs[17].getText());
                     saveCompanyContact(lease, reviewed, proposal);
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();
@@ -710,6 +790,472 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 controls();
             }
         }.execute();
+    }
+
+    private void editPaymentAccounts() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "inputvatfailed", lease::paymentAccountDefaults, review -> {
+            var choices = review.accounts().stream().map(a -> a.number()).toArray(Integer[]::new);
+            var incoming = new JComboBox<>(choices);
+            var outgoing = new JComboBox<>(choices);
+            incoming.setSelectedIndex(-1);
+            outgoing.setSelectedIndex(-1);
+            if (javax.swing.JOptionPane.showConfirmDialog(this,
+                    new Object[] {text("paymentaccountshelp"),
+                            text("paymentaccountin") + " " + review.incoming(), incoming,
+                            text("paymentaccountout") + " " + review.outgoing(), outgoing},
+                    text("paymentaccounts"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !available() || selected != lease) return;
+            var in = (Integer) incoming.getSelectedItem();
+            var out = (Integer) outgoing.getSelectedItem();
+            if (in == null && out == null) return;
+            settingsTask(lease, "inputvatfailed", () -> { lease.savePaymentAccountDefaults(review, in, out); return true; },
+                    saved -> status.setText(text("paymentaccountssaved")));
+        });
+    }
+
+    private void editInputVatDefault() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "inputvatfailed", lease::inputVatDefault, review -> {
+            var choices = review.accounts().stream().map(a -> a.number()).toArray(Integer[]::new);
+            if (choices.length == 0) {
+                status.setText(text("inputvatnone"));
+                return;
+            }
+            var picker = new JComboBox<>(choices);
+            picker.setSelectedIndex(-1);
+            if (javax.swing.JOptionPane.showConfirmDialog(this,
+                    new Object[] {text("inputvatcurrent") + " " + review.current(), text("inputvatnew"), picker},
+                    text("inputvatdefault"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !(picker.getSelectedItem() instanceof Integer number) || !available() || selected != lease) return;
+            settingsTask(lease, "inputvatfailed", () -> { lease.saveInputVatDefault(review, number); return number; },
+                    saved -> status.setText(text("inputvatsaved") + " " + saved));
+        });
+    }
+
+    private void editCompanyIdentity() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "companyidentityfailed", lease::companyIdentity, review -> {
+            var old = review.identity();
+            var values = new String[] { old.name(), old.corporateId(), old.vatNumber() };
+            var keys = new String[] { "name", "registrationnumber", "vatregistrationnumber" };
+            var fields = new JPanel(new GridLayout(keys.length, 2));
+            var inputs = new javax.swing.JTextField[keys.length];
+            for (int i = 0; i < keys.length; i++) {
+                var label = new JLabel(SSBundle.getBundle().getString("companypanel.basic." + keys[i]));
+                inputs[i] = new javax.swing.JTextField(values[i], 24);
+                inputs[i].setEditable(review.editable());
+                label.setLabelFor(inputs[i]);
+                fields.add(label);
+                fields.add(inputs[i]);
+            }
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("companyidentityhelp"), fields},
+                    companyIdentity.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available() || !review.editable()) return;
+            for (int i = 0; i < values.length; i++) {
+                if (!Objects.toString(values[i], "").equals(inputs[i].getText())) values[i] = inputs[i].getText();
+            }
+            var next = new Selection.CompanyIdentity(values[0], values[1], values[2]);
+            if (next.equals(old)) return;
+            settingsTask(lease, "companyidentityfailed", () -> {
+                lease.saveCompanyIdentity(review, next);
+                return true;
+            }, saved -> {
+                if (!lease.isActive()) {
+                    selected = null;
+                    context.setText(text("unselected"));
+                    reload(lease.company().id());
+                }
+            }, true);
+        });
+    }
+
+    private void editCompanyDeclaration() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "declarationfailed", lease::companyDeclaration, review -> {
+            var old = review.preferences();
+            var form = new JComboBox<CompanyIdentityChoices.Choice>();
+            var type = new JComboBox<CompanyIdentityChoices.Choice>();
+            CompanyIdentityChoices.load(form, true, old.legalForm());
+            CompanyIdentityChoices.load(type, false, old.manualType());
+            var bundle = SSBundle.getBundle();
+            var formLabel = new JLabel(bundle.getString("companypanel.identity.form"));
+            var typeLabel = new JLabel(bundle.getString("companypanel.identity.declaration"));
+            formLabel.setLabelFor(form);
+            typeLabel.setLabelFor(type);
+            var recommended = new javax.swing.JCheckBox(bundle.getString("companypanel.identity.use_recommended"), old.recommended());
+            type.setEnabled(!recommended.isSelected());
+            recommended.addActionListener(event -> type.setEnabled(!recommended.isSelected()));
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("declarationhelp"),
+                    formLabel, form, typeLabel, type, recommended}, declaration.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            var next = new Selection.DeclarationPreferences(
+                    CompanyIdentityChoices.selectedId(form),
+                    CompanyIdentityChoices.selectedId(type), recommended.isSelected());
+            if (next.equals(old)) return;
+            settingsTask(lease, "declarationfailed", () -> {
+                lease.saveCompanyDeclaration(review, next);
+                return next;
+            }, saved -> status.setText(text("declarationsaved")));
+        });
+    }
+
+    private void editCompanyRegistration() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "registrationfailed", lease::companyRegistration, review -> {
+            var current = review.registration();
+            var bundle = SSBundle.getBundle();
+            var residence = new javax.swing.JTextField(current.residence(), 26);
+            var label = new JLabel(bundle.getString("companypanel.basic.residence"));
+            label.setLabelFor(residence);
+            var registered = new javax.swing.JCheckBox(bundle.getString("companypanel.basic.taxregistered"),
+                    current.taxRegistered());
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {label, residence, registered},
+                    registration.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            String value = Objects.toString(current.residence(), "").equals(residence.getText())
+                    ? current.residence() : residence.getText();
+            var next = new Selection.CompanyRegistration(value, registered.isSelected());
+            if (next.equals(current)) return;
+            settingsTask(lease, "registrationfailed", () -> {
+                lease.saveCompanyRegistration(review, next);
+                return next;
+            }, saved -> status.setText(text("registrationsaved")));
+        });
+    }
+
+    private void editCompanyRounding() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "roundingfailed", lease::companyRounding, review -> {
+            if (!review.editable()) {
+                status.setText(text("roundinglocked"));
+                return;
+            }
+            var disable = new javax.swing.JCheckBox(text("roundingoff"), review.roundingOff());
+            if (javax.swing.JOptionPane.showConfirmDialog(this, disable, rounding.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available() || disable.isSelected() == review.roundingOff()) return;
+            boolean proposed = disable.isSelected();
+            settingsTask(lease, "roundingfailed", () -> {
+                lease.saveCompanyRounding(review, proposed);
+                return proposed;
+            }, saved -> status.setText(text("roundingsaved")));
+        });
+    }
+
+    private void editCompanyMeasurementUnits() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "measurementunitsfailed", lease::companyMeasurementUnits, review -> {
+            var old = review.units();
+            var weight = new javax.swing.JTextField(old.weight(), 24);
+            var volume = new javax.swing.JTextField(old.volume(), 24);
+            weight.setEditable(old.weightEditable());
+            volume.setEditable(old.volumeEditable());
+            var bundle = SSBundle.getBundle();
+            var weightLabel = new JLabel(bundle.getString("companyframe.weightunit"));
+            var volumeLabel = new JLabel(bundle.getString("companyframe.volumeunit"));
+            weightLabel.setLabelFor(weight);
+            volumeLabel.setLabelFor(volume);
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("measurementunitshelp"),
+                    weightLabel, weight, volumeLabel, volume}, measurementUnits.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            String nextWeight = Objects.toString(old.weight(), "").equals(weight.getText()) ? old.weight() : weight.getText();
+            String nextVolume = Objects.toString(old.volume(), "").equals(volume.getText()) ? old.volume() : volume.getText();
+            if (Objects.equals(old.weight(), nextWeight) && Objects.equals(old.volume(), nextVolume)) return;
+            settingsTask(lease, "measurementunitsfailed", () -> {
+                lease.saveCompanyMeasurementUnits(review, nextWeight, nextVolume);
+                return true;
+            }, saved -> status.setText(text("measurementunitssaved")));
+        });
+    }
+
+    private void editCompanyPaymentDetails() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "paymentdetailsfailed", lease::companyPaymentDetails, review -> {
+            var current = review.details();
+            String[] keys = {"bank", "bankaccount", "plusaccount", "iban", "swiftcode"};
+            String[] values = {current.bank(), current.bankgiro(), current.plusgiro(), current.iban(), current.bic()};
+            var fields = new JPanel(new GridLayout(keys.length, 2));
+            var inputs = new javax.swing.JTextField[keys.length];
+            for (int i = 0; i < keys.length; i++) {
+                var label = new JLabel(SSBundle.getBundle().getString("companypanel.bank." + keys[i]));
+                inputs[i] = new javax.swing.JTextField(values[i], 26);
+                label.setLabelFor(inputs[i]);
+                fields.add(label);
+                fields.add(inputs[i]);
+            }
+            if (javax.swing.JOptionPane.showConfirmDialog(this, fields, paymentDetails.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            for (int i = 0; i < values.length; i++) {
+                if (!Objects.toString(values[i], "").equals(inputs[i].getText())) values[i] = inputs[i].getText();
+            }
+            var next = new Selection.CompanyPaymentDetails(values[0], values[1], values[2], values[3], values[4]);
+            if (next.equals(current)) return;
+            settingsTask(lease, "paymentdetailsfailed", () -> {
+                lease.saveCompanyPaymentDetails(review, next);
+                return next;
+            }, saved -> status.setText(text("paymentdetailssaved")));
+        });
+    }
+
+    private void editStandardText() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "standardtextfailed", lease::standardTexts, review -> {
+            var kinds = se.swedsoft.bookkeeping.data.SSStandardText.values();
+            var labels = java.util.Arrays.stream(kinds).map(kind -> SSBundle.getBundle()
+                    .getString("companypanel.standardtext." + (kind.ordinal() + 1))).toArray(String[]::new);
+            var picker = new JComboBox<>(labels);
+            var editor = new JTextArea(8, 40);
+            editor.setLineWrap(true);
+            editor.setWrapStyleWord(true);
+            Runnable load = () -> editor.setText(review.texts().get(kinds[picker.getSelectedIndex()]));
+            picker.addActionListener(event -> load.run());
+            load.run();
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {picker, new javax.swing.JScrollPane(editor)},
+                    standardText.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            var kind = kinds[picker.getSelectedIndex()];
+            var value = editor.getText();
+            if (Objects.toString(review.texts().get(kind), "").equals(value)) return;
+            settingsTask(lease, "standardtextfailed", () -> { lease.saveStandardText(review, kind, value); return kind; },
+                    saved -> status.setText(text("standardtextsaved")));
+        });
+    }
+
+    private void editCompanyDeliveryDefaults() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "deliverydefaultsfailed", lease::companyDeliveryDefaults, review -> {
+            var old = review.defaults();
+            var terms = deliveryChoice(review.terms(), old.term());
+            var methods = deliveryChoice(review.methods(), old.method());
+            var paymentTerms = deliveryChoice(review.paymentTerms(), old.paymentTerm());
+            var units = deliveryChoice(review.units(), old.unit());
+            var estimate = new javax.swing.JTextField(old.estimate(), 24);
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("deliverydefaultshelp"),
+                    text("deliverydefaultsterm"), terms, text("deliverydefaultsmethod"), methods,
+                    text("deliverydefaultsestimate"), estimate, text("deliverydefaultspaymentterm"), paymentTerms,
+                    text("deliverydefaultsunit"), units}, deliveryDefaults.getText(),
+                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            var next = new Selection.CompanyDeliveryDefaults(
+                    lookupChoice(terms, review.terms()), lookupChoice(methods, review.methods()),
+                    Objects.toString(old.estimate(), "").equals(estimate.getText()) ? old.estimate() : estimate.getText(),
+                    lookupChoice(paymentTerms, review.paymentTerms()), lookupChoice(units, review.units()));
+            if (next.equals(old)) return;
+            settingsTask(lease, "deliverydefaultsfailed", () -> {
+                lease.saveCompanyDeliveryDefaults(review, next);
+                return next;
+            }, saved -> status.setText(text("deliverydefaultssaved")));
+        });
+    }
+
+    private static String lookupChoice(JComboBox<String> combo, List<String> values) {
+        return combo.getSelectedIndex() <= 0 ? null : values.get(combo.getSelectedIndex() - 1);
+    }
+
+    private static JComboBox<String> deliveryChoice(List<String> values, String current) {
+        var combo = new JComboBox<String>();
+        combo.addItem(text("deliverydefaultsnone"));
+        values.forEach(combo::addItem);
+        combo.setSelectedIndex(current == null ? 0 : values.indexOf(current) + 1);
+        return combo;
+    }
+
+    private void editCompanyPaymentDefaults() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "paymentdefaultsfailed", lease::companyPaymentDefaults, review -> {
+            var old = review.defaults();
+            var interest = new javax.swing.JTextField(GuiNumbers.display(old.interest()), 24);
+            var fee = new javax.swing.JTextField(GuiNumbers.display(old.reminderFee()), 24);
+            interest.setName("company-delay-interest");
+            fee.setName("company-reminder-fee");
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("paymentdefaultshelp"),
+                    text("paymentdefaultsinterest"), interest, text("paymentdefaultsfee"), fee},
+                    paymentDefaults.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            Selection.CompanyPaymentDefaults next;
+            try {
+                next = new Selection.CompanyPaymentDefaults(readPaymentDefault(interest.getText(), old.interest(), 30),
+                        readPaymentDefault(fee.getText(), old.reminderFee(), 2));
+            } catch (NumberFormatException e) {
+                status.setText(text("paymentdefaultsfailed"));
+                return;
+            }
+            if (next.equals(old)) return;
+            settingsTask(lease, "paymentdefaultsfailed", () -> {
+                lease.saveCompanyPaymentDefaults(review, next);
+                return next;
+            }, saved -> status.setText(text("paymentdefaultssaved")));
+        });
+    }
+
+    private static java.math.BigDecimal readPaymentDefault(String input, java.math.BigDecimal old, int decimals) {
+        if (input.equals(GuiNumbers.display(old))) return old;
+        return input.isBlank() ? null : GuiNumbers.parse(input, decimals);
+    }
+
+    private void editCompanyVatRates() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "vatratesfailed", lease::companyVatRates, review -> {
+            var stored = review.rates();
+            var values = new java.math.BigDecimal[] {stored.first(), stored.second(), stored.third()};
+            var fields = new JPanel(new GridLayout(values.length, 2));
+            var inputs = new javax.swing.JTextField[values.length];
+            for (int i = 0; i < values.length; i++) {
+                var label = new JLabel(SSBundle.getBundle().getString("companyframe.taxrate" + (i + 1)) + " (%)");
+                inputs[i] = new javax.swing.JTextField(GuiNumbers.display(values[i]), 24);
+                inputs[i].setName("company-vat-rate-" + (i + 1));
+                label.setLabelFor(inputs[i]);
+                fields.add(label);
+                fields.add(inputs[i]);
+            }
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("vatrateshelp"), fields},
+                    vatRates.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available()) return;
+            try {
+                for (int i = 0; i < values.length; i++) {
+                    if (!GuiNumbers.display(values[i]).equals(inputs[i].getText())) {
+                        values[i] = GuiNumbers.parse(inputs[i].getText(), 30);
+                    }
+                }
+            } catch (NumberFormatException e) {
+                status.setText(text("vatratesfailed"));
+                return;
+            }
+            var next = new Selection.CompanyVatRates(values[0], values[1], values[2]);
+            if (next.equals(stored)) return;
+            settingsTask(lease, "vatratesfailed", () -> {
+                lease.saveCompanyVatRates(review, next);
+                return next;
+            }, saved -> status.setText(text("vatratessaved")));
+        });
+    }
+
+    private void editVatPeriod() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "vatperiodfailed", lease::vatPeriod, review -> {
+            var picker = new JComboBox<>(new Integer[] {1, 3, 12});
+            picker.setSelectedIndex(-1);
+            if (javax.swing.JOptionPane.showConfirmDialog(this,
+                    new Object[] {text("vatperiodcurrent") + " " + java.util.Objects.toString(review.months(), "–"), picker},
+                    text("vatperiod"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !(picker.getSelectedItem() instanceof Integer months) || !available() || selected != lease) return;
+            settingsTask(lease, "vatperiodfailed", () -> { lease.saveVatPeriod(review, months); return months; },
+                    saved -> status.setText(text("vatperiodsaved") + " " + saved));
+        });
+    }
+
+    private void lockReconciledYear() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "postinglockfailed", lease::reviewYearEnd, review -> {
+            if (!review.differences().isEmpty()) {
+                var differences = new JTextArea(10, 48);
+                differences.setEditable(false);
+                differences.setText(review.differences().stream()
+                        .map(row -> row.account() + ": UB " + row.previousClosing().toPlainString()
+                                + " / IB " + row.opening().toPlainString())
+                        .collect(java.util.stream.Collectors.joining("\n")));
+                javax.swing.JOptionPane.showMessageDialog(this, new Object[] {
+                        text("yearenddifferences"), new javax.swing.JScrollPane(differences)},
+                        yearEndLock.getText(), javax.swing.JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            var actor = new javax.swing.JTextField(24);
+            actor.setName("year-end-lock-actor");
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {
+                    text("yearendreconciled"), text("postinglockwarning"),
+                    lease.company().name() + " / " + lease.year().to(), text("postinglockactor"), actor},
+                    yearEndLock.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available() || !lease.isActive()) return;
+            String operator = actor.getText().strip();
+            settingsTask(lease, "postinglockfailed", () -> {
+                lease.lockReconciledYear(review, operator);
+                return lease.year().to();
+            }, saved -> status.setText(text("postinglocksaved") + " " + saved));
+        });
+    }
+
+    private void advancePostingLock() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "postinglockfailed", lease::postingLockedThrough, current -> {
+            var through = new javax.swing.JTextField(12);
+            through.setName("posting-lock-through");
+            var actor = new javax.swing.JTextField(24);
+            actor.setName("posting-lock-actor");
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {
+                    text("postinglockwarning"),
+                    lease.company().name() + " / " + lease.year().from() + " – " + lease.year().to(),
+                    text("postinglockcurrent") + " " + Objects.toString(current, "–"),
+                    text("postinglockthrough"), through, text("postinglockactor"), actor},
+                    text("postinglock"), javax.swing.JOptionPane.OK_CANCEL_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.OK_OPTION
+                    || !available() || selected != lease || !lease.isActive()) return;
+            final java.time.LocalDate date;
+            try {
+                date = java.time.LocalDate.parse(through.getText().strip());
+            } catch (java.time.format.DateTimeParseException invalid) {
+                status.setText(text("postinglockthrough"));
+                return;
+            }
+            String operator = actor.getText().strip();
+            settingsTask(lease, "postinglockfailed", () -> {
+                lease.advancePostingLock(current, date, operator);
+                return date;
+            }, saved -> status.setText(text("postinglocksaved") + " " + saved));
+        });
+    }
+
+    private <T> void settingsTask(Selection lease, String failureKey, java.util.concurrent.Callable<T> action,
+            java.util.function.Consumer<T> success) {
+        settingsTask(lease, failureKey, action, success, false);
+    }
+
+    private <T> void settingsTask(Selection lease, String failureKey, java.util.concurrent.Callable<T> action,
+            java.util.function.Consumer<T> success, boolean allowRetired) {
+        busy = true;
+        controls();
+        new SwingWorker<T, Void>() {
+            @Override protected T doInBackground() throws Exception { return action.call(); }
+            @Override protected void done() {
+                if (closed || selected != lease) return;
+                busy = false;
+                checkHealth();
+                controls();
+                try {
+                    T result = get();
+                    if (available() && (allowRetired || lease.isActive())) success.accept(result);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException failed) {
+                    if (!blocked) status.setText(text(failureKey) + " " + failed.getCause().getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void invalidateVoucherRegister(Object lease) {
+        if (!closed && selected != null && selected == lease && selected.isActive() && !selected.isBlocked()) {
+            voucherRegister.replaceSelection(selected);
+        }
     }
 
     private void refreshStockViews(Selection lease) {
@@ -748,6 +1294,18 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         if (customers == null) {
             customers = new CustomerDocumentView(frame, lease.customers());
             suppliers = new SupplierDocumentView(frame, lease.suppliers());
+            customers.addPropertyChangeListener("voucherPosted", event -> {
+                var current = selected;
+                if (current != null && current.customers() == event.getNewValue()) {
+                    invalidateVoucherRegister(current);
+                }
+            });
+            suppliers.addPropertyChangeListener("voucherPosted", event -> {
+                var current = selected;
+                if (current != null && current.suppliers() == event.getNewValue()) {
+                    invalidateVoucherRegister(current);
+                }
+            });
             tabs.addTab(text("customers"), customers);
             tabs.addTab(text("suppliers"), suppliers);
             tabs.addTab(SSBundle.getBundle().getString("normalized.vouchercreate.tab"), vouchers);
@@ -934,8 +1492,23 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reload.setEnabled(active);
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
+        companyIdentity.setEnabled(companyContact.isEnabled());
+        declaration.setEnabled(companyContact.isEnabled());
+        registration.setEnabled(companyContact.isEnabled());
+        paymentDetails.setEnabled(companyContact.isEnabled());
+        measurementUnits.setEnabled(companyContact.isEnabled());
+        rounding.setEnabled(companyContact.isEnabled());
+        standardText.setEnabled(companyContact.isEnabled());
+        paymentAccounts.setEnabled(companyContact.isEnabled());
+        inputVatDefault.setEnabled(companyContact.isEnabled());
+        deliveryDefaults.setEnabled(companyContact.isEnabled());
+        paymentDefaults.setEnabled(companyContact.isEnabled());
+        vatRates.setEnabled(companyContact.isEnabled());
+        vatPeriod.setEnabled(companyContact.isEnabled());
         yearDates.setEnabled(active && selected != null && selected.isActive());
         deleteYear.setEnabled(active && selected != null && selected.isActive());
+        postingLock.setEnabled(yearDates.isEnabled());
+        yearEndLock.setEnabled(yearDates.isEnabled());
         restoreCopy.setEnabled(active);
         createInvoice.setEnabled(active && selected != null && selected.isActive()
                 && (tabs.getSelectedComponent() == customers || tabs.getSelectedComponent() == suppliers));

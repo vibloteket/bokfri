@@ -39,7 +39,7 @@ class NormalizedAccountingCoreSchemaTest {
                     "accounting_year", "auto_distribution",
                     "auto_distribution_row", "bokfri_schema_history",
                     "budget_entry", "company", "company_address", "company_auto_increment",
-                    "company_default_account", "company_standard_text", "currency", "customer",
+                    "company_default_account", "company_sru_choice", "company_standard_text", "currency", "customer",
                     "customer_address", "customer_credit_invoice", "customer_credit_invoice_address",
                     "customer_credit_invoice_default_account", "customer_credit_invoice_row",
                     "customer_credit_invoice_voucher", "customer_credit_invoice_voucher_row",
@@ -57,7 +57,7 @@ class NormalizedAccountingCoreSchemaTest {
                     "periodic_invoice_added_state", "periodic_invoice_address", "periodic_invoice_default_account",
                     "periodic_invoice_instance", "periodic_invoice_instance_row", "periodic_invoice_snapshot",
                     "periodic_invoice_template_row", "periodic_invoice_voucher", "periodic_invoice_voucher_row",
-                    "product", "product_component",
+                    "posting_period_lock", "product", "product_component",
                     "product_default_account", "product_description", "project",
                     "purchase_order", "purchase_order_address", "purchase_order_default_account",
                     "purchase_order_row", "purchase_receipt", "purchase_receipt_invoice", "purchase_receipt_line", "result_unit",
@@ -67,8 +67,8 @@ class NormalizedAccountingCoreSchemaTest {
                     "supplier_invoice", "supplier_invoice_default_account",
                     "supplier_invoice_row", "supplier_invoice_voucher", "supplier_invoice_voucher_row",
                     "tender", "tender_address", "tender_default_account", "tender_row",
-                    "unit_definition", "vat_history_coverage", "vat_history_evidence",
-                    "vat_history_known_settlement", "voucher", "voucher_row", "voucher_template",
+                    "unit_definition", "vat_history_approval", "vat_history_coverage", "vat_history_evidence",
+                    "vat_history_known_settlement", "vat_settlement_posting", "voucher", "voucher_row", "voucher_template",
                     "voucher_template_row");
             try (var columns = connection.getMetaData().getColumns(null, null, "%", "%")) {
                 while (columns.next()) {
@@ -86,7 +86,7 @@ class NormalizedAccountingCoreSchemaTest {
         try (Connection connection = connection()) {
             assertThat(migrate(connection))
                     .containsExactly(
-                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28);
+                            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33);
             assertThat(migrate(connection)).isEmpty();
 
             long company = insertCompany(connection, 7, null);

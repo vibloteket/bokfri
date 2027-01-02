@@ -39,6 +39,57 @@ import javax.swing.SwingUtilities;
 @Tag("integration")
 class NormalizedApplicationOpeningBalancesGuiTest {
     @Test
+    void preliminaryCarryForwardRequiresConfirmationAndLeavesPredecessorOpen() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var owner = f.owner();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            NormalizedApplicationOpeningBalancesTest.seedCarryForward(f);
+            var target = owner.select(71, 13);
+            try (var h = new Host(target)) {
+                var before = f.snapshot();
+                h.click("carry");
+                h.waitStatus("previewready");
+                assertEquals(2, edt(() -> h.rows().getRowCount()));
+                assertTrue(edt(() -> h.area("header").getText()).contains(text("carrywarning")));
+                assertEquals(before, f.snapshot());
+                h.click("confirm");
+                h.waitStatus("created");
+                assertEquals(2, count(f, 13));
+                assertEquals(null, target.postingLockedThrough());
+                assertTrue(target.reports().openingDifferences().orElseThrow().isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void openingReconciliationShowsOldAndNewAmountsBeforeReplacement() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new Fixture(); var owner = f.owner();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            NormalizedApplicationOpeningBalancesTest.seedCarryForward(f);
+            var target = owner.select(71, 13);
+            var opening = target.openingBalances();
+            opening.create(opening.previewCarryForward());
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=amount/2 WHERE accounting_year_id="
+                        + "(SELECT id FROM accounting_year WHERE legacy_id=13)");
+            }
+            var before = f.snapshot();
+            try (var h = new Host(target)) {
+                h.click("reconcile");
+                h.waitStatus("previewready");
+                assertTrue(edt(() -> h.area("header").getText()).contains(text("reconcilewarning")));
+                assertTrue(edt(() -> h.rows().getValueAt(0, 2).toString()).contains("→"));
+                assertEquals(text("reconcileconfirm"), edt(() -> h.button("confirm").getText()));
+                assertEquals(before, f.snapshot());
+                h.click("confirm");
+                h.waitStatus("reconciled");
+                assertTrue(target.reports().openingDifferences().orElseThrow().isEmpty());
+            }
+        }
+    }
+
+    @Test
     void explicitChoicesBalancedPreviewSeparateConfirmAndReopenTest() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         try (var f = new Fixture();

@@ -9,11 +9,6 @@ import org.apache.commons.cli.Options;
 import org.apache.commons.cli.ParseException;
 
 import java.io.PrintWriter;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
-import java.nio.file.Path;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -23,6 +18,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Consumer;
+
+import org.fribok.bookkeeping.cli.CliArguments.Position;
 
 /** Commons CLI parsing plus Bokfri's small command router and selected-field binding layer. */
 final class CommonsCliParser {
@@ -31,7 +29,7 @@ final class CommonsCliParser {
     private final PrintWriter out;
     private final PrintWriter err;
     private final Map<CliCommandTree, BoundCommand> bound = new LinkedHashMap<>();
-    private final Set<Field> assignedValues = new HashSet<>();
+    private final Set<Binding> assignedValues = new HashSet<>();
     private CliContext help;
     private boolean version;
 
@@ -61,14 +59,16 @@ final class CommonsCliParser {
             for (Option option : parsed.getOptions()) {
                 String name = option.getLongOpt() == null ? "-" + option.getOpt() : "--" + option.getLongOpt();
                 Binding binding = names.get(name);
-                if (!binding.flag() && !assignedValues.add(binding.field())) {
+                if (!binding.flag() && !assignedValues.add(binding)) {
                     throw syntax(current, "Option " + binding.name() + " may only be specified once");
                 }
                 String value = option.getValue();
                 if (!binding.flag() && current.context().node().getSubcommands().containsKey(value)) {
                     throw syntax(current, "Expected a value for " + binding.name() + " but found command '" + value + "'");
                 }
-                Object converted = convert(binding.type(), value, binding.name(), current);
+                if (!binding.role().isEmpty()) {
+                    assign(CliArguments.FLAG.parse()::apply, value, binding.name(), current);
+                }
                 if (binding.role().equals("help")) {
                     if (help == null) {
                         help = current.context();
@@ -76,7 +76,7 @@ final class CommonsCliParser {
                 } else if (binding.role().equals("version")) {
                     version = true;
                 } else {
-                    binding.field().set(binding.target(), converted);
+                    assign(binding.setter(), value, binding.name(), current);
                 }
             }
             String[] rest = parsed.getArgs();
@@ -90,10 +90,8 @@ final class CommonsCliParser {
                 if (child == null) {
                     throw syntax(current, "Unmatched argument: '" + rest[0] + "'");
                 }
-                Constructor<?> constructor = child.type().getDeclaredConstructor();
-                constructor.setAccessible(true);
                 List<Binding> inherited = current.options().stream().filter(Binding::inherited).toList();
-                current = bind(child, constructor.newInstance(), current.instance(), inherited);
+                current = bind(child, child.newInstance(), current.instance(), inherited);
                 remaining = Arrays.copyOfRange(rest, 1, rest.length);
                 continue;
             }
@@ -102,8 +100,7 @@ final class CommonsCliParser {
             }
             for (int i = 0; i < rest.length; i++) {
                 Position position = current.positions().get(i);
-                position.field().set(current.instance(), convert(position.field().getType(), rest[i],
-                        "<" + position.field().getName() + ">", current));
+                assign(position.setter(), rest[i], "<" + position.argument() + ">", current);
             }
             if (help != null) {
                 printHelp(help, out);
@@ -115,14 +112,14 @@ final class CommonsCliParser {
             }
             for (BoundCommand command : bound.values()) {
                 for (Binding binding : command.options()) {
-                    if (binding.required() && !assignedValues.contains(binding.field())) {
+                    if (binding.required() && !assignedValues.contains(binding)) {
                         throw syntax(command, "Missing required option: " + binding.name());
                     }
                 }
             }
             if (rest.length < current.positions().size()) {
                 throw syntax(current, "Missing required parameter: <"
-                        + current.positions().get(rest.length).field().getName() + ">");
+                        + current.positions().get(rest.length).argument() + ">");
             }
             if (current.instance() instanceof Callable<?> callable) {
                 return (Integer) callable.call();
@@ -137,54 +134,30 @@ final class CommonsCliParser {
         printHelp(exception.context(), err);
     }
 
-    private BoundCommand bind(CliCommandTree node, Object instance, Object parent, List<Binding> inherited)
-            throws ReflectiveOperationException {
+    private BoundCommand bind(CliCommandTree node, Object instance, Object parent, List<Binding> inherited) {
         CliContext context = new CliContext(out, err, node);
+        CliArguments arguments = node.arguments(instance, parent, context);
         List<Binding> options = new ArrayList<>(inherited);
-        List<Position> positions = new ArrayList<>();
+        for (var option : arguments.options) {
+            var mode = option.mode();
+            options.add(new Binding(new String[] {option.name()}, option.argument(), option.description(),
+                    option.flag(), mode == CliArguments.Mode.HIDDEN_INHERITED, mode == CliArguments.Mode.REQUIRED,
+                    mode == CliArguments.Mode.INHERITED || mode == CliArguments.Mode.HIDDEN_INHERITED,
+                    option.setter(), ""));
+        }
+        List<Position> positions = arguments.positions;
         BoundCommand result = new BoundCommand(instance, context, options, positions);
         bound.put(node, result);
-        for (Class<?> type = node.type(); type != Object.class; type = type.getSuperclass()) {
-            for (Field field : type.getDeclaredFields()) {
-                if (Modifier.isStatic(field.getModifiers())) {
-                    continue;
-                }
-                CliMetadata.Option option = field.getAnnotation(CliMetadata.Option.class);
-                CliMetadata.Parameters parameter = field.getAnnotation(CliMetadata.Parameters.class);
-                boolean injectParent = field.isAnnotationPresent(CliMetadata.ParentCommand.class);
-                boolean injectContext = field.isAnnotationPresent(CliMetadata.Spec.class);
-                if (option == null && parameter == null && !injectParent && !injectContext) {
-                    continue;
-                }
-                field.setAccessible(true);
-                if (injectParent) {
-                    field.set(instance, parent);
-                } else if (injectContext) {
-                    field.set(instance, context);
-                } else if (option != null) {
-                    Binding binding = new Binding(option.names(), String.join(" ", option.description()),
-                            option.hidden(), option.required(), option.scope() == CliMetadata.ScopeType.INHERIT,
-                            field, instance, "");
-                    options.add(binding);
-                    if (!option.defaultValue().equals(CliMetadata.NO_DEFAULT)) {
-                        field.set(instance, convert(field.getType(), option.defaultValue(), binding.name(), result));
-                    }
-                } else {
-                    positions.add(new Position(Integer.parseInt(parameter.index()), field,
-                            String.join(" ", parameter.description())));
-                }
-            }
-        }
         positions.sort(Comparator.comparingInt(Position::index));
         for (int i = 0; i < positions.size(); i++) {
             if (positions.get(i).index() != i) {
                 throw new IllegalArgumentException("Non-contiguous positional indices in " + node.qualifiedName());
             }
         }
-        options.add(new Binding(new String[]{"-h", "--help"}, "Show this help message and exit.",
-                false, false, false, null, null, "help"));
-        options.add(new Binding(new String[]{"-V", "--version"}, "Print version information and exit.",
-                false, false, false, null, null, "version"));
+        options.add(new Binding(new String[] {"-h", "--help"}, "", "Show this help message and exit.",
+                true, false, false, false, null, "help"));
+        options.add(new Binding(new String[] {"-V", "--version"}, "", "Print version information and exit.",
+                true, false, false, false, null, "version"));
         names(options); // Fail on ambiguous application declarations rather than silently shadowing a field.
         return result;
     }
@@ -283,43 +256,12 @@ final class CommonsCliParser {
         }
     }
 
-    private static Object convert(Class<?> type, String value, String name, BoundCommand command) {
+    private static void assign(Consumer<String> setter, String value, String name, BoundCommand command) {
         try {
-            if (type == String.class) {
-                return value;
-            }
-            if (type == int.class || type == Integer.class) {
-                return Integer.valueOf(value);
-            }
-            if (type == long.class || type == Long.class) {
-                return Long.valueOf(value);
-            }
-            if (type == boolean.class || type == Boolean.class) {
-                if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
-                    throw new IllegalArgumentException("expected true or false");
-                }
-                return Boolean.valueOf(value);
-            }
-            if (type == Path.class) {
-                return Path.of(value);
-            }
-            if (type == LocalDate.class) {
-                return LocalDate.parse(value);
-            }
-            if (type.isEnum()) {
-                Object[] constants = type.getEnumConstants();
-                for (Object constant : constants) {
-                    if (((Enum<?>) constant).name().equals(value)) {
-                        return constant;
-                    }
-                }
-                throw new IllegalArgumentException("expected one of " + Arrays.stream(constants)
-                        .map(constant -> ((Enum<?>) constant).name()).toList());
-            }
+            setter.accept(value);
         } catch (IllegalArgumentException | java.time.DateTimeException exception) {
             throw syntax(command, "Invalid value for " + name + ": '" + value + "' (" + exception.getMessage() + ")");
         }
-        throw new IllegalArgumentException("Unsupported CLI field type: " + type.getName());
     }
 
     private void printHelp(CliContext context, PrintWriter writer) {
@@ -329,7 +271,7 @@ final class CommonsCliParser {
             if (binding.hidden()) {
                 continue;
             }
-            Option.Builder option = Option.builder().desc(binding.helpDescription());
+            Option.Builder option = Option.builder().desc(binding.description());
             for (String name : binding.names()) {
                 if (name.startsWith("--")) {
                     option.longOpt(name.substring(2));
@@ -338,13 +280,13 @@ final class CommonsCliParser {
                 }
             }
             if (!binding.flag()) {
-                option.hasArg().argName(binding.field().getName()).required(binding.required());
+                option.hasArg().argName(binding.argument()).required(binding.required());
             }
             visible.addOption(option.get());
         }
         String syntax = context.node().qualifiedName();
         for (Position position : command.positions()) {
-            syntax += " <" + position.field().getName() + ">";
+            syntax += " <" + position.argument() + ">";
         }
         TextHelpAppendable text = new TextHelpAppendable(writer);
         text.setMaxWidth(100);
@@ -359,7 +301,7 @@ final class CommonsCliParser {
         if (!command.positions().isEmpty()) {
             writer.println("Arguments:");
             for (Position position : command.positions()) {
-                writer.printf("  %-24s %s%n", "<" + position.field().getName() + ">", position.description());
+                writer.printf("  %-24s %s%n", "<" + position.argument() + ">", position.description());
             }
         }
         if (context.node().hasChildren()) {
@@ -378,30 +320,10 @@ final class CommonsCliParser {
     private record BoundCommand(Object instance, CliContext context, List<Binding> options, List<Position> positions) {
     }
 
-    private record Position(int index, Field field, String description) {
-    }
-
-    private record Binding(String[] names, String description, boolean hidden, boolean required, boolean inherited,
-                           Field field, Object target, String role) {
-        Class<?> type() {
-            return field == null ? boolean.class : field.getType();
-        }
-
-        boolean flag() {
-            return type() == boolean.class || type() == Boolean.class;
-        }
-
+    private record Binding(String[] names, String argument, String description, boolean flag, boolean hidden,
+                           boolean required, boolean inherited, Consumer<String> setter, String role) {
         String name() {
             return names[names.length - 1];
-        }
-
-        String helpDescription() {
-            if (type().isEnum()) {
-                String choices = String.join(", ", Arrays.stream(type().getEnumConstants())
-                        .map(Object::toString).toList());
-                return description.replace("${COMPLETION-CANDIDATES}", choices);
-            }
-            return description;
         }
     }
 }

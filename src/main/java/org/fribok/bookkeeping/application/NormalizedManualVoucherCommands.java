@@ -280,38 +280,32 @@ public final class NormalizedManualVoucherCommands implements AutoCloseable {
      */
     public ReversalPreview previewReversal(long sourceId, LocalDate date, String description)
             throws SQLException {
-        return run(
-                false,
-                connection -> {
-                    context(connection);
-                    long year = sqlYear(connection);
-                    var source = reversalSource(connection, year, sourceId);
-                    if (date == null || date.isBefore(source.date())) {
-                        throw new IllegalArgumentException(
-                                "Reversal date must not precede the source date");
-                    }
-                    var draft =
-                            new Draft(
-                                    date,
-                                    description,
-                                    source.rows().stream()
-                                            .map(
-                                                    row ->
-                                                            new Row(
-                                                                    row.account(),
-                                                                    row.credit(),
-                                                                    row.debit(),
-                                                                    row.project(),
-                                                                    row.unit()))
-                                            .toList());
-                    return new ReversalPreview(
-                            source,
-                            preview(connection, draft),
-                            sourceSnapshot(connection, year, sourceId));
-                });
+        return previewCorrection(sourceId, date, source -> new Draft(date, description,
+                source.rows().stream().map(row -> new Row(row.account(), row.credit(), row.debit(),
+                        row.project(), row.unit())).toList()));
     }
 
-    /** Atomically insert reversal rows and both correction links. Never rewrites original rows. */
+    /** Previews caller-supplied adjustment rows without changing the original voucher. */
+    public ReversalPreview previewAdjustment(long sourceId, Draft adjustment) throws SQLException {
+        Objects.requireNonNull(adjustment, "adjustment draft");
+        return previewCorrection(sourceId, adjustment.date(), source -> adjustment);
+    }
+
+    private ReversalPreview previewCorrection(long sourceId, LocalDate date,
+            java.util.function.Function<ReversalSource, Draft> draft) throws SQLException {
+        return run(false, connection -> {
+            context(connection);
+            long year = sqlYear(connection);
+            var source = reversalSource(connection, year, sourceId);
+            if (date == null || date.isBefore(source.date())) {
+                throw new IllegalArgumentException("Correction date must not precede the source date");
+            }
+            return new ReversalPreview(source, preview(connection, draft.apply(source)),
+                    sourceSnapshot(connection, year, sourceId));
+        });
+    }
+
+    /** Atomically insert correction rows and both correction links. Never rewrites original rows. */
     public int postReversal(ReversalPreview token) throws SQLException {
         Objects.requireNonNull(token, "reversal preview");
         synchronized (gate) {
@@ -431,6 +425,7 @@ public final class NormalizedManualVoucherCommands implements AutoCloseable {
             }
         }
         org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter.requireNoPaymentJournalLinks(connection, "voucher_id", id);
+        org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter.requireNoVatSettlement(connection, id);
         requireStandalone(connection, number);
         List<Row> result = new ArrayList<>();
         try (var query =
@@ -716,16 +711,8 @@ public final class NormalizedManualVoucherCommands implements AutoCloseable {
     }
 
     private int nextNumber(Connection connection) throws SQLException {
-        try (var query =
-                connection.prepareStatement(
-                        "SELECT MAX(number) FROM voucher WHERE accounting_year_id=(SELECT id FROM"
-                                + " accounting_year WHERE legacy_id=?)")) {
-            query.setInt(1, selection.year().id());
-            try (var row = query.executeQuery()) {
-                row.next();
-                return Math.addExact(Math.max(0, row.getInt(1)), 1);
-            }
-        }
+        return new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader()
+                .nextVoucherNumber(connection, selection.year().id());
     }
 
     private List<List<Object>> snapshot(Connection connection) throws SQLException {

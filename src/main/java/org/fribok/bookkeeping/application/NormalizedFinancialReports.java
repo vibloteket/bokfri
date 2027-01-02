@@ -2,10 +2,12 @@ package org.fribok.bookkeeping.application;
 
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedOwnReportStore;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryApprovals;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader.History;
 import org.fribok.bookkeeping.service.report.FinancialReportService;
 import org.fribok.bookkeeping.service.report.NormalizedOwnReportPdf;
+import org.fribok.bookkeeping.service.report.NormalizedOwnReportCalculation;
 import org.fribok.bookkeeping.service.vat.VatSettlementAmounts;
 import org.fribok.bookkeeping.service.vat.VatSettlementDiagnostics;
 import org.fribok.bookkeeping.service.vat.VatSettlementDimensionDiagnostics;
@@ -144,7 +146,8 @@ public final class NormalizedFinancialReports implements AutoCloseable {
     }
 
     private record SettlementSources(
-            NormalizedVatSettlementSourceSnapshot accounting, History history) {}
+            NormalizedVatSettlementSourceSnapshot accounting, History history,
+            List<NormalizedVatHistoryApprovals.Approval> approvals) {}
 
     /** Source comparison only; neither value approves posting or locks a source. */
     public enum VatSettlementSourceState {
@@ -160,6 +163,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         private final NormalizedFinancialReports issuer;
         private final VatSettlementPreview preview;
         private final SettlementSources sources;
+        private boolean used;
 
         private VatSettlementReview(
                 NormalizedFinancialReports issuer,
@@ -168,6 +172,37 @@ public final class NormalizedFinancialReports implements AutoCloseable {
             this.issuer = issuer;
             this.preview = preview;
             this.sources = sources;
+        }
+
+        /** Comparison identifier for a separately reviewed CLI preview; not authorization. */
+        public String reviewId() {
+            var digest = new org.fribok.bookkeeping.dataformat.CanonicalFingerprintWriter()
+                    .writeBoundary("VAT posting review v1").writeDate(preview.report().from()).writeDate(preview.report().to());
+            digest.writeBoundary("proposal").writeDate(preview.date()).writeString(preview.description())
+                    .writeDecimal(preview.report().vatToPayOrRefund());
+            for (var box : preview.report().boxes()) {
+                digest.writeBoundary("box").writeInteger(box.number()).writeString(box.vatCodes()).writeDecimal(box.amount());
+            }
+            for (var row : preview.rows()) {
+                digest.writeBoundary("voucher row").writeInteger(row.account()).writeString(row.description())
+                        .writeDecimal(row.debit()).writeDecimal(row.credit()).writeString(row.project()).writeString(row.resultUnit());
+            }
+            for (var row : sources.accounting().rows()) {
+                digest.writeBoundary("accounting");
+                row.forEach(digest::writeString);
+            }
+            for (var evidence : sources.history().evidence()) {
+                digest.writeBoundary("evidence").writeLong(evidence.id()).writeInstant(evidence.recordedAt())
+                        .writeString(evidence.recordedBy()).writeString(evidence.reference());
+                digest.writeBoundary("coverage");
+                evidence.claimedCoverage().forEach(p -> digest.writeDate(p.first()).writeDate(p.last()));
+                digest.writeBoundary("known");
+                evidence.knownSettlements().forEach(p -> digest.writeDate(p.first()).writeDate(p.last()));
+            }
+            for (var approval : sources.approvals()) {
+                digest.writeBoundary("approval").writeLong(approval.evidenceId()).writeInstant(approval.at()).writeString(approval.actor());
+            }
+            return digest.finish();
         }
 
         /** Returns the original immutable proposal, never a refreshed or authorized plan. */
@@ -262,6 +297,19 @@ public final class NormalizedFinancialReports implements AutoCloseable {
             throw new IllegalArgumentException(
                     "Evidence selection is duplicate or not in this captured review");
         }
+        return inspectVatHistory(review, history, chosen);
+    }
+
+    /** Verified approvals captured with the proposal; not a posting decision. */
+    public VatHistoryScenario inspectApprovedVatHistory(VatSettlementReview review) throws SQLException {
+        var history = capturedVatHistory(review);
+        var approved = new java.util.LinkedHashSet<Long>();
+        review.sources.approvals().forEach(approval -> approved.add(approval.evidenceId()));
+        return inspectVatHistory(review, history, approved);
+    }
+
+    private static VatHistoryScenario inspectVatHistory(VatSettlementReview review, History history,
+            java.util.Set<Long> chosen) {
         var coverage = new java.util.ArrayList<VatSettlementHistory.Period>();
         var known = new java.util.ArrayList<VatSettlementHistory.Period>();
         for (var evidence : history.evidence()) {
@@ -274,6 +322,58 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         return new VatHistoryScenario(
                 List.copyOf(chosen),
                 VatSettlementHistory.inspect(history.scope(), requested, assumptions));
+    }
+
+    /** Called only through the selection's atomic write path after explicit confirmation. */
+    int postVatSettlement(Connection connection, VatSettlementReview review, String actor) throws SQLException {
+        var history = capturedVatHistory(review);
+        if (actor == null || actor.isBlank() || actor.length() > 255) {
+            throw new IllegalArgumentException("Enter the posting operator's name");
+        }
+        if (review.used) throw new SQLException("VAT settlement review was already used");
+        review.used = true;
+        var from = review.preview.report().from();
+        var to = review.preview.report().to();
+        org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.requireOpen(connection, history.yearRow(), from, to);
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM vat_settlement_posting WHERE accounting_year_id=?
+                AND period_first<=? AND period_last>=? FETCH FIRST 1 ROWS ONLY
+                """)) {
+            query.setLong(1, history.yearRow());
+            query.setObject(2, to);
+            query.setObject(3, from);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("VAT period overlaps an existing settlement");
+            }
+        }
+        var fresh = load(connection, true, true);
+        if (!review.sources.equals(fresh.sources()) || !review.preview.equals(settlementPreview(fresh, from, to))) {
+            throw new SQLException("VAT settlement sources changed; review again");
+        }
+        if (!inspectApprovedVatHistory(review).findings().isEmpty()) {
+            throw new SQLException("VAT period has unknown coverage or known settlement overlap");
+        }
+        if (review.preview.rows().isEmpty() || !review.preview.findings().isEmpty() || !review.preview.amountFindings().isEmpty()) {
+            throw new SQLException("VAT settlement has no rows or has unresolved diagnostics");
+        }
+        var voucher = vatService(fresh, from, to).declarationPlan(from, to).voucher();
+        int number = Math.addExact(Math.max(0, Objects.requireNonNullElse(fresh.scope().maximumVoucher(), 0)), 1);
+        voucher.setNumber(number);
+        long id = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(clock)
+                .addVoucher(connection, selection.year().id(), voucher);
+        try (var insert = connection.prepareStatement("""
+                INSERT INTO vat_settlement_posting(accounting_year_id,voucher_id,period_first,period_last,posted_at,posted_by)
+                VALUES(?,?,?,?,?,?)
+                """)) {
+            insert.setLong(1, history.yearRow());
+            insert.setLong(2, id);
+            insert.setObject(3, from);
+            insert.setObject(4, to);
+            insert.setObject(5, java.time.OffsetDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+            insert.setString(6, actor);
+            if (insert.executeUpdate() != 1) throw new SQLException("VAT settlement receipt not saved");
+        }
+        return number;
     }
 
     private static VatSettlementPreview settlementPreview(
@@ -395,6 +495,16 @@ public final class NormalizedFinancialReports implements AutoCloseable {
         return transaction(connection -> {
             requireOwnReportYear(connection);
             return new NormalizedOwnReportStore(connection).list(selection.company().id());
+        });
+    }
+
+    /** Calculates exact figures without reading PDF headers or rendering. */
+    public Optional<NormalizedOwnReportCalculation.Figures> ownReportFigures(long id, LocalDate from, LocalDate to)
+            throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            return new NormalizedOwnReportCalculation(connection)
+                    .calculate(selection.company().id(), selection.year().id(), id, from, to);
         });
     }
 
@@ -567,28 +677,8 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                                         new SQLException(
                                                 "Selected year changed or no longer belongs to"
                                                         + " company"));
-        if (year.getLocalFrom() == null
-                || year.getLocalTo() == null
-                || year.getLocalTo().isBefore(year.getLocalFrom())
-                || year.getAccountPlan() == null) {
-            throw new SQLException(
-                    "Known year bounds and account plan required for financial reports");
-        }
-        var accounts = store.getAccounts(year);
-        year.getAccountPlan().setAccounts(accounts);
-        var byNumber = new LinkedHashMap<Integer, SSAccount>();
-        for (var a : accounts) byNumber.put(a.getNumber(), a);
-        var opening = new LinkedHashMap<SSAccount, BigDecimal>();
-        for (var entry : store.getOpeningBalances(year).entrySet()) {
-            var account = byNumber.get(entry.getKey());
-            if (account == null || entry.getValue() == null) {
-                throw new SQLException("Opening balance missing its selected-year account/value");
-            }
-            opening.put(account, entry.getValue());
-        }
-        year.setInBalance(opening);
-        var vouchers = store.getVouchers(year);
-        year.setVouchers(vouchers); // Even an empty list must never fall back to SSDB.
+        hydrateAccountingYear(store, year);
+        var vouchers = year.getVouchers();
         Integer maximum =
                 vouchers.stream()
                         .map(v -> v.getNumber())
@@ -613,6 +703,7 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                                     .map(u -> u.getNumber())
                                     .toList());
         }
+        var history = sources ? history(connection) : null;
         return new Context(
                 new Scope(
                         selection.company().id(),
@@ -627,8 +718,89 @@ public final class NormalizedFinancialReports implements AutoCloseable {
                                         connection,
                                         selection.company().id(),
                                         selection.year().id()),
-                                history(connection))
+                                history, NormalizedVatHistoryApprovals.read(connection, history))
                         : null);
+    }
+
+    private static void hydrateAccountingYear(NormalizedAccountingStore store, SSNewAccountingYear year)
+            throws SQLException {
+        if (year.getLocalFrom() == null
+                || year.getLocalTo() == null
+                || year.getLocalTo().isBefore(year.getLocalFrom())
+                || year.getAccountPlan() == null) {
+            throw new SQLException(
+                    "Known year bounds and account plan required for financial reports");
+        }
+        var accounts = store.getAccounts(year);
+        year.getAccountPlan().setAccounts(accounts);
+        var byNumber = new LinkedHashMap<Integer, SSAccount>();
+        for (var a : accounts) byNumber.put(a.getNumber(), a);
+        var opening = new LinkedHashMap<SSAccount, BigDecimal>();
+        for (var entry : store.getOpeningBalances(year).entrySet()) {
+            var account = byNumber.get(entry.getKey());
+            if (account == null || entry.getValue() == null) {
+                throw new SQLException("Opening balance missing its selected-year account/value");
+            }
+            opening.put(account, entry.getValue());
+        }
+        year.setInBalance(opening);
+        var vouchers = store.getVouchers(year);
+        year.setVouchers(vouchers); // Even an empty list must never fall back to SSDB.
+    }
+
+    public record OpeningDifference(int account, BigDecimal previousClosing, BigDecimal opening) {}
+
+    /** Compares the selected year's stored opening balances with its adjacent predecessor. */
+    public Optional<List<OpeningDifference>> openingDifferences() throws SQLException {
+        return transaction(connection -> {
+            requireOwnReportYear(connection);
+            var reader = new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader();
+            var years = reader.years(connection, selection.company().id());
+            var year = years.stream().filter(y -> y.getId() == selection.year().id()).findFirst().orElseThrow();
+            if (year.getLocalFrom() == null) return Optional.empty();
+            var adjacent = years.stream().filter(y -> !y.getId().equals(year.getId())
+                    && y.getLocalFrom() != null && y.getLocalTo() != null
+                    && !y.getLocalFrom().isAfter(y.getLocalTo())
+                    && y.getLocalTo().equals(year.getLocalFrom().minusDays(1))).toList();
+            if (adjacent.size() != 1) return Optional.empty();
+            var previous = adjacent.getFirst();
+            return Optional.of(compareOpeningBalances(connection, reader, previous, year, false));
+        });
+    }
+
+    /** Requires exactly one adjacent successor for the reconciled year-end lock. */
+    List<OpeningDifference> successorOpeningDifferences(Connection connection) throws SQLException {
+        requireOwnReportYear(connection);
+        var reader = new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader();
+        var years = reader.years(connection, selection.company().id());
+        var year = years.stream().filter(y -> y.getId() == selection.year().id()).findFirst().orElseThrow();
+        var successors = years.stream().filter(y -> !y.getId().equals(year.getId())
+                && y.getLocalFrom() != null && y.getLocalTo() != null
+                && !y.getLocalFrom().isAfter(y.getLocalTo())
+                && year.getLocalTo().equals(y.getLocalFrom().minusDays(1))).toList();
+        if (successors.size() != 1) throw new SQLException("Year-end reconciliation requires one adjacent successor year");
+        return compareOpeningBalances(connection, reader, year, successors.getFirst(), true);
+    }
+
+    private List<OpeningDifference> compareOpeningBalances(Connection connection,
+            org.fribok.bookkeeping.dataformat.NormalizedAccountingReader reader,
+            SSNewAccountingYear previous, SSNewAccountingYear next, boolean requireBalanced) throws SQLException {
+        hydrateAccountingYear(new NormalizedAccountingStore(connection, clock), previous);
+        var closing = new java.util.TreeMap<Integer, BigDecimal>();
+        se.swedsoft.bookkeeping.calc.SSBalanceCalculator.getOutBalance(previous,
+                previous.getVouchers(), previous.getAccountPlan().getAccounts())
+                .forEach((account, amount) -> closing.put(account.getNumber(), amount));
+        var opening = reader.openingBalances(connection, next.getId());
+        var numbers = new java.util.TreeSet<>(closing.keySet());
+        numbers.addAll(opening.keySet());
+        var differences = numbers.stream().map(number -> new OpeningDifference(number,
+                closing.getOrDefault(number, BigDecimal.ZERO), opening.getOrDefault(number, BigDecimal.ZERO)))
+                .filter(row -> row.previousClosing().compareTo(row.opening()) != 0).toList();
+        if (requireBalanced && differences.isEmpty()
+                && closing.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add).signum() != 0) {
+            throw new SQLException("Matching closing and opening balances do not balance; check that the annual result is posted");
+        }
+        return differences;
     }
 
     private <T> T read(Read<T> work) throws SQLException {

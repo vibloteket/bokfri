@@ -52,9 +52,10 @@ class NormalizedAccountingStoreTest {
             assertThat(store.getVouchers()).hasSize(1);
             assertThat(store.getAccounts()).hasSize(1);
 
-            store.deleteVoucher(voucher);
+            assertThatThrownBy(() -> store.deleteVoucher(voucher))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("Posted vouchers");
             store.commit();
-            assertThat(store.getVouchers()).isEmpty();
+            assertThat(store.getVouchers()).hasSize(1);
 
             store.deleteCompany(company);
             store.commit();
@@ -88,6 +89,36 @@ class NormalizedAccountingStoreTest {
             assertThat(stored.getCurrency().getExchangeRate()).isEqualByComparingTo("2.125");
             assertThat(stored.getStandardUnit().getDescription()).isEqualTo("Stored unit");
             assertThat(stored.getPaymentTerm().getDescription()).isEqualTo("Stored payment term");
+        }
+    }
+
+    @Test
+    void hydratesDeliveryDefaultsOnlyForTheirCompany() throws Exception {
+        try (Connection connection = connection();
+             NormalizedAccountingStore store = store(connection)) {
+            migrate(connection);
+            for (int id : new int[] {5, 6}) {
+                var company = new SSNewCompany();
+                company.setId(id);
+                company.setName("Company " + id);
+                store.addCompany(company);
+            }
+            try (var sql = connection.createStatement()) {
+                sql.executeUpdate("INSERT INTO delivery_term VALUES ('DAP', 'Delivered at place')");
+                sql.executeUpdate("INSERT INTO delivery_way VALUES ('Post', 'Postal delivery')");
+                sql.executeUpdate("UPDATE company SET delivery_term_name='DAP', delivery_way_name='Post', "
+                        + "estimated_delivery='Two days' WHERE legacy_id=5");
+            }
+            var companies = store.getCompanies();
+            var selected = companies.getFirst();
+            assertThat(selected.getDeliveryTerm().getName()).isEqualTo("DAP");
+            assertThat(selected.getDeliveryTerm().getDescription()).isEqualTo("Delivered at place");
+            assertThat(selected.getDeliveryWay().getName()).isEqualTo("Post");
+            assertThat(selected.getDeliveryWay().getDescription()).isEqualTo("Postal delivery");
+            assertThat(selected.getEstimatedDelivery()).isEqualTo("Two days");
+            assertThat(companies.getLast().getDeliveryTerm()).isNull();
+            assertThat(companies.getLast().getDeliveryWay()).isNull();
+            assertThat(companies.getLast().getEstimatedDelivery()).isNull();
         }
     }
 

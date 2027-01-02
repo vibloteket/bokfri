@@ -4,6 +4,7 @@ import org.fribok.bookkeeping.dataformat.DataFormatManager;
 import org.fribok.bookkeeping.dataformat.NormalizedCatalogue;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountPlanCatalogStore;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Distribution;
 import org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template;
@@ -13,6 +14,10 @@ import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Details;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Profile;
+import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore;
+import org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService;
+import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
+import se.swedsoft.bookkeeping.data.SSCreditInvoice;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicLifecycle;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
@@ -38,6 +43,8 @@ import org.fribok.bookkeeping.dataformat.NormalizedStockDocumentStore.HistoryKin
 import org.fribok.bookkeeping.dataformat.NormalizedStockStore;
 import org.fribok.bookkeeping.dataformat.SchemaMigrationRunner;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryReader;
+import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryApprovals;
+import org.fribok.bookkeeping.dataformat.NormalizedAccountMaintenance;
 import org.fribok.bookkeeping.dataformat.NormalizedVatHistoryWriter;
 import org.fribok.bookkeeping.service.vat.VatSettlementHistory.Period;
 import org.fribok.bookkeeping.gui.creditinvoice.CustomerDocumentGuiSession;
@@ -48,8 +55,13 @@ import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders;
 import org.fribok.bookkeeping.service.order.NormalizedCustomerOrders.Draft;
 import org.fribok.bookkeeping.service.backup.BackupService;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
+import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
 import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneration;
+import org.fribok.bookkeeping.dataformat.NormalizedSupplierInvoiceStore;
+import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierCreditCreation;
+import se.swedsoft.bookkeeping.data.SSSupplierCreditInvoice;
+import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
@@ -65,9 +77,12 @@ import org.fribok.bookkeeping.service.stock.NormalizedOutboundDelivery;
 import org.fribok.bookkeeping.service.year.AccountingYearService;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
+import org.fribok.bookkeeping.service.vat.VatReportingPeriod;
+
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -157,6 +172,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return reports;
         }
 
+        /** Posts a separately confirmed, exact VAT review in the selected year. */
+        public int postVatSettlement(NormalizedFinancialReports.VatSettlementReview review, String actor)
+                throws SQLException {
+            return writeSelection(true, connection -> reports.postVatSettlement(connection, review, actor));
+        }
+
         /** Frozen recorded evidence for this selection; not accepted VAT history. */
         public final class VatEvidenceReview {
             private final NormalizedVatHistoryReader.History history;
@@ -168,6 +189,79 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
 
             public NormalizedVatHistoryReader.History history() { return history; }
             private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the company's inclusive posting boundary for explicit review. */
+        public LocalDate postingLockedThrough() throws SQLException {
+            return readSelection(connection -> org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods
+                    .lockedThrough(connection, postingLockCompany(connection)));
+        }
+
+        /** Advances the posting boundary; no reopening or shortening is supported. */
+        public void advancePostingLock(LocalDate expected, LocalDate through, String actor) throws SQLException {
+            if (through == null || year.from() == null || year.to() == null
+                    || through.isBefore(year.from()) || through.isAfter(year.to())) {
+                throw new IllegalArgumentException("Closing date must be in the selected year");
+            }
+            writeSelection(true, connection -> {
+                org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.advance(
+                        connection, postingLockCompany(connection), expected, through, actor, clock);
+                return null;
+            });
+        }
+
+        public final class YearEndReview {
+            private final LocalDate lockedThrough;
+            private final List<NormalizedFinancialReports.OpeningDifference> differences;
+
+            private YearEndReview(LocalDate lockedThrough, List<NormalizedFinancialReports.OpeningDifference> differences) {
+                this.lockedThrough = lockedThrough;
+                this.differences = List.copyOf(differences);
+            }
+
+            public List<NormalizedFinancialReports.OpeningDifference> differences() { return differences; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the current boundary and reconciles this year with its adjacent successor. */
+        public YearEndReview reviewYearEnd() throws SQLException {
+            if (year.to() == null) throw new SQLException("Selected year has no closing date");
+            return readSelection(connection -> new YearEndReview(
+                    org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.lockedThrough(
+                            connection, postingLockCompany(connection)), reports.successorOpeningDifferences(connection)));
+        }
+
+        /** Locks through year-end only if the balances still reconcile, without changing either year. */
+        public void lockReconciledYear(YearEndReview review, String actor) throws SQLException {
+            if (review.selection() != this || !review.differences().isEmpty()) {
+                throw new IllegalArgumentException("A reconciled review from the selected year is required");
+            }
+            writeSelection(true, connection -> {
+                org.fribok.bookkeeping.dataformat.NormalizedPostingPeriods.advance(
+                        connection, postingLockCompany(connection), review.lockedThrough, year.to(), actor, clock);
+                // The lock insert obtains the same company write lock used by ledger writes.
+                // Any failure below rolls back the lock in this transaction.
+                if (!reports.successorOpeningDifferences(connection).isEmpty()) {
+                    throw new SQLException("Year-end balances changed; reconcile and review again");
+                }
+                return null;
+            });
+        }
+
+        private long postingLockCompany(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT c.id FROM company c JOIN accounting_year y ON y.company_id=c.id
+                    WHERE c.legacy_id=? AND y.legacy_id=? AND y.starts_on=? AND y.ends_on=?
+                    """)) {
+                query.setInt(1, company.id());
+                query.setInt(2, year.id());
+                query.setObject(3, year.from());
+                query.setObject(4, year.to());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected year changed");
+                    return rows.getLong(1);
+                }
+            }
         }
 
         /** Loads existing claims and scope before recording another claim. */
@@ -193,6 +287,24 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Lists verified approvals independently of recorded claims. */
+        public List<NormalizedVatHistoryApprovals.Approval> vatEvidenceApprovals() throws SQLException {
+            return readSelection(connection -> NormalizedVatHistoryApprovals.read(connection, readVatEvidence(connection)));
+        }
+
+        /** Approves one expressly selected claim from a fresh review, without posting VAT. */
+        public NormalizedVatHistoryApprovals.Approval approveVatEvidence(VatEvidenceReview review,
+                long evidenceId, String actor) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("VAT evidence review belongs to another selection");
+            }
+            return writeSelection(true, connection -> {
+                if (review.used) throw new IllegalArgumentException("VAT evidence review was already used");
+                review.used = true;
+                return NormalizedVatHistoryApprovals.approve(connection, review.history(), evidenceId, actor, clock);
+            });
+        }
+
         private NormalizedVatHistoryReader.History readVatEvidence(Connection connection) throws SQLException {
             var history = new NormalizedVatHistoryReader().read(connection, company.id(), year.id());
             var bounds = history.scope().fiscalYear();
@@ -202,9 +314,132 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return history;
         }
 
+        /** Assigns voucher numbers and commits the reviewed spreadsheet batch atomically. */
+        public void addSpreadsheetVouchers(List<se.swedsoft.bookkeeping.data.SSVoucher> vouchers) throws SQLException {
+            if (vouchers.isEmpty()) return;
+            writeSelection(true, connection -> {
+                var accounting = yearAccounting(connection, this, company.id());
+                accounting.setCurrentYear(accounting.getYears().stream().filter(candidate -> candidate.getId() == year.id())
+                        .findFirst().orElseThrow(() -> new SQLException("Selected accounting year no longer exists")));
+                int next = accounting.nextVoucherNumber();
+                if ((long) next + vouchers.size() - 1 > Integer.MAX_VALUE) {
+                    throw new SQLException("Voucher numbers exhausted in selected year");
+                }
+                for (var voucher : vouchers) {
+                    var copy = new se.swedsoft.bookkeeping.data.SSVoucher(voucher);
+                    copy.setNumber(next++);
+                    accounting.addVoucher(copy);
+                }
+                return null;
+            });
+        }
+
         /** Initial-only opening balances bound to this immutable company/year lease. */
         public NormalizedOpeningBalanceCommands openingBalances() {
             return openingBalances;
+        }
+
+        /** Reads opening balances in the selected company's fiscal year. */
+        public org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan currentOpeningBalances()
+                throws SQLException {
+            return readSelection(connection -> {
+                var accounting = sieAccounting(connection);
+                return new org.fribok.bookkeeping.service.openingbalance.OpeningBalanceService(accounting)
+                        .current(accounting.getCurrentYear());
+            });
+        }
+
+        /** Validates and, on explicit request, replaces opening balances before any journal exists. */
+        public org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan prepareOpeningBalances(
+                java.util.Map<Integer, BigDecimal> values, boolean apply) throws SQLException {
+            var requested = new java.util.LinkedHashMap<>(values);
+            LeaseOperation<org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan> operation = connection -> {
+                var accounting = sieAccounting(connection);
+                try (var query = connection.prepareStatement("""
+                        SELECT 1 FROM voucher v JOIN accounting_year y ON y.id=v.accounting_year_id
+                        WHERE y.legacy_id=? FETCH FIRST ROW ONLY
+                        """)) {
+                    query.setInt(1, year.id());
+                    try (var rows = query.executeQuery()) {
+                        if (rows.next()) throw new IllegalArgumentException("Opening balances require a year without journals");
+                    }
+                }
+                var plan = new org.fribok.bookkeeping.service.openingbalance.OpeningBalanceService(accounting)
+                        .validate(accounting.getCurrentYear(), requested);
+                if (plan.difference().signum() != 0) {
+                    throw new IllegalArgumentException("Opening balances must balance exactly");
+                }
+                if (apply) {
+                    var amounts = new java.util.LinkedHashMap<Integer, BigDecimal>();
+                    for (var row : plan.balances()) amounts.put(row.account(), row.amount());
+                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(clock)
+                            .replaceOpeningBalances(connection, year.id(), amounts);
+                }
+                return plan;
+            };
+            return apply ? writeSelection(true, operation) : readSelection(operation);
+        }
+
+        /** Uses the existing CLI calculation and stores it in the same lease transaction. */
+        public org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan carryOpeningBalances(
+                int predecessorId, boolean apply) throws SQLException {
+            LeaseOperation<org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan> operation = connection -> {
+                var accounting = yearAccounting(connection, this, company.id());
+                var years = accounting.getYears();
+                var target = years.stream().filter(candidate -> candidate.getId() == year.id())
+                        .findFirst().orElseThrow(() -> new SQLException("Selected year no longer exists"));
+                var source = years.stream().filter(candidate -> candidate.getId() == predecessorId)
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException("Source year is not in this company"));
+                if (!target.getLocalFrom().minusDays(1).equals(source.getLocalTo())) {
+                    throw new IllegalArgumentException("Source year is not the adjacent predecessor");
+                }
+                try (var query = connection.prepareStatement("""
+                        SELECT 1 FROM voucher v JOIN accounting_year y ON y.id=v.accounting_year_id
+                        WHERE y.legacy_id=? FETCH FIRST ROW ONLY
+                        """)) {
+                    query.setInt(1, year.id());
+                    try (var rows = query.executeQuery()) {
+                        if (rows.next()) throw new IllegalArgumentException("Opening transfer requires a year without journals");
+                    }
+                }
+                var plan = new org.fribok.bookkeeping.service.openingbalance.OpeningBalanceService(accounting)
+                        .carryForward(source, target, false);
+                if (apply) {
+                    var amounts = new java.util.LinkedHashMap<Integer, BigDecimal>();
+                    for (var row : plan.balances()) amounts.put(row.account(), row.amount());
+                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(clock)
+                            .replaceOpeningBalances(connection, year.id(), amounts);
+                }
+                return plan;
+            };
+            return apply ? writeSelection(true, operation) : readSelection(operation);
+        }
+
+        private NormalizedAccountingStore sieAccounting(Connection connection) throws SQLException {
+            var accounting = yearAccounting(connection, this, company.id());
+            accounting.setCurrentYear(accounting.getYears().stream().filter(candidate -> candidate.getId() == year.id())
+                    .findFirst().orElseThrow(() -> new SQLException("Selected accounting year no longer exists")));
+            return accounting;
+        }
+
+        /** Applies the parsed batch under the selected year's posting guards. */
+        public void addSieVouchers(List<se.swedsoft.bookkeeping.data.SSVoucher> vouchers) throws SQLException {
+            writeSelection(true, connection -> {
+                var accounting = sieAccounting(connection);
+                for (var voucher : vouchers) accounting.addVoucher(voucher);
+                return null;
+            });
+        }
+
+        /** Replaces an unbooked year and its dimensions in one transaction. */
+        public void replaceSieYear(se.swedsoft.bookkeeping.importexport.sie.SSSIEImporter.ReplacementData replacement)
+                throws SQLException {
+            writeSelection(true, connection -> {
+                sieAccounting(connection).replaceAccountingYear(replacement.year());
+                new NormalizedRegisterStore(connection).replaceDimensions(company.id(), year.id(),
+                        replacement.projects(), replacement.resultUnits());
+                return null;
+            });
         }
 
         /** Selection-bound series snapshot for lifecycle edits. */
@@ -453,6 +688,14 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     }
                 }
             }
+        }
+
+        /** Resolves CLI invoice numbers and reviews the allocations in one selected-company snapshot. */
+        public PaymentRegistrationPreview previewPaymentByNumber(NormalizedPaymentRegistrationService.NumberedDraft draft)
+                throws SQLException {
+            return readSelection(connection -> new PaymentRegistrationPreview(this,
+                    new NormalizedPaymentRegistrationService(connection, clock)
+                            .planByNumber(company.id(), year.id(), draft)));
         }
 
         /** Saves one unbooked payment. The owner fences all writes on an uncertain commit. */
@@ -711,10 +954,150 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        /** Reviewed credit draft bound to the selected company and year. */
+        public final class CustomerCreditReview {
+            private final NormalizedCustomerCreditService.Plan plan;
+            private boolean used;
+
+            private CustomerCreditReview(NormalizedCustomerCreditService.Plan plan) { this.plan = plan; }
+            private Selection selection() { return Selection.this; }
+            public SSCreditInvoice credit() { return plan.credit(); }
+        }
+
+        public Optional<CustomerCreditReview> previewCustomerCreditByNumber(
+                int number, LocalDate date, BigDecimal amount) throws SQLException {
+            return readSelection(connection -> {
+                var matches = new NormalizedInvoiceStore(connection).listInvoices(company.id()).stream()
+                        .filter(item -> Objects.equals(item.document().getNumber(), number)).toList();
+                if (matches.isEmpty()) return Optional.empty();
+                if (matches.size() != 1) throw new IllegalArgumentException("Original invoice number is ambiguous");
+                var plan = new NormalizedCustomerCreditService(connection, clock)
+                        .plan(company.id(), year.id(), matches.getFirst().id(), date, amount);
+                return Optional.of(new CustomerCreditReview(plan));
+            });
+        }
+
+        public SSCreditInvoice createCustomerCredit(CustomerCreditReview review) throws SQLException {
+            synchronized (gate) {
+                requireLease(this);
+                if (review == null || review.selection() != this || review.used) {
+                    throw new SQLException("Customer credit requires a fresh review for this selection");
+                }
+                review.used = true;
+                return writeSelection(true, connection -> new NormalizedCustomerCreditService(connection, clock)
+                        .create(review.plan).credit());
+            }
+        }
+
+        /** Reviewed supplier credit draft bound to the selected company and year. */
+        public final class SupplierCreditReview {
+            private final NormalizedSupplierCreditCreation.Plan plan;
+            private boolean used;
+
+            private SupplierCreditReview(NormalizedSupplierCreditCreation.Plan plan) { this.plan = plan; }
+            private Selection selection() { return Selection.this; }
+            public SSSupplierCreditInvoice credit() { return plan.credit(); }
+        }
+
+        public Optional<SupplierCreditReview> previewSupplierCreditByNumber(
+                int number, LocalDate date, BigDecimal amount) throws SQLException {
+            return readSelection(connection -> {
+                var matches = new NormalizedSupplierInvoiceStore(connection).listSupplierInvoices(company.id()).stream()
+                        .filter(item -> Objects.equals(item.document().getNumber(), number)).toList();
+                if (matches.isEmpty()) return Optional.empty();
+                if (matches.size() != 1) throw new IllegalArgumentException("Original supplier invoice number is ambiguous");
+                var plan = new NormalizedSupplierCreditCreation(connection, clock)
+                        .plan(company.id(), year.id(), matches.getFirst().id(), date, amount);
+                return Optional.of(new SupplierCreditReview(plan));
+            });
+        }
+
+        public SSSupplierCreditInvoice createSupplierCredit(SupplierCreditReview review) throws SQLException {
+            synchronized (gate) {
+                requireLease(this);
+                if (review == null || review.selection() != this || review.used) {
+                    throw new SQLException("Supplier credit requires a fresh review for this selection");
+                }
+                review.used = true;
+                return writeSelection(true, connection -> new NormalizedSupplierCreditCreation(connection, clock)
+                        .create(review.plan).credit());
+            }
+        }
+
+        /** One reviewed customer journal, valid only for the lease that prepared it. */
+        public final class CustomerJournalReview {
+            private final NormalizedCustomerJournalService.Plan plan;
+            private boolean consumed;
+
+            private CustomerJournalReview(NormalizedCustomerJournalService.Plan plan) { this.plan = plan; }
+            private Selection selection() { return Selection.this; }
+            public NormalizedCustomerJournalService.Plan plan() { return plan; }
+        }
+
+        public CustomerJournalReview previewCustomerJournal(boolean credit, LocalDate from, LocalDate to)
+                throws SQLException {
+            return readSelection(connection -> {
+                var service = new NormalizedCustomerJournalService(connection, clock);
+                return new CustomerJournalReview(credit ? service.planCredits(company.id(), year.id(), from, to)
+                        : service.planInvoices(company.id(), year.id(), from, to));
+            });
+        }
+
+        public NormalizedCustomerJournalService.Posted postCustomerJournal(CustomerJournalReview review)
+                throws SQLException {
+            synchronized (gate) {
+                requireLease(this);
+                if (review == null || review.selection() != this || review.consumed) {
+                    throw new SQLException("Customer journal requires a fresh review for this selection");
+                }
+                review.consumed = true;
+                return writeSelection(true, connection -> new NormalizedCustomerJournalService(connection, clock)
+                        .post(review.plan));
+            }
+        }
+
+        /** One reviewed supplier journal, valid only for the lease that prepared it. */
+        public final class SupplierJournalReview {
+            private final NormalizedSupplierJournalService.Plan plan;
+            private boolean consumed;
+
+            private SupplierJournalReview(NormalizedSupplierJournalService.Plan plan) { this.plan = plan; }
+            private Selection selection() { return Selection.this; }
+            public NormalizedSupplierJournalService.Plan plan() { return plan; }
+        }
+
+        public SupplierJournalReview previewSupplierJournal(boolean credit, LocalDate from, LocalDate to)
+                throws SQLException {
+            return readSelection(connection -> {
+                var service = new NormalizedSupplierJournalService(connection, clock);
+                return new SupplierJournalReview(credit ? service.planCredits(company.id(), year.id(), from, to)
+                        : service.planInvoices(company.id(), year.id(), from, to));
+            });
+        }
+
+        public NormalizedSupplierJournalService.Posted postSupplierJournal(SupplierJournalReview review)
+                throws SQLException {
+            synchronized (gate) {
+                requireLease(this);
+                if (review == null || review.selection() != this || review.consumed) {
+                    throw new SQLException("Supplier journal requires a fresh review for this selection");
+                }
+                review.consumed = true;
+                return writeSelection(true, connection -> new NormalizedSupplierJournalService(connection, clock)
+                        .post(review.plan));
+            }
+        }
+
         public NormalizedCustomerInvoiceCreation.Created createCustomerInvoice(NormalizedCustomerInvoiceCreation.Draft draft)
                 throws SQLException {
             return createInvoice(connection -> new NormalizedCustomerInvoiceCreation(connection, clock)
                     .create(company.id(), year.id(), draft));
+        }
+
+        public NormalizedCustomerInvoiceCreation.Created createPreparedCustomerInvoice(
+                se.swedsoft.bookkeeping.data.SSInvoice invoice) throws SQLException {
+            return writeSelection(true, connection -> new NormalizedCustomerInvoiceCreation(connection, clock)
+                    .createPrepared(company.id(), year.id(), invoice));
         }
 
         public NormalizedSupplierInvoiceCreation.Created createSupplierInvoice(NormalizedSupplierInvoiceCreation.Draft draft)
@@ -723,11 +1106,22 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     .create(company.id(), year.id(), draft));
         }
 
+        public NormalizedSupplierInvoiceCreation.Created createPreparedSupplierInvoice(
+                se.swedsoft.bookkeeping.data.SSSupplierInvoice invoice) throws SQLException {
+            return writeSelection(true, connection -> new NormalizedSupplierInvoiceCreation(connection, clock)
+                    .createPrepared(company.id(), year.id(), invoice));
+        }
+
         private <T> T createInvoice(LeaseOperation<T> insert) throws SQLException {
             return writeSelection(false, insert);
         }
 
         private <T> T writeSelection(boolean serializable, LeaseOperation<T> insert) throws SQLException {
+            return writeSelection(serializable, insert, () -> {});
+        }
+
+        private <T> T writeSelection(boolean serializable, LeaseOperation<T> insert, Runnable afterCommit)
+                throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {
@@ -737,6 +1131,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         T result = insert.run(connection);
                         connection.commit();
                         committed = true;
+                        afterCommit.run();
                         return result;
                     } catch (SQLException | RuntimeException | Error failure) {
                         rollback(connection, failure);
@@ -961,9 +1356,9 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
 
         /** Editable contact settings; legal identity, tax and financial defaults are untouched. */
         public record CompanyContact(String person, String phone, String email, String website,
-                CompanyPostalAddress postalAddress) {}
+                CompanyPostalAddress postalAddress, CompanyPostalAddress deliveryAddress, String phone2, String fax) {}
 
-        /** Postal address only; the separately stored delivery address is not editable here. */
+        /** Address fields used by the separately stored postal and delivery addresses. */
         public record CompanyPostalAddress(String name, String line1, String line2, String postalCode,
                 String city, String country) {}
 
@@ -983,24 +1378,32 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             Objects.requireNonNull(input);
             var draft = new CompanyContact(companyText(input.person(), 255), companyText(input.phone(), 255),
                     companyText(input.email(), 1024), companyText(input.website(), 4096),
-                    normalizePostalAddress(input.postalAddress()));
+                    normalizePostalAddress(input.postalAddress()),
+                    normalizePostalAddress(input.deliveryAddress()),
+                    Objects.equals(expected.contact().phone2(), input.phone2()) ? input.phone2() : companyText(input.phone2(), 255),
+                    Objects.equals(expected.contact().fax(), input.fax()) ? input.fax() : companyText(input.fax(), 255));
             writeSelection(true, connection -> {
                 yearAccounting(connection, this, company.id());
                 if (!expected.contact().equals(readCompanyContact(connection))) {
                     throw new IllegalArgumentException("Företagets kontaktuppgifter har ändrats. Läs in dem igen.");
                 }
                 try (var update = connection.prepareStatement("""
-                        UPDATE company SET contact_person=?,phone=?,email=?,web_address=? WHERE legacy_id=?
+                        UPDATE company SET contact_person=?,phone=?,email=?,web_address=?,phone_2=?,telefax=? WHERE legacy_id=?
                         """)) {
                     update.setString(1, draft.person());
                     update.setString(2, draft.phone());
                     update.setString(3, draft.email());
                     update.setString(4, draft.website());
-                    update.setInt(5, company.id());
+                    update.setString(5, draft.phone2());
+                    update.setString(6, draft.fax());
+                    update.setInt(7, company.id());
                     if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
                 }
                 if (!Objects.equals(expected.contact().postalAddress(), input.postalAddress())) {
-                    savePostalAddress(connection, draft.postalAddress());
+                    saveCompanyAddress(connection, "postal", draft.postalAddress());
+                }
+                if (!Objects.equals(expected.contact().deliveryAddress(), input.deliveryAddress())) {
+                    saveCompanyAddress(connection, "delivery", draft.deliveryAddress());
                 }
                 return null;
             });
@@ -1015,29 +1418,31 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return normalized.equals(new CompanyPostalAddress(null, null, null, null, null, null)) ? null : normalized;
         }
 
-        private void savePostalAddress(Connection connection, CompanyPostalAddress address) throws SQLException {
+        private void saveCompanyAddress(Connection connection, String type, CompanyPostalAddress address) throws SQLException {
             if (address == null) {
                 try (var delete = connection.prepareStatement("""
-                        DELETE FROM company_address WHERE address_type='postal'
+                        DELETE FROM company_address WHERE address_type=?
                         AND company_id=(SELECT id FROM company WHERE legacy_id=?)
                         """)) {
-                    delete.setInt(1, company.id());
+                    delete.setString(1, type);
+                    delete.setInt(2, company.id());
                     delete.executeUpdate();
                 }
                 return;
             }
             try (var merge = connection.prepareStatement("""
-                    MERGE INTO company_address a USING (SELECT id FROM company WHERE legacy_id=?) c
-                    ON a.company_id=c.id AND a.address_type='postal'
+                    MERGE INTO company_address a USING (SELECT id, CAST(? AS VARCHAR(16)) AS kind FROM company WHERE legacy_id=?) c
+                    ON a.company_id=c.id AND a.address_type=c.kind
                     WHEN MATCHED THEN UPDATE SET name=?, address_line_1=?, address_line_2=?, postal_code=?, city=?, country=?
                     WHEN NOT MATCHED THEN INSERT (company_id,address_type,name,address_line_1,address_line_2,postal_code,city,country)
-                    VALUES (c.id,'postal',?,?,?,?,?,?)
+                    VALUES (c.id,c.kind,?,?,?,?,?,?)
                     """)) {
-                merge.setInt(1, company.id());
+                merge.setString(1, type);
+                merge.setInt(2, company.id());
                 String[] fields = {address.name(), address.line1(), address.line2(), address.postalCode(), address.city(), address.country()};
                 for (int i = 0; i < fields.length; i++) {
-                    merge.setString(i + 2, fields[i]);
-                    merge.setString(i + 8, fields[i]);
+                    merge.setString(i + 3, fields[i]);
+                    merge.setString(i + 9, fields[i]);
                 }
                 if (merge.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
             }
@@ -1074,8 +1479,10 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         private CompanyContact readCompanyContact(Connection connection) throws SQLException {
             try (var query = connection.prepareStatement("""
                     SELECT c.contact_person,c.phone,c.email,c.web_address,a.company_id,a.name,
-                           a.address_line_1,a.address_line_2,a.postal_code,a.city,a.country
+                           a.address_line_1,a.address_line_2,a.postal_code,a.city,a.country,
+                           d.company_id,d.name,d.address_line_1,d.address_line_2,d.postal_code,d.city,d.country,c.phone_2,c.telefax
                     FROM company c LEFT JOIN company_address a ON a.company_id=c.id AND a.address_type='postal'
+                    LEFT JOIN company_address d ON d.company_id=c.id AND d.address_type='delivery'
                     WHERE c.legacy_id=?
                     """)) {
                 query.setInt(1, company.id());
@@ -1083,8 +1490,857 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     if (!rows.next()) throw new SQLException("Selected company no longer exists");
                     var address = rows.getObject(5) == null ? null : new CompanyPostalAddress(rows.getString(6),
                             rows.getString(7), rows.getString(8), rows.getString(9), rows.getString(10), rows.getString(11));
-                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4), address);
+                    var delivery = rows.getObject(12) == null ? null : new CompanyPostalAddress(rows.getString(13),
+                            rows.getString(14), rows.getString(15), rows.getString(16), rows.getString(17), rows.getString(18));
+                    return new CompanyContact(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4),
+                            address, delivery, rows.getString(19), rows.getString(20));
                 }
+            }
+        }
+
+        public final class RoundingReview {
+            private final boolean roundingOff;
+            private final boolean editable;
+
+            private RoundingReview(boolean roundingOff, boolean editable) {
+                this.roundingOff = roundingOff;
+                this.editable = editable;
+            }
+            public boolean roundingOff() { return roundingOff; }
+            public boolean editable() { return editable; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public RoundingReview companyRounding() throws SQLException {
+            return readSelection(this::readRounding);
+        }
+
+        public void saveCompanyRounding(RoundingReview review, boolean roundingOff) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            writeSelection(true, connection -> {
+                var current = readRounding(connection);
+                if (current.roundingOff() != review.roundingOff()) throw new SQLException("Rounding changed; reload before saving");
+                if (!review.editable() || !current.editable()) {
+                    throw new SQLException("Rounding cannot change after sales documents or incoming payments exist");
+                }
+                try (var update = connection.prepareStatement("UPDATE company SET rounding_off=? WHERE legacy_id=?")) {
+                    update.setBoolean(1, roundingOff);
+                    update.setInt(2, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
+        private RoundingReview readRounding(Connection connection) throws SQLException {
+            // Existing document totals and balances can still consult the live company flag.
+            try (var query = connection.prepareStatement("""
+                    SELECT c.rounding_off,
+                        NOT EXISTS (SELECT 1 FROM customer_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_credit_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM periodic_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_order WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM tender WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM inpayment WHERE company_id=c.id)
+                    FROM company c WHERE c.legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected company no longer exists");
+                    return new RoundingReview(rows.getBoolean(1), rows.getBoolean(2));
+                }
+            }
+        }
+
+        public record CompanyIdentity(String name, String corporateId, String vatNumber) {}
+
+        public final class CompanyIdentityReview {
+            private final CompanyIdentity identity;
+            private final boolean editable;
+            private CompanyIdentityReview(CompanyIdentity identity, boolean editable) {
+                this.identity = identity;
+                this.editable = editable;
+            }
+            public CompanyIdentity identity() { return identity; }
+            public boolean editable() { return editable; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public CompanyIdentityReview companyIdentity() throws SQLException {
+            return readSelection(this::readCompanyIdentity);
+        }
+
+        private CompanyIdentityReview readCompanyIdentity(Connection connection) throws SQLException {
+            // Legacy-compatible renderers supply the company identity at print time.
+            try (var query = connection.prepareStatement("""
+                    SELECT c.name,c.corporate_id,c.vat_number,
+                        NOT EXISTS (SELECT 1 FROM voucher v JOIN accounting_year y ON y.id=v.accounting_year_id WHERE y.company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_credit_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM periodic_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_order WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM tender WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM supplier_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM supplier_credit_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM purchase_order WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM inpayment WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM outpayment WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM indelivery WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM outdelivery WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM inventory WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM vat_history_evidence WHERE company_id=c.id)
+                    FROM company c WHERE c.legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Selected company no longer exists");
+                    return new CompanyIdentityReview(new CompanyIdentity(row.getString(1), row.getString(2), row.getString(3)),
+                            row.getBoolean(4));
+                }
+            }
+        }
+
+        public CompanyIdentity proposeCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input)
+                throws SQLException {
+            var next = validatedCompanyIdentity(review, input);
+            if (!next.equals(review.identity())) {
+                readSelection(connection -> {
+                    requireIdentityChange(connection, review, next);
+                    return null;
+                });
+            }
+            return next;
+        }
+
+        private CompanyIdentity validatedCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(input);
+            var old = review.identity();
+            var next = new CompanyIdentity(identityText(old.name(), input.name(), 255),
+                    identityText(old.corporateId(), input.corporateId(), 64), identityText(old.vatNumber(), input.vatNumber(), 64));
+            if (next.name() == null || next.name().isBlank()) throw new IllegalArgumentException("Company name is required");
+            return next;
+        }
+
+        private void requireIdentityChange(Connection connection, CompanyIdentityReview review, CompanyIdentity next)
+                throws SQLException {
+            var old = review.identity();
+            var now = readCompanyIdentity(connection);
+            if (!old.equals(now.identity()) || !Objects.equals(old.name(), company.name())) {
+                throw new SQLException("Company identity changed; review again");
+            }
+            if (!review.editable() || !now.editable()) {
+                throw new IllegalArgumentException("Existing accounting or documents prevent changing company identity");
+            }
+            if (!Objects.equals(next.name(), old.name()) && companyIdentities(connection).stream()
+                    .anyMatch(other -> other.id() != company.id() && Objects.equals(other.name(), next.name()))) {
+                throw new IllegalArgumentException("Company name already exists");
+            }
+        }
+
+        public void saveCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) throws SQLException {
+            var next = validatedCompanyIdentity(review, input);
+            if (next.equals(review.identity())) return;
+            writeSelection(true, connection -> {
+                requireIdentityChange(connection, review, next);
+                try (var update = connection.prepareStatement(
+                        "UPDATE company SET name=?,corporate_id=?,vat_number=? WHERE legacy_id=?")) {
+                    update.setString(1, next.name());
+                    update.setString(2, next.corporateId());
+                    update.setString(3, next.vatNumber());
+                    update.setInt(4, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            }, () -> {
+                synchronized (state) {
+                    if (current == this) { current = null; retire(); }
+                }
+            });
+        }
+
+        private static String identityText(String old, String input, int limit) {
+            return Objects.equals(old, input) ? old : companyText(input, limit);
+        }
+
+        public record DeclarationPreferences(String legalForm, String manualType, boolean recommended) {}
+
+        public final class DeclarationReview {
+            private final DeclarationPreferences preferences;
+            private DeclarationReview(DeclarationPreferences preferences) { this.preferences = preferences; }
+            public DeclarationPreferences preferences() { return preferences; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public DeclarationReview companyDeclaration() throws SQLException {
+            return readSelection(connection -> new DeclarationReview(readDeclaration(connection)));
+        }
+
+        private DeclarationPreferences readDeclaration(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement(
+                    "SELECT legal_form,declaration_type,recommended_declaration FROM company WHERE legacy_id=?")) {
+                query.setInt(1, company.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Selected company no longer exists");
+                    return new DeclarationPreferences(row.getString(1), row.getString(2), row.getBoolean(3));
+                }
+            }
+        }
+
+        /** Saves preferences only; SRU choices and historic evidence are not rewritten. */
+        public void saveCompanyDeclaration(DeclarationReview review, DeclarationPreferences input) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(input);
+            var old = review.preferences();
+            var next = new DeclarationPreferences(identityText(old.legalForm(), input.legalForm(), 255),
+                    identityText(old.manualType(), input.manualType(), 255), input.recommended());
+            writeSelection(true, connection -> {
+                if (!old.equals(readDeclaration(connection))) throw new SQLException("Declaration preferences changed; review again");
+                try (var update = connection.prepareStatement(
+                        "UPDATE company SET legal_form=?,declaration_type=?,recommended_declaration=? WHERE legacy_id=?")) {
+                    update.setString(1, next.legalForm());
+                    update.setString(2, next.manualType());
+                    update.setBoolean(3, next.recommended());
+                    update.setInt(4, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
+        public record CompanyRegistration(String residence, boolean taxRegistered) {}
+
+        public final class RegistrationReview {
+            private final CompanyRegistration registration;
+            private RegistrationReview(CompanyRegistration registration) { this.registration = registration; }
+            public CompanyRegistration registration() { return registration; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public RegistrationReview companyRegistration() throws SQLException {
+            return readSelection(connection -> {
+                try (var query = connection.prepareStatement(
+                        "SELECT residence, tax_registered FROM company WHERE legacy_id=?")) {
+                    query.setInt(1, company.id());
+                    try (var rows = query.executeQuery()) {
+                        if (!rows.next()) throw new SQLException("Selected company no longer exists");
+                        return new RegistrationReview(new CompanyRegistration(rows.getString(1), rows.getBoolean(2)));
+                    }
+                }
+            });
+        }
+
+        public CompanyRegistration proposeCompanyRegistration(RegistrationReview review, String residence, boolean taxRegistered) {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            return new CompanyRegistration(Objects.equals(review.registration().residence(), residence)
+                    ? residence : companyText(residence, 255), taxRegistered);
+        }
+
+        public void saveCompanyRegistration(RegistrationReview review, CompanyRegistration input) throws SQLException {
+            Objects.requireNonNull(input);
+            var proposed = proposeCompanyRegistration(review, input.residence(), input.taxRegistered());
+            var expected = review.registration();
+            writeSelection(true, connection -> {
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET residence=?, tax_registered=? WHERE legacy_id=?
+                        AND residence IS NOT DISTINCT FROM CAST(? AS VARCHAR(255)) AND tax_registered=?
+                        """)) {
+                    update.setString(1, proposed.residence());
+                    update.setBoolean(2, proposed.taxRegistered());
+                    update.setInt(3, company.id());
+                    update.setString(4, expected.residence());
+                    update.setBoolean(5, expected.taxRegistered());
+                    if (update.executeUpdate() != 1) throw new SQLException("Company registration changed; reload it before saving");
+                }
+                return null;
+            });
+        }
+
+        /** Payment instructions for the selected company, not historical document snapshots. */
+        public record CompanyPaymentDetails(String bank, String bankgiro, String plusgiro, String iban, String bic) {}
+
+        public final class PaymentDetailsReview {
+            private final CompanyPaymentDetails details;
+            private PaymentDetailsReview(CompanyPaymentDetails details) { this.details = details; }
+            public CompanyPaymentDetails details() { return details; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PaymentDetailsReview companyPaymentDetails() throws SQLException {
+            return readSelection(connection -> new PaymentDetailsReview(readPaymentDetails(connection)));
+        }
+
+        public CompanyPaymentDetails proposeCompanyPaymentDetails(PaymentDetailsReview review, CompanyPaymentDetails input) {
+            if (review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(input);
+            var old = review.details();
+            return new CompanyPaymentDetails(paymentDetail(old.bank(), input.bank()),
+                    paymentDetail(old.bankgiro(), input.bankgiro()), paymentDetail(old.plusgiro(), input.plusgiro()),
+                    paymentDetail(old.iban(), input.iban()), paymentDetail(old.bic(), input.bic()));
+        }
+
+        private static String paymentDetail(String old, String input) {
+            return Objects.equals(old, input) ? old : companyText(input, 255);
+        }
+
+        public void saveCompanyPaymentDetails(PaymentDetailsReview review, CompanyPaymentDetails input) throws SQLException {
+            var proposed = proposeCompanyPaymentDetails(review, input);
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                var expected = review.details();
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET bank=?, bank_account_number=?, plus_account_number=?, iban=?, swift_bic=?
+                        WHERE legacy_id=? AND bank IS NOT DISTINCT FROM CAST(? AS VARCHAR(255)) AND bank_account_number IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND plus_account_number IS NOT DISTINCT FROM CAST(? AS VARCHAR(255)) AND iban IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND swift_bic IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        """)) {
+                    String[] oldValues = {expected.bank(), expected.bankgiro(), expected.plusgiro(), expected.iban(), expected.bic()};
+                    String[] newValues = {proposed.bank(), proposed.bankgiro(), proposed.plusgiro(), proposed.iban(), proposed.bic()};
+                    for (int i = 0; i < oldValues.length; i++) {
+                        update.setString(i + 1, newValues[i]);
+                        update.setString(i + 7, oldValues[i]);
+                    }
+                    update.setInt(6, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Payment details changed; reload them before saving");
+                }
+                return null;
+            });
+        }
+
+        private CompanyPaymentDetails readPaymentDetails(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT bank, bank_account_number, plus_account_number, iban, swift_bic FROM company WHERE legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected company no longer exists");
+                    return new CompanyPaymentDetails(rows.getString(1), rows.getString(2), rows.getString(3),
+                            rows.getString(4), rows.getString(5));
+                }
+            }
+        }
+
+        /** Detached defaults, not text already copied onto documents. */
+        public final class StandardTextReview {
+            private final java.util.Map<se.swedsoft.bookkeeping.data.SSStandardText, String> texts;
+
+            private StandardTextReview(java.util.Map<se.swedsoft.bookkeeping.data.SSStandardText, String> texts) {
+                this.texts = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(texts));
+            }
+
+            public java.util.Map<se.swedsoft.bookkeeping.data.SSStandardText, String> texts() { return texts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public StandardTextReview standardTexts() throws SQLException {
+            return readSelection(connection -> new StandardTextReview(yearAccounting(connection, this, company.id())
+                    .getCurrentCompany().getStandardTexts()));
+        }
+
+        public void saveStandardText(StandardTextReview expected, se.swedsoft.bookkeeping.data.SSStandardText kind,
+                String value) throws SQLException {
+            if (expected.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(kind);
+            if (value != null && value.length() > 16384) throw new IllegalArgumentException("Standard text is too long");
+            writeSelection(true, connection -> {
+                var saved = yearAccounting(connection, this, company.id()).getCurrentCompany().getStandardTexts();
+                if (!Objects.equals(saved.get(kind), expected.texts().get(kind))) {
+                    throw new SQLException("Standard text changed; reload it before saving");
+                }
+                try (var delete = connection.prepareStatement("""
+                        DELETE FROM company_standard_text WHERE text_type=?
+                        AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                        """)) {
+                    delete.setString(1, kind.name());
+                    delete.setInt(2, company.id());
+                    delete.executeUpdate();
+                }
+                if (value != null && !value.isEmpty()) {
+                    try (var insert = connection.prepareStatement("""
+                            INSERT INTO company_standard_text(company_id,text_type,text_value)
+                            SELECT id,?,? FROM company WHERE legacy_id=?
+                            """)) {
+                        insert.setString(1, kind.name());
+                        insert.setString(2, value);
+                        insert.setInt(3, company.id());
+                        if (insert.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                    }
+                }
+                return null;
+            });
+        }
+
+        /** Stored default VAT percentages for future documents, not document snapshots. */
+        public record CompanyVatRates(BigDecimal first, BigDecimal second, BigDecimal third) {}
+
+        public final class VatRatesReview {
+            private final CompanyVatRates rates;
+            private VatRatesReview(CompanyVatRates rates) { this.rates = rates; }
+            public CompanyVatRates rates() { return rates; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public VatRatesReview companyVatRates() throws SQLException {
+            return readSelection(connection -> {
+                try (var query = connection.prepareStatement(
+                        "SELECT tax_rate_1, tax_rate_2, tax_rate_3 FROM company WHERE legacy_id=?")) {
+                    query.setInt(1, company.id());
+                    try (var row = query.executeQuery()) {
+                        if (!row.next()) throw new SQLException("Selected company no longer exists");
+                        return new VatRatesReview(new CompanyVatRates(row.getBigDecimal(1),
+                                row.getBigDecimal(2), row.getBigDecimal(3)));
+                    }
+                }
+            });
+        }
+
+        public CompanyVatRates proposeCompanyVatRates(VatRatesReview review, CompanyVatRates rates) {
+            if (review == null || review.selection() != this || rates == null) {
+                throw new IllegalArgumentException("Company selection changed");
+            }
+            var expected = review.rates();
+            var proposed = new BigDecimal[] {rates.first(), rates.second(), rates.third()};
+            var previous = new BigDecimal[] {expected.first(), expected.second(), expected.third()};
+            for (int i = 0; i < proposed.length; i++) {
+                var value = proposed[i];
+                if (Objects.equals(value, previous[i])) continue;
+                if (value == null || value.signum() < 0 || value.compareTo(BigDecimal.valueOf(100)) > 0
+                        || value.stripTrailingZeros().scale() > 30) {
+                    throw new IllegalArgumentException("VAT percentage must be between 0 and 100 with at most 30 decimals");
+                }
+                proposed[i] = value.stripTrailingZeros();
+            }
+            return new CompanyVatRates(proposed[0], proposed[1], proposed[2]);
+        }
+
+        public void saveCompanyVatRates(VatRatesReview review, CompanyVatRates rates) throws SQLException {
+            var next = proposeCompanyVatRates(review, rates);
+            var old = review.rates();
+            var proposed = new BigDecimal[] {next.first(), next.second(), next.third()};
+            var previous = new BigDecimal[] {old.first(), old.second(), old.third()};
+            writeSelection(true, connection -> {
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET tax_rate_1=?, tax_rate_2=?, tax_rate_3=? WHERE legacy_id=?
+                        AND tax_rate_1 IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        AND tax_rate_2 IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        AND tax_rate_3 IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        """)) {
+                    for (int i = 0; i < proposed.length; i++) {
+                        update.setBigDecimal(i + 1, proposed[i]);
+                        update.setBigDecimal(i + 5, previous[i]);
+                    }
+                    update.setInt(4, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Company VAT rates changed; review again");
+                }
+                return null;
+            });
+        }
+
+        /** Company defaults; changing these does not rewrite issued documents. */
+        public record CompanyPaymentDefaults(BigDecimal interest, BigDecimal reminderFee) {}
+
+        public final class PaymentDefaultsReview {
+            private final CompanyPaymentDefaults defaults;
+            private PaymentDefaultsReview(CompanyPaymentDefaults defaults) { this.defaults = defaults; }
+            public CompanyPaymentDefaults defaults() { return defaults; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PaymentDefaultsReview companyPaymentDefaults() throws SQLException {
+            return readSelection(connection -> {
+                try (var query = connection.prepareStatement(
+                        "SELECT delay_interest, reminder_fee FROM company WHERE legacy_id=?")) {
+                    query.setInt(1, company.id());
+                    try (var row = query.executeQuery()) {
+                        if (!row.next()) throw new SQLException("Selected company no longer exists");
+                        return new PaymentDefaultsReview(new CompanyPaymentDefaults(row.getBigDecimal(1), row.getBigDecimal(2)));
+                    }
+                }
+            });
+        }
+
+        public CompanyPaymentDefaults proposeCompanyPaymentDefaults(PaymentDefaultsReview review,
+                CompanyPaymentDefaults proposed) {
+            if (review == null || review.selection() != this || proposed == null) {
+                throw new IllegalArgumentException("Company selection changed");
+            }
+            var old = review.defaults();
+            return new CompanyPaymentDefaults(
+                    paymentDefault(proposed.interest(), old.interest(), 30, BigDecimal.valueOf(100)),
+                    paymentDefault(proposed.reminderFee(), old.reminderFee(), 2, null));
+        }
+
+        public void saveCompanyPaymentDefaults(PaymentDefaultsReview review, CompanyPaymentDefaults proposed)
+                throws SQLException {
+            var next = proposeCompanyPaymentDefaults(review, proposed);
+            var old = review.defaults();
+            writeSelection(true, connection -> {
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET delay_interest=?, reminder_fee=? WHERE legacy_id=?
+                        AND delay_interest IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        AND reminder_fee IS NOT DISTINCT FROM CAST(? AS DECIMAL(100,30))
+                        """)) {
+                    update.setBigDecimal(1, next.interest());
+                    update.setBigDecimal(2, next.reminderFee());
+                    update.setInt(3, company.id());
+                    update.setBigDecimal(4, old.interest());
+                    update.setBigDecimal(5, old.reminderFee());
+                    if (update.executeUpdate() != 1) throw new SQLException("Company payment defaults changed; review again");
+                }
+                return null;
+            });
+        }
+
+        private static BigDecimal paymentDefault(BigDecimal input, BigDecimal old, int decimals, BigDecimal maximum) {
+            if (Objects.equals(input, old) || input == null) return input;
+            var value = input.stripTrailingZeros();
+            if (value.signum() < 0 || value.scale() > decimals || value.precision() - (long) value.scale() > 70
+                    || (maximum != null && value.compareTo(maximum) > 0)) {
+                throw new IllegalArgumentException("Invalid company payment default");
+            }
+            return value;
+        }
+
+        public record MeasurementUnits(String weight, String volume, boolean weightEditable, boolean volumeEditable) {}
+
+        public final class MeasurementUnitsReview {
+            private final MeasurementUnits units;
+            private MeasurementUnitsReview(MeasurementUnits units) { this.units = units; }
+            public MeasurementUnits units() { return units; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public MeasurementUnitsReview companyMeasurementUnits() throws SQLException {
+            return readSelection(connection -> new MeasurementUnitsReview(readMeasurementUnits(connection)));
+        }
+
+        private MeasurementUnits readMeasurementUnits(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT c.weight_unit, c.volume_unit,
+                        NOT EXISTS (SELECT 1 FROM product WHERE company_id=c.id AND weight<>0),
+                        NOT EXISTS (SELECT 1 FROM product WHERE company_id=c.id AND volume<>0)
+                    FROM company c WHERE legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Selected company no longer exists");
+                    return new MeasurementUnits(row.getString(1), row.getString(2), row.getBoolean(3), row.getBoolean(4));
+                }
+            }
+        }
+
+        public MeasurementUnits proposeCompanyMeasurementUnits(MeasurementUnitsReview review, String weight, String volume) {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            var old = review.units();
+            var nextWeight = Objects.equals(weight, old.weight()) ? weight : companyText(weight, 255);
+            var nextVolume = Objects.equals(volume, old.volume()) ? volume : companyText(volume, 255);
+            if ((!old.weightEditable() && !Objects.equals(nextWeight, old.weight()))
+                    || (!old.volumeEditable() && !Objects.equals(nextVolume, old.volume()))) {
+                throw new IllegalArgumentException("Existing article measurements prevent changing their unit");
+            }
+            return new MeasurementUnits(nextWeight, nextVolume, old.weightEditable(), old.volumeEditable());
+        }
+
+        public void saveCompanyMeasurementUnits(MeasurementUnitsReview review, String weight, String volume)
+                throws SQLException {
+            var next = proposeCompanyMeasurementUnits(review, weight, volume);
+            writeSelection(true, connection -> {
+                var current = readMeasurementUnits(connection);
+                if (!current.equals(review.units())) throw new SQLException("Measurement units or articles changed; review again");
+                try (var update = connection.prepareStatement(
+                        "UPDATE company SET weight_unit=?, volume_unit=? WHERE legacy_id=?")) {
+                    update.setString(1, next.weight());
+                    update.setString(2, next.volume());
+                    update.setInt(3, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
+        public record CompanyDeliveryDefaults(String term, String method, String estimate, String paymentTerm, String unit) {}
+
+        public final class DeliveryDefaultsReview {
+            private final CompanyDeliveryDefaults defaults;
+            private final List<String> terms, methods, paymentTerms, units;
+
+            private DeliveryDefaultsReview(CompanyDeliveryDefaults defaults, List<String> terms, List<String> methods,
+                    List<String> paymentTerms, List<String> units) {
+                this.defaults = defaults;
+                this.terms = terms;
+                this.methods = methods;
+                this.paymentTerms = paymentTerms;
+                this.units = units;
+            }
+            private Selection selection() { return Selection.this; }
+            public CompanyDeliveryDefaults defaults() { return defaults; }
+            public List<String> terms() { return terms; }
+            public List<String> methods() { return methods; }
+            public List<String> paymentTerms() { return paymentTerms; }
+            public List<String> units() { return units; }
+        }
+
+        public DeliveryDefaultsReview companyDeliveryDefaults() throws SQLException {
+            return readSelection(connection -> {
+                var register = new NormalizedRegisterStore(connection);
+                try (var query = connection.prepareStatement(
+                        "SELECT delivery_term_name, delivery_way_name, estimated_delivery, payment_term_name, standard_unit_name FROM company WHERE legacy_id=?")) {
+                    query.setInt(1, company.id());
+                    try (var row = query.executeQuery()) {
+                        if (!row.next()) throw new SQLException("Selected company no longer exists");
+                        return new DeliveryDefaultsReview(new CompanyDeliveryDefaults(
+                                row.getString(1), row.getString(2), row.getString(3), row.getString(4), row.getString(5)),
+                                register.getDeliveryTerms().stream().map(term -> term.getName()).toList(),
+                                register.getDeliveryWays().stream().map(method -> method.getName()).toList(),
+                                register.getPaymentTerms().stream().map(term -> term.getName()).toList(),
+                                register.getUnits().stream().map(unit -> unit.getName()).toList());
+                    }
+                }
+            });
+        }
+
+        public CompanyDeliveryDefaults proposeCompanyDeliveryDefaults(DeliveryDefaultsReview review, CompanyDeliveryDefaults proposed) {
+            if (review == null || review.selection() != this || proposed == null) {
+                throw new IllegalArgumentException("Company selection changed");
+            }
+            if ((proposed.term() != null && !review.terms().contains(proposed.term()))
+                    || (proposed.method() != null && !review.methods().contains(proposed.method()))
+                    || (proposed.paymentTerm() != null && !review.paymentTerms().contains(proposed.paymentTerm()))
+                    || (proposed.unit() != null && !review.units().contains(proposed.unit()))) {
+                throw new IllegalArgumentException("Choose reviewed defaults from the register");
+            }
+            var old = review.defaults();
+            var estimate = Objects.equals(old.estimate(), proposed.estimate())
+                    ? old.estimate() : companyText(proposed.estimate(), 255);
+            return new CompanyDeliveryDefaults(proposed.term(), proposed.method(), estimate,
+                    proposed.paymentTerm(), proposed.unit());
+        }
+
+        public void saveCompanyDeliveryDefaults(DeliveryDefaultsReview review, CompanyDeliveryDefaults proposed)
+                throws SQLException {
+            var next = proposeCompanyDeliveryDefaults(review, proposed);
+            var old = review.defaults();
+            writeSelection(true, connection -> {
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET delivery_term_name=?, delivery_way_name=?, estimated_delivery=?,
+                            payment_term_name=?, standard_unit_name=? WHERE legacy_id=?
+                        AND delivery_term_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND delivery_way_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND estimated_delivery IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND payment_term_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        AND standard_unit_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
+                        """)) {
+                    update.setString(1, next.term());
+                    update.setString(2, next.method());
+                    update.setString(3, next.estimate());
+                    update.setString(4, next.paymentTerm());
+                    update.setString(5, next.unit());
+                    update.setInt(6, company.id());
+                    update.setString(7, old.term());
+                    update.setString(8, old.method());
+                    update.setString(9, old.estimate());
+                    update.setString(10, old.paymentTerm());
+                    update.setString(11, old.unit());
+                    if (update.executeUpdate() != 1) throw new SQLException("Company delivery defaults changed; review again");
+                }
+                return null;
+            });
+        }
+
+        /** Company VAT reporting interval; null or a historical value may be read but not assigned. */
+        public final class VatPeriodReview {
+            private final Integer months;
+            private VatPeriodReview(Integer months) { this.months = months; }
+            public Integer months() { return months; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public VatPeriodReview vatPeriod() throws SQLException {
+            return readSelection(connection -> new VatPeriodReview(readVatPeriod(connection)));
+        }
+
+        /** Suggests a completed period only when it fits the explicitly selected year. */
+        public java.util.Optional<VatReportingPeriod.Range> suggestVatDates() throws SQLException {
+            return readSelection(connection -> {
+                var months = readVatPeriod(connection);
+                var years = new org.fribok.bookkeeping.dataformat.NormalizedAccountingReader()
+                        .years(connection, company.id()).stream()
+                        .map(y -> new VatReportingPeriod.Range(y.getLocalFrom(), y.getLocalTo())).toList();
+                var selected = new VatReportingPeriod.Range(year.from(), year.to());
+                return VatReportingPeriod.suggest(months,
+                        LocalDate.now(clock.withZone(java.time.ZoneId.of("Europe/Stockholm"))), years)
+                        .filter(range -> VatReportingPeriod.within(range, selected));
+            });
+        }
+
+        private Integer readVatPeriod(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement("""
+                    SELECT c.vat_period FROM company c JOIN accounting_year y ON y.company_id=c.id
+                    WHERE c.legacy_id=? AND y.legacy_id=? AND y.starts_on=? AND y.ends_on=?
+                    """)) {
+                query.setInt(1, company.id());
+                query.setInt(2, year.id());
+                query.setObject(3, year.from());
+                query.setObject(4, year.to());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected accounting year changed");
+                    return rows.getObject(1, Integer.class);
+                }
+            }
+        }
+
+        /** Saves only the VAT reporting interval after revalidating the selected company and year. */
+        public void saveVatPeriod(VatPeriodReview review, int months) throws SQLException {
+            if (review == null || review.selection() != this || !List.of(1, 3, 12).contains(months)) {
+                throw new IllegalArgumentException("Ogiltig momsperiod eller ändrat företagsval.");
+            }
+            writeSelection(true, connection -> {
+                if (!Objects.equals(review.months(), readVatPeriod(connection))) {
+                    throw new IllegalArgumentException("Momsperioden har ändrats. Läs in den igen.");
+                }
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET vat_period=? WHERE legacy_id=? AND vat_period IS NOT DISTINCT FROM CAST(? AS INTEGER)
+                        """)) {
+                    update.setInt(1, months);
+                    update.setInt(2, company.id());
+                    update.setObject(3, review.months(), java.sql.Types.INTEGER);
+                    if (update.executeUpdate() != 1) throw new SQLException("VAT reporting interval changed");
+                }
+                return null;
+            });
+        }
+
+        /** The input VAT default and eligible accounts in the selected year. */
+        public final class InputVatDefaultReview {
+            private final Integer current;
+            private final List<NormalizedAccountMaintenance.Account> accounts;
+            private InputVatDefaultReview(Integer current, List<NormalizedAccountMaintenance.Account> accounts) {
+                this.current = current;
+                this.accounts = accounts;
+            }
+            public Integer current() { return current; }
+            public List<NormalizedAccountMaintenance.Account> accounts() { return accounts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public InputVatDefaultReview inputVatDefault() throws SQLException {
+            return readSelection(this::readInputVatDefault);
+        }
+
+        private InputVatDefaultReview readInputVatDefault(Connection connection) throws SQLException {
+            var accounting = yearAccounting(connection, this, company.id());
+            var current = accounting.getCurrentCompany().getDefaultAccount(
+                    se.swedsoft.bookkeeping.data.common.SSDefaultAccount.IncommingTax);
+            var accounts = new NormalizedAccountMaintenance(connection, company.id(), year.id()).list().stream()
+                    .filter(a -> a.active() && !a.projectRequired() && !a.unitRequired() && "I".equals(a.vat())).toList();
+            return new InputVatDefaultReview(current, accounts);
+        }
+
+        /** Sets only the company input VAT default, not any existing document snapshot. */
+        public void saveInputVatDefault(InputVatDefaultReview review, int number) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("Kontounderlaget tillhör inte detta företagsval.");
+            }
+            writeSelection(true, connection -> {
+                var fresh = readInputVatDefault(connection);
+                if (!Objects.equals(review.current(), fresh.current()) || !review.accounts().equals(fresh.accounts())
+                        || fresh.accounts().stream().noneMatch(a -> a.number() == number)) {
+                    throw new IllegalArgumentException("Kontot kan inte användas eller underlaget har ändrats. Läs in igen.");
+                }
+                if (Objects.equals(fresh.current(), number)) return null;
+                try (var sql = connection.prepareStatement("""
+                        MERGE INTO company_default_account a USING (SELECT id FROM company WHERE legacy_id=?) c
+                        ON a.company_id=c.id AND a.account_type='IncommingTax'
+                        WHEN MATCHED THEN UPDATE SET account_number=?
+                        WHEN NOT MATCHED THEN INSERT (company_id,account_type,account_number) VALUES(c.id,'IncommingTax',?)
+                        """)) {
+                    sql.setInt(1, company.id());
+                    sql.setInt(2, number);
+                    sql.setInt(3, number);
+                    if (sql.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
+        /** Payment defaults apply to new documents; existing payment snapshots are untouched. */
+        public final class PaymentAccountReview {
+            private final Integer incoming;
+            private final Integer outgoing;
+            private final List<NormalizedAccountMaintenance.Account> accounts;
+
+            private PaymentAccountReview(Integer incoming, Integer outgoing,
+                    List<NormalizedAccountMaintenance.Account> accounts) {
+                this.incoming = incoming;
+                this.outgoing = outgoing;
+                this.accounts = accounts;
+            }
+
+            public Integer incoming() { return incoming; }
+            public Integer outgoing() { return outgoing; }
+            public List<NormalizedAccountMaintenance.Account> accounts() { return accounts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PaymentAccountReview paymentAccountDefaults() throws SQLException {
+            return readSelection(this::readPaymentAccountDefaults);
+        }
+
+        private PaymentAccountReview readPaymentAccountDefaults(Connection connection) throws SQLException {
+            var accounting = sieAccounting(connection);
+            var fiscalYear = accounting.getCurrentYear();
+            var balanceAccounts = accounting.getAccounts(fiscalYear).stream()
+                    .filter(a -> se.swedsoft.bookkeeping.calc.math.SSAccountMath.isBalanceAccount(a, fiscalYear))
+                    .map(a -> a.getNumber()).collect(java.util.stream.Collectors.toSet());
+            var accounts = new NormalizedAccountMaintenance(connection, company.id(), year.id()).list().stream()
+                    .filter(a -> a.active() && !a.projectRequired() && !a.unitRequired()
+                            && balanceAccounts.contains(a.number())).toList();
+            var selected = accounting.getCurrentCompany();
+            return new PaymentAccountReview(selected.getDefaultAccount(SSDefaultAccount.InPayment),
+                    selected.getDefaultAccount(SSDefaultAccount.OutPayment), accounts);
+        }
+
+        /** Saves either or both payment defaults after rechecking the selected-year choices. */
+        public void savePaymentAccountDefaults(PaymentAccountReview review, Integer incoming, Integer outgoing)
+                throws SQLException {
+            if (review == null || review.selection() != this || (incoming == null && outgoing == null)) {
+                throw new IllegalArgumentException("Select at least one payment account in this company/year");
+            }
+            writeSelection(true, connection -> {
+                var fresh = readPaymentAccountDefaults(connection);
+                if (!Objects.equals(review.incoming(), fresh.incoming())
+                        || !Objects.equals(review.outgoing(), fresh.outgoing())
+                        || !review.accounts().equals(fresh.accounts())) {
+                    throw new IllegalArgumentException("Payment account defaults changed; review again");
+                }
+                if ((incoming != null && fresh.accounts().stream().noneMatch(a -> a.number() == incoming))
+                        || (outgoing != null && fresh.accounts().stream().noneMatch(a -> a.number() == outgoing))) {
+                    throw new IllegalArgumentException("Payment account must be an eligible selected-year balance account");
+                }
+                if (incoming != null && !incoming.equals(fresh.incoming())) {
+                    saveCompanyDefaultAccount(connection, SSDefaultAccount.InPayment, incoming);
+                }
+                if (outgoing != null && !outgoing.equals(fresh.outgoing())) {
+                    saveCompanyDefaultAccount(connection, SSDefaultAccount.OutPayment, outgoing);
+                }
+                return null;
+            });
+        }
+
+        private void saveCompanyDefaultAccount(Connection connection, SSDefaultAccount type, int number)
+                throws SQLException {
+            try (var sql = connection.prepareStatement("""
+                    MERGE INTO company_default_account a USING (SELECT id FROM company WHERE legacy_id=?) c
+                    ON a.company_id=c.id AND a.account_type=CAST(? AS VARCHAR(100))
+                    WHEN MATCHED THEN UPDATE SET account_number=?
+                    WHEN NOT MATCHED THEN INSERT (company_id,account_type,account_number) VALUES(c.id,?,?)
+                    """)) {
+                sql.setInt(1, company.id());
+                sql.setString(2, type.name());
+                sql.setInt(3, number);
+                sql.setString(4, type.name());
+                sql.setInt(5, number);
+                if (sql.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
             }
         }
 
@@ -1593,6 +2849,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     .createArticle(company.id(), number, settings));
         }
 
+        /** Validates or inserts a prepared ordinary article within the selected company/year. */
+        public void prepareArticle(se.swedsoft.bookkeeping.data.SSProduct article, boolean apply) throws SQLException {
+            LeaseOperation<Void> operation = connection -> {
+                var store = new NormalizedRegisterStore(connection);
+                store.validateImportedArticle(company.id(), article);
+                if (apply) store.addProduct(company.id(), article);
+                return null;
+            };
+            if (apply) writeSelection(true, operation);
+            else readSelection(operation);
+        }
+
         /** Applies settings only if the reviewed article is still current. Run off EDT. */
         public boolean updateArticle(ProductReview expected, ProductSettings settings) throws SQLException {
             return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)
@@ -1649,6 +2917,16 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         public RegisterImportPreview previewRegisterImport(Register register, Path input) throws IOException, SQLException {
             return workbookRead(connection -> new RegisterImportPreview(
                     new NormalizedRegisterSpreadsheet(connection, company.id()).preview(register, input)));
+        }
+
+        public record ArticleImportPreview(RegisterImportPreview token, int duplicateCount) {}
+
+        /** CLI skips numbers already registered; all new rows use the desktop workbook rules. */
+        public ArticleImportPreview previewArticleImport(Path input) throws IOException, SQLException {
+            return workbookRead(connection -> {
+                var workbook = new NormalizedRegisterSpreadsheet(connection, company.id()).previewArticles(input, true);
+                return new ArticleImportPreview(new RegisterImportPreview(workbook.review()), workbook.duplicateCount());
+            });
         }
 
         /** Applies one confirmed preview atomically. Run off EDT. */
@@ -1877,6 +3155,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         public NormalizedPaymentJournalService.Preview journal() { return plan.preview(); }
+        public List<se.swedsoft.bookkeeping.data.SSInpayment> inpaymentPrintSnapshots() {
+            return plan.inpaymentPrintSnapshots();
+        }
+        public List<se.swedsoft.bookkeeping.data.SSOutpayment> outpaymentPrintSnapshots() {
+            return plan.outpaymentPrintSnapshots();
+        }
     }
 
     @FunctionalInterface
@@ -2268,6 +3552,40 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    /** Creates a company from an explicit CLI draft, including its initial lookup values. */
+    public void createPreparedCompany(se.swedsoft.bookkeeping.data.SSNewCompany company) throws SQLException {
+        if (company == null || company.getName() == null || company.getName().isBlank()) {
+            throw new IllegalArgumentException("Company name is required");
+        }
+        synchronized (gate) {
+            requireAvailable();
+            Integer previousId = company.getId();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var identities = companyIdentities(connection);
+                    if (identities.stream().anyMatch(existing -> Objects.equals(existing.name(), company.getName()))) {
+                        throw new IllegalArgumentException("Company name already exists");
+                    }
+                    company.setId(Math.addExact(identities.stream().mapToInt(Company::id).max().orElse(-1), 1));
+                    new NormalizedAccountingWriter(clock).addCompany(connection, company);
+                    connection.commit();
+                    committed = true;
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Company created but connection close failed; do not retry", failure);
+                throw failure;
+            } finally {
+                if (!committed) company.setId(previousId);
+            }
+        }
+    }
+
     /**
      * Creates only an empty company after exact revalidation, preserving all active document
      * leases.
@@ -2552,6 +3870,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    /** Distinguishes a missing company from a missing or foreign accounting year. */
+    public static final class SelectionNotFoundException extends SQLException {
+        private final boolean companyMissing;
+
+        private SelectionNotFoundException(boolean companyMissing, String message) {
+            super(message);
+            this.companyMissing = companyMissing;
+        }
+
+        public boolean companyMissing() { return companyMissing; }
+    }
+
     /**
      * Validates both identities before replacing the current lease. Failed selection keeps the old
      * lease usable. Previously accepted writes finish on their original identities; replacement
@@ -2565,14 +3895,14 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                             .filter(value -> value.id() == companyId)
                             .findFirst()
                             .orElseThrow(
-                                    () -> new SQLException("Selected company no longer exists"));
+                                    () -> new SelectionNotFoundException(true, "Selected company no longer exists"));
             var year =
                     company.years().stream()
                             .filter(value -> value.id() == yearId)
                             .findFirst()
                             .orElseThrow(
                                     () ->
-                                            new SQLException(
+                                            new SelectionNotFoundException(false,
                                                     "Selected year does not belong to company"));
             synchronized (state) {
                 requireAvailable();
@@ -2609,6 +3939,247 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    /** Detached article register and optional stock captured in one company-scoped transaction. */
+    public record ProductExport(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            List<se.swedsoft.bookkeeping.data.SSProduct> products, se.swedsoft.bookkeeping.data.SSStock stock) {}
+
+    public ProductExport productExport(int companyId, boolean includeStock) throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            try (var connection = openValidated()) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var company = new NormalizedAccountingStore(connection, clock).getCompanies().stream()
+                            .filter(candidate -> candidate.getId() == companyId).findFirst()
+                            .orElseThrow(() -> new SelectionNotFoundException(true, "Selected company no longer exists"));
+                    var products = new NormalizedRegisterStore(connection).getProducts(companyId).stream()
+                            .sorted(java.util.Comparator.comparing(se.swedsoft.bookkeeping.data.SSProduct::getNumber,
+                                    java.util.Comparator.nullsLast(String::compareTo))).toList();
+                    var stock = includeStock ? new NormalizedStockStore(connection).read(companyId, products) : null;
+                    connection.rollback();
+                    return new ProductExport(company, products, stock);
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            }
+        }
+    }
+
+    /** Validates or creates a supplier without requiring a fiscal year. */
+    public int prepareSupplier(int company, se.swedsoft.bookkeeping.data.SSSupplier supplier, boolean apply)
+            throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    int number = new NormalizedRegisterStore(connection).prepareSupplier(company, supplier, apply);
+                    if (apply) {
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return number;
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Supplier created but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
+    public record SupplierWorkbookResult(int count, int duplicates, List<SupplierImportEntry> entries) {
+        public SupplierWorkbookResult { entries = List.copyOf(entries); }
+    }
+
+    /** Company-only CLI import; existing register numbers are skipped, as in the legacy CLI. */
+    public SupplierWorkbookResult importSupplierWorkbook(int companyId, Path file, boolean apply)
+            throws IOException, SQLException {
+        var rows = new SupplierSpreadsheetService().readForNormalizedImport(file);
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var store = new NormalizedRegisterStore(connection);
+                    var existing = store.supplierContacts(companyId).stream().map(c -> c.number())
+                            .collect(java.util.stream.Collectors.toSet());
+                    var additions = rows.stream().filter(row -> !existing.contains(row.draft().number())).toList();
+                    var entries = store.previewSupplierImport(companyId, additions);
+                    if (apply && !entries.isEmpty() && entries.stream().noneMatch(entry -> entry.error() != null)) {
+                        store.applySupplierImport(companyId, entries);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return new SupplierWorkbookResult(rows.size(), rows.size() - additions.size(), entries);
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Supplier import committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
+    /** Validates or creates one customer without requiring a fiscal year. */
+    public void prepareCustomer(int companyId, Details details, boolean apply) throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var store = new NormalizedCustomerProfileStore(connection, companyId);
+                    if (apply) {
+                        store.create(details);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        store.validateNew(details);
+                        connection.rollback();
+                    }
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Customer created but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
+    public record CustomerWorkbookResult(int count, int duplicates, List<NormalizedRegisterSpreadsheet.Row> entries) {
+        public CustomerWorkbookResult { entries = List.copyOf(entries); }
+    }
+
+    /** Company-only CLI import with the desktop customer workbook rules. */
+    public CustomerWorkbookResult importCustomerWorkbook(int companyId, Path file, boolean apply)
+            throws IOException, SQLException {
+        var rows = new org.fribok.bookkeeping.service.spreadsheet.CustomerSpreadsheetService().readForNormalizedImport(file);
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var existing = new NormalizedRegisterStore(connection).getCustomers(companyId).stream()
+                            .map(se.swedsoft.bookkeeping.data.SSCustomer::getNumber).collect(java.util.stream.Collectors.toSet());
+                    var additions = rows.stream().filter(row -> row.error() != null || !existing.contains(row.number())).toList();
+                    var store = new NormalizedRegisterSpreadsheet(connection, companyId);
+                    var review = store.previewCustomers(additions);
+                    if (apply && !additions.isEmpty() && review.rows().stream().noneMatch(row -> row.error() != null)) {
+                        store.apply(review);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return new CustomerWorkbookResult(rows.size(), rows.size() - additions.size(), review.rows());
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Customer import committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
+    public static final class DuplicateAccountPlanException extends SQLException {
+        private DuplicateAccountPlanException(String name) {
+            super("An account plan named '" + name + "' already exists");
+        }
+    }
+
+    /** Appends a detached global template without selecting or editing an accounting year. */
+    public int importAccountPlan(se.swedsoft.bookkeeping.data.SSAccountPlan plan) throws SQLException {
+        var copy = new se.swedsoft.bookkeeping.data.SSAccountPlan(plan);
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var catalog = new NormalizedAccountPlanCatalogStore(connection);
+                    if (catalog.getAccountPlans().stream().anyMatch(existing -> Objects.equals(existing.getName(), copy.getName()))) {
+                        throw new DuplicateAccountPlanException(copy.getName());
+                    }
+                    catalog.addAccountPlan(copy);
+                    connection.commit();
+                    committed = true;
+                    return copy.getId();
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Account plan imported but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
+    public record TemplateWorkbookResult(int count, int additions) {}
+
+    /** Shares the desktop definition writer without requiring an accounting year. */
+    public TemplateWorkbookResult importVoucherTemplates(int companyId, List<Template> templates, boolean apply)
+            throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var store = new NormalizedAccountingDefinitions(connection, companyId);
+                    var existing = store.templates().stream().map(Template::name)
+                            .collect(java.util.stream.Collectors.toSet());
+                    var additions = templates.stream().filter(template -> !existing.contains(template.name())).toList();
+                    var names = new java.util.HashSet<String>();
+                    for (var template : additions) {
+                        NormalizedAccountingDefinitions.validateTemplate(template);
+                        if (!names.add(template.name())) {
+                            throw new IllegalArgumentException("Duplicate voucher template in workbook: " + template.name());
+                        }
+                    }
+                    if (apply && !additions.isEmpty()) {
+                        for (var template : additions) store.saveTemplate(null, template);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return new TemplateWorkbookResult(templates.size(), additions.size());
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Voucher templates committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
     private Connection openLease(Selection selection) throws SQLException {
         synchronized (state) {
             requireLease(selection);
@@ -2618,39 +4189,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             synchronized (state) {
                 requireLease(selection);
             }
-            return (Connection)
-                    Proxy.newProxyInstance(
-                            Connection.class.getClassLoader(),
-                            new Class<?>[] {Connection.class},
-                            (proxy, method, args) -> {
-                                if (method.getDeclaringClass() == Object.class) {
-                                    return switch (method.getName()) {
-                                        case "equals" -> proxy == args[0];
-                                        case "hashCode" -> System.identityHashCode(proxy);
-                                        default -> "Normalized application connection";
-                                    };
-                                }
-                                // Never expose an unguarded connection through JDBC unwrap.
-                                if (method.getName().equals("unwrap")) {
-                                    if (args[0] == Connection.class) {
-                                        return proxy;
-                                    }
-                                    throw new SQLException(
-                                            "Driver-specific connection access is not available"
-                                                    + " from an application lease");
-                                }
-                                if (method.getName().equals("isWrapperFor")) {
-                                    return args[0] == Connection.class;
-                                }
-                                try {
-                                    return method.invoke(connection, args);
-                                } catch (InvocationTargetException failure) {
-                                    if (method.getName().equals("commit")) {
-                                        blocked = true;
-                                    }
-                                    throw failure.getCause();
-                                }
-                            });
+            return guardCommit(connection);
         } catch (SQLException | RuntimeException | Error failure) {
             try {
                 connection.close();
@@ -2659,6 +4198,42 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
             throw failure;
         }
+    }
+
+    private Connection guardCommit(Connection connection) {
+        return (Connection)
+                Proxy.newProxyInstance(
+                        Connection.class.getClassLoader(),
+                        new Class<?>[] {Connection.class},
+                        (proxy, method, args) -> {
+                            if (method.getDeclaringClass() == Object.class) {
+                                return switch (method.getName()) {
+                                    case "equals" -> proxy == args[0];
+                                    case "hashCode" -> System.identityHashCode(proxy);
+                                    default -> "Normalized application connection";
+                                };
+                            }
+                            // Never expose an unguarded connection through JDBC unwrap.
+                            if (method.getName().equals("unwrap")) {
+                                if (args[0] == Connection.class) {
+                                    return proxy;
+                                }
+                                throw new SQLException(
+                                        "Driver-specific connection access is not available"
+                                                + " from an application lease");
+                            }
+                            if (method.getName().equals("isWrapperFor")) {
+                                return args[0] == Connection.class;
+                            }
+                            try {
+                                return method.invoke(connection, args);
+                            } catch (InvocationTargetException failure) {
+                                if (method.getName().equals("commit")) {
+                                    blocked = true;
+                                }
+                                throw failure.getCause();
+                            }
+                        });
     }
 
     private Connection openValidated() throws SQLException {

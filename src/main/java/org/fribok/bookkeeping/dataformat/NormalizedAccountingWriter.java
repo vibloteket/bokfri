@@ -29,7 +29,9 @@ public final class NormalizedAccountingWriter {
 
     /** Inserts a company with CLI creation settings/default accounts and returns the generated key. */
     public long addCompany(Connection connection, SSNewCompany company) throws SQLException {
-        requireSupportedCompanyIdentity(company);
+        var declaration = CompanyDeclarationMetadata.from(company);
+        boolean declarationSupported = CompanyDeclarationMetadata.available(connection);
+        if (!declarationSupported) declaration.requireEmpty();
         ensureCompanyLookups(connection, company);
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO company (legacy_id,name,corporate_id,vat_number,"
@@ -68,16 +70,8 @@ public final class NormalizedAccountingWriter {
                     defaults.executeUpdate();
                 }
             }
+            if (declarationSupported) declaration.save(connection, company.getId());
             return id;
-        }
-    }
-
-    // The normalized-format project is paused. Fail before writing rather than silently
-    // discarding identity metadata that its current schema cannot represent.
-    static void requireSupportedCompanyIdentity(SSNewCompany company) throws SQLException {
-        if (company.getLegalForm() != null || company.getDeclarationType() != null
-                || company.isUsingRecommendedDeclarationType() || !company.getSruReportChoices().isEmpty()) {
-            throw new SQLException("Company identity/report metadata is not supported by the paused normalized format");
         }
     }
 
@@ -116,7 +110,9 @@ public final class NormalizedAccountingWriter {
 
     /** Updates the company identified by its legacy id. */
     public void updateCompany(Connection connection, SSNewCompany company) throws SQLException {
-        requireSupportedCompanyIdentity(company);
+        var declaration = CompanyDeclarationMetadata.from(company);
+        boolean declarationSupported = CompanyDeclarationMetadata.available(connection);
+        if (!declarationSupported) declaration.requireEmpty();
         try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE company SET name=?,corporate_id=?,vat_number=?,"
                         + "tax_rate_1=?,tax_rate_2=?,tax_rate_3=?,rounding_off=? WHERE legacy_id=?")) {
@@ -132,11 +128,13 @@ public final class NormalizedAccountingWriter {
                 throw new SQLException("No company with legacy id " + company.getId());
             }
         }
+        if (declarationSupported) declaration.save(connection, company.getId());
     }
 
     /** Deletes the company and everything beneath it in dependency order. */
     public void deleteCompany(Connection connection, int companyLegacyId) throws SQLException {
         long companyId = companyId(connection, companyLegacyId);
+        NormalizedPostingPeriods.requireNoLock(connection, companyId);
         NormalizedCompanyDeletion.deleteDocumentsAndRegisters(connection, companyId);
         deleteWhere(connection,
                 "DELETE FROM voucher_row WHERE voucher_id IN "
@@ -239,7 +237,38 @@ public final class NormalizedAccountingWriter {
     /** Replaces only the selected year's accounting graph, retaining its identity and company. */
     public void replaceAccountingYear(Connection connection, SSNewAccountingYear year) throws SQLException {
         long yearId = yearId(connection, year.getId());
+        try (var query = connection.prepareStatement("""
+                SELECT y.starts_on, MIN(v.voucher_date), COUNT(v.id), COUNT(v.voucher_date)
+                FROM accounting_year y LEFT JOIN voucher v ON v.accounting_year_id=y.id
+                WHERE y.id=? GROUP BY y.starts_on
+                """)) {
+            query.setLong(1, yearId);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Accounting year not found");
+                var from = rows.getObject(1, java.time.LocalDate.class);
+                var earliest = rows.getLong(3) == 0 ? from : rows.getObject(2, java.time.LocalDate.class);
+                if (rows.getLong(3) != rows.getLong(4)) earliest = null;
+                NormalizedPostingPeriods.requireOpen(connection, yearId, from, earliest, year.getLocalFrom());
+            }
+        }
         requireNoPaymentJournalLinks(connection, "accounting_year_id", yearId);
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM voucher WHERE accounting_year_id=?
+                AND (corrects_voucher_id IS NOT NULL OR corrected_by_voucher_id IS NOT NULL)
+                FETCH FIRST 1 ROWS ONLY
+                """)) {
+            query.setLong(1, yearId);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("Cannot replace an accounting year containing linked corrections");
+            }
+        }
+        try (var query = connection.prepareStatement(
+                "SELECT 1 FROM voucher WHERE accounting_year_id=? FETCH FIRST 1 ROWS ONLY")) {
+            query.setLong(1, yearId);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("Cannot replace an accounting year containing posted vouchers; use voucher-only import for additions");
+            }
+        }
         for (String table : List.of("voucher_row", "voucher", "budget_entry", "opening_balance", "account")) {
             try (var delete = connection.prepareStatement("DELETE FROM " + table + " WHERE accounting_year_id=?")) {
                 delete.setLong(1, yearId);
@@ -287,6 +316,8 @@ public final class NormalizedAccountingWriter {
     public long addVoucher(Connection connection, int yearLegacyId, SSVoucher voucher)
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
+        NormalizedPostingPeriods.requireOpen(connection, yearId, voucher.getLocalDate());
+        NormalizedPostingPeriods.requireUnsettled(connection, yearId, voucher.getLocalDate());
         long voucherId;
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO voucher (accounting_year_id,number,voucher_date,description) "
@@ -334,45 +365,61 @@ public final class NormalizedAccountingWriter {
         }
     }
 
-    /** Updates a voucher's header and replaces its rows. */
+    /** Refuses in-place edits to a posted voucher. */
     public void updateVoucher(Connection connection, int yearLegacyId, SSVoucher voucher)
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, voucher.getNumber());
+        var originalDate = voucherDate(connection, voucherId);
+        NormalizedPostingPeriods.requireOpen(connection, yearId, originalDate, voucher.getLocalDate());
+        NormalizedPostingPeriods.requireUnsettled(connection, yearId, originalDate, voucher.getLocalDate());
+        requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
-        try (PreparedStatement statement = connection.prepareStatement(
-                "UPDATE voucher SET voucher_date=?,description=? WHERE id=?")) {
-            statement.setObject(1, voucher.getLocalDate());
-            statement.setString(2, voucher.getDescription());
-            statement.setLong(3, voucherId);
-            statement.executeUpdate();
-        }
-        try (PreparedStatement statement = connection.prepareStatement(
-                "DELETE FROM voucher_row WHERE voucher_id=?")) {
-            statement.setLong(1, voucherId);
-            statement.executeUpdate();
-        }
-        int rowNumber = 0;
-        for (SSVoucherRow row : voucher.getRows()) {
-            addVoucherRow(connection, voucherId, yearId, rowNumber++, row);
-        }
+        requireNoCorrectionLinks(connection, voucherId);
+        throw immutableVoucher();
     }
 
-    /** Deletes the voucher identified by year and number, including its rows. */
+    /** Refuses deletion of a posted voucher. */
     public void deleteVoucher(Connection connection, int yearLegacyId, int number)
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
         long voucherId = voucherId(connection, yearId, number);
+        var originalDate = voucherDate(connection, voucherId);
+        NormalizedPostingPeriods.requireOpen(connection, yearId, originalDate);
+        NormalizedPostingPeriods.requireUnsettled(connection, yearId, originalDate);
+        requireNoVatSettlement(connection, voucherId);
         requireNoPaymentJournalLinks(connection, "voucher_id", voucherId);
-        try (PreparedStatement statement = connection.prepareStatement(
-                "DELETE FROM voucher_row WHERE voucher_id=?")) {
-            statement.setLong(1, voucherId);
-            statement.executeUpdate();
+        requireNoCorrectionLinks(connection, voucherId);
+        throw immutableVoucher();
+    }
+
+    private static SQLException immutableVoucher() {
+        return new SQLException("Posted vouchers cannot be edited or deleted; post a linked correction instead");
+    }
+
+    private static void requireNoCorrectionLinks(Connection connection, long voucherId) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM voucher WHERE (id=? AND (corrects_voucher_id IS NOT NULL
+                    OR corrected_by_voucher_id IS NOT NULL)) OR corrects_voucher_id=? OR corrected_by_voucher_id=?
+                FETCH FIRST 1 ROWS ONLY
+                """)) {
+            for (int i = 1; i <= 3; i++) query.setLong(i, voucherId);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("Linked correction vouchers cannot be edited or deleted");
+            }
         }
-        try (PreparedStatement statement = connection.prepareStatement(
-                "DELETE FROM voucher WHERE id=?")) {
-            statement.setLong(1, voucherId);
-            statement.executeUpdate();
+    }
+
+    /** A settlement voucher can neither be edited nor reversed as a standalone voucher. */
+    public static void requireNoVatSettlement(Connection connection, long voucherId) throws SQLException {
+        try (var tables = connection.getMetaData().getTables(null, "PUBLIC", "VAT_SETTLEMENT_POSTING", null)) {
+            if (!tables.next()) return;
+        }
+        try (var query = connection.prepareStatement("SELECT 1 FROM vat_settlement_posting WHERE voucher_id=?")) {
+            query.setLong(1, voucherId);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new SQLException("Voucher belongs to a posted VAT settlement");
+            }
         }
     }
 
@@ -397,6 +444,13 @@ public final class NormalizedAccountingWriter {
                                        java.util.Map<Integer, java.math.BigDecimal> balances)
             throws SQLException {
         long yearId = yearId(connection, yearLegacyId);
+        try (var query = connection.prepareStatement("SELECT starts_on FROM accounting_year WHERE id=?")) {
+            query.setLong(1, yearId);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Accounting year not found");
+                NormalizedPostingPeriods.requireOpen(connection, yearId, rows.getObject(1, java.time.LocalDate.class));
+            }
+        }
         try (PreparedStatement statement = connection.prepareStatement(
                 "DELETE FROM opening_balance WHERE accounting_year_id=?")) {
             statement.setLong(1, yearId);
@@ -487,6 +541,16 @@ public final class NormalizedAccountingWriter {
 
     private long yearId(Connection connection, int legacyId) throws SQLException {
         return requireId(connection, "accounting_year", legacyId);
+    }
+
+    private java.time.LocalDate voucherDate(Connection connection, long id) throws SQLException {
+        try (var query = connection.prepareStatement("SELECT voucher_date FROM voucher WHERE id=?")) {
+            query.setLong(1, id);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Voucher not found");
+                return rows.getObject(1, java.time.LocalDate.class);
+            }
+        }
     }
 
     private long voucherId(Connection connection, long yearId, int number) throws SQLException {

@@ -4,8 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.fribok.bookkeeping.cli.BokfriCli;
 import org.fribok.bookkeeping.dataformat.NormalizedMigrationService;
-import org.fribok.bookkeeping.gui.application.NormalizedDesktop;
 import org.fribok.bookkeeping.gui.application.NormalizedDocumentWorkspace;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,6 +15,7 @@ import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.io.ObjectInputFilter;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.math.BigDecimal;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,6 +45,29 @@ class NormalizedApplicationMigratedAccountingGuiTest {
     private static final List<List<String>> REPORTS = List.of(
             List.of("general-ledger", "--account", Integer.toString(BANK)),
             List.of("balance-sheet"), List.of("income-statement"));
+
+    // Surefire runs this integration class in its own JVM. Install a process-wide
+    // filter so the guard also sees deserialization in Swing and database workers.
+    private static volatile AtomicInteger deserializationAttempts;
+
+    @BeforeAll
+    static void installDeserializationGuard() {
+        ObjectInputFilter.Config.setSerialFilter(info -> {
+            var attempts = deserializationAttempts;
+            if (attempts == null) return ObjectInputFilter.Status.UNDECIDED;
+            attempts.incrementAndGet();
+            return ObjectInputFilter.Status.REJECTED;
+        });
+    }
+
+    private static AutoCloseable rejectDeserialization() {
+        var attempts = new AtomicInteger();
+        deserializationAttempts = attempts;
+        return () -> {
+            deserializationAttempts = null;
+            assertEquals(0, attempts.get(), "ObjectInputStream filter callbacks in normalized workflow");
+        };
+    }
 
     @Test
     void postsInMigratedWorkspaceAndMatchesLegacyReportsAfterDatabaseRestart(@TempDir Path temp)
@@ -72,7 +97,8 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         for (int i = 0; i < REPORTS.size(); i++) assertNotEquals(before.get(i), expected.get(i), REPORTS.get(i).toString());
 
         String url = "jdbc:hsqldb:file:" + normalized.resolve("db/JFSDB");
-        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var serializationGuard = rejectDeserialization()) {
             assertEquals(before, reports(normalized, context));
             try (var host = new Host(normalized)) {
                 var scope = host.select(company, yearId);
@@ -112,6 +138,55 @@ class NormalizedApplicationMigratedAccountingGuiTest {
     }
 
     @Test
+    void productionCliPostsCustomerJournalsUnderBothLegacyTraps(@TempDir Path temp) throws Exception {
+        Path data = temp.resolve("normalized");
+        extract(data);
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+        var context = List.of("--company-id", "40", "--year-id", "47");
+        var customer = Files.writeString(temp.resolve("customer.json"),
+                """
+                {"number":"TRAP-TEST","name":"Guarded journal customer"}
+                """);
+        var invoice = Files.writeString(temp.resolve("invoice.json"),
+                """
+                {"customerNumber":"TRAP-TEST","date":"%s","rows":[
+                  {"description":"Service","quantity":1,"unitPrice":100,"vatRate":0,"salesAccount":%d}]}
+                """.formatted(DATE, INCOME));
+        var period = List.of("--from", DATE.toString(), "--to", DATE.toString());
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var serializationGuard = rejectDeserialization()) {
+            cli(data, context, List.of("customer", "create", "--file", customer.toString()));
+            String number = cli(data, context, List.of("invoice", "create", "--file", invoice.toString()))
+                    .required("number").asText();
+            var journal = new ArrayList<>(List.of("invoice", "journal"));
+            journal.addAll(period);
+            var preview = cli(data, context, journal);
+            assertFalse(preview.required("committed").asBoolean());
+            assertFalse(cli(data, context, List.of("invoice", "show", number)).required("entered").asBoolean());
+            journal.add("--commit");
+            var posted = cli(data, context, journal);
+            var ledger = cli(data, context, List.of("voucher", "show", posted.required("voucherNumber").asText()));
+            assertEquals(preview.required("debitTotal"), ledger.required("debitTotal"));
+            assertEquals(preview.required("creditTotal"), ledger.required("creditTotal"));
+            assertTrue(cli(data, context, List.of("invoice", "show", number)).required("entered").asBoolean());
+
+            var payment = Files.writeString(temp.resolve("payment.json"), """
+                    {"date":"%s","text":"Guarded payment","rows":[{"invoiceNumber":%s,"amount":25}]}
+                    """.formatted(DATE, number));
+            String paymentNumber = cli(data, context, List.of("inpayment", "create", "--file", payment.toString()))
+                    .required("number").asText();
+            var paymentJournal = new ArrayList<>(List.of("inpayment", "journal"));
+            paymentJournal.addAll(period);
+            assertFalse(cli(data, context, paymentJournal).required("committed").asBoolean());
+            paymentJournal.add("--commit");
+            var postedPayment = cli(data, context, paymentJournal);
+            assertTrue(postedPayment.required("voucherNumber").asInt() > 0);
+            assertTrue(cli(data, context, List.of("inpayment", "show", paymentNumber)).required("entered").asBoolean());
+            assertEquals("75.00", cli(data, context, List.of("invoice", "show", number)).required("balance").asText());
+        }
+    }
+
+    @Test
     void backsUpAndRestoresSeparateCopyThroughNormalizedWorkspace(@TempDir Path temp) throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         Path source = temp.resolve("source");
@@ -129,7 +204,8 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         new NormalizedMigrationService(Clock.systemUTC()).migrate(source);
         String url = "jdbc:hsqldb:file:" + source.resolve("db/JFSDB");
         var context = List.of("--company-id", "40", "--year-id", "47");
-        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
+                var serializationGuard = rejectDeserialization()) {
             var before = reports(source, context);
             List<JsonNode> afterPosting;
             try (var host = new Host(source)) {
@@ -174,12 +250,7 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         byte[] beforeProperties = Files.readAllBytes(properties);
         byte[] beforeScript = Files.readAllBytes(script);
         try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
-            org.fribok.bookkeeping.Launcher.main(new String[] {"--normalized-desktop", data.toString()});
-            // The launcher enqueues window creation before this EDT barrier.
-            var frame = edt(() -> java.util.Arrays.stream(JFrame.getFrames())
-                    .filter(JFrame.class::isInstance).map(JFrame.class::cast)
-                    .filter(f -> f.isShowing() && f.getContentPane() instanceof NormalizedDocumentWorkspace)
-                    .findFirst().orElseThrow());
+            var frame = launch(data);
             var workspace = edt(() -> (NormalizedDocumentWorkspace) frame.getContentPane());
             try {
                 await(() -> !workspace.isBusy() && ((JTextArea) find(workspace, "workspace-status"))
@@ -194,12 +265,38 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         }
     }
 
+    @Test
+    void explicitDesktopRefusesInterruptedActivationBeforeOpeningTheCatalog(@TempDir Path data) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        extract(data);
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+        var staging = Files.createDirectory(data.resolve(".bokfri-normalized-staging-interrupted"));
+        var script = data.resolve("db/JFSDB.script");
+        byte[] before = Files.readAllBytes(script);
+        try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard(); var host = new Host(data)) {
+            await(() -> !host.workspace.isBusy() && ((JTextArea) find(host.workspace, "workspace-status"))
+                    .getText().contains("ACTIVE_DATABASE_WITH_LEFTOVERS"), "interrupted activation refusal");
+            assertTrue(edt(() -> host.workspace.selection().isEmpty()));
+            assertArrayEquals(before, Files.readAllBytes(script));
+            assertTrue(Files.isDirectory(staging));
+        }
+    }
+
+    private static JFrame launch(Path data) throws Exception {
+        org.fribok.bookkeeping.Launcher.main(new String[] {"--normalized-desktop", data.toString()});
+        // The launcher enqueues window creation before this EDT barrier.
+        return edt(() -> java.util.Arrays.stream(JFrame.getFrames())
+                .filter(JFrame.class::isInstance).map(JFrame.class::cast)
+                .filter(f -> f.isShowing() && f.getContentPane() instanceof NormalizedDocumentWorkspace)
+                .findFirst().orElseThrow());
+    }
+
     private static final class Host implements AutoCloseable {
         private final NormalizedDocumentWorkspace workspace;
         private final JFrame frame;
 
         Host(Path data) throws Exception {
-            frame = edt(() -> NormalizedDesktop.show(data));
+            frame = launch(data);
             workspace = edt(() -> (NormalizedDocumentWorkspace) frame.getContentPane());
         }
 

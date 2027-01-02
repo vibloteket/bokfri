@@ -82,6 +82,46 @@ class NormalizedEmptyCompanyDeletionGuiTest {
             }
         }
     }
+    @Test
+    void desktopPeriodLockNeedsConfirmationAndPreservesTheSelectedYear() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        try (var f = new NormalizedApplicationOwnerTest.Fixture();
+                var owner = new NormalizedApplicationOwner(f::open, NormalizedApplicationOwnerTest.CLOCK)) {
+            empty(f);
+            try (var h = new Host(owner)) {
+                h.applyFirstCompany();
+                var lease = edt(() -> h.workspace.selection().orElseThrow());
+                var button = edt(() -> (JButton) find(h.frame, "workspace-posting-lock"));
+                var before = f.snapshot();
+                answerLock(button, JOptionPane.CANCEL_OPTION);
+                assertEquals(before, f.snapshot());
+                answerLock(button, JOptionPane.OK_OPTION);
+                await(() -> !h.workspace.isBusy() && h.status().getText().contains("2026-03-31"));
+                assertEquals(java.time.LocalDate.of(2026, 3, 31), lease.postingLockedThrough());
+                assertSame(lease, edt(() -> h.workspace.selection().orElseThrow()));
+                assertEquals("Operator", f.value("SELECT locked_by FROM posting_period_lock"));
+            }
+        }
+    }
+
+    private static void answerLock(JButton button, int answer) throws Exception {
+        SwingUtilities.invokeLater(button::doClick);
+        var dialog = new AtomicReference<JDialog>();
+        await(() -> {
+            for (Window w : Window.getWindows()) {
+                if (w instanceof JDialog d && d.isShowing() && find(d, "posting-lock-through") != null) dialog.set(d);
+            }
+            return dialog.get() != null;
+        });
+        edt(() -> {
+            var d = dialog.get();
+            ((JTextField) find(d, "posting-lock-through")).setText("2026-03-31");
+            ((JTextField) find(d, "posting-lock-actor")).setText("Operator");
+            ((JOptionPane) d.getContentPane().getComponent(0)).setValue(answer);
+            return null;
+        });
+    }
+
     private static final class Host implements AutoCloseable {
         final JFrame frame; final NormalizedDocumentWorkspace workspace;
         Host(NormalizedApplicationOwner owner) throws Exception {

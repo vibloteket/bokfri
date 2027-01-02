@@ -28,7 +28,7 @@ class NormalizedCompanyDeletionTest {
             seed(connection, tables, 202);
             Map<String, List<String>> both = rows(connection, tables);
             Set<String> owned = ownedTables(connection);
-            assertThat(owned).contains("CUSTOMER_INVOICE_VOUCHER_ROW", "OWN_REPORT_ACCOUNT_BUDGET",
+            assertThat(owned).contains("COMPANY_SRU_CHOICE", "CUSTOMER_INVOICE_VOUCHER_ROW", "OWN_REPORT_ACCOUNT_BUDGET",
                     "PERIODIC_INVOICE_INSTANCE_ROW", "PRODUCT_COMPONENT", "PURCHASE_RECEIPT", "PURCHASE_RECEIPT_LINE", "PURCHASE_RECEIPT_INVOICE", "STOCK_CORRECTION", "INPAYMENT_JOURNAL_LINK", "OUTPAYMENT_JOURNAL_LINK", "VOUCHER_ROW");
             assertThat(owned.size()).isGreaterThan(75);
             new NormalizedAccountingWriter(Clock.systemUTC()).deleteCompany(connection, 101);
@@ -73,13 +73,14 @@ class NormalizedCompanyDeletionTest {
             var matcher = create.matcher(migration.sql());
             while (matcher.find()) tables.add(matcher.group(1).toUpperCase(java.util.Locale.ROOT));
         }
-        assertThat(tables).hasSize(106);
+        assertThat(tables).hasSize(110);
         return tables;
     }
 
-    /** Minimal rows in EVERY schema table, including every required composite FK and both owners. */
+    /** Minimal rows for both owners, excluding locks that would prohibit deletion. */
     private void seed(Connection connection, List<String> tables, int owner) throws Exception {
         for (String table : tables) {
+            if (table.equals("POSTING_PERIOD_LOCK") || table.equals("VAT_SETTLEMENT_POSTING")) continue;
             if (table.equals("STOCK_CORRECTION")) {
                 try (var insert = connection.prepareStatement(
                         "INSERT INTO stock_correction(correction_id,company_id,outdelivery_id) VALUES (?,?,?)")) {

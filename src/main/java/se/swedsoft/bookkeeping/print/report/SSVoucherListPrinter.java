@@ -2,6 +2,9 @@ package se.swedsoft.bookkeeping.print.report;
 
 
 import se.swedsoft.bookkeeping.calc.math.SSVoucherMath;
+import se.swedsoft.bookkeeping.data.SSAccount;
+import se.swedsoft.bookkeeping.data.SSNewCompany;
+import se.swedsoft.bookkeeping.data.SSNewAccountingYear;
 import se.swedsoft.bookkeeping.data.SSInvoice;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 import se.swedsoft.bookkeeping.data.SSVoucherRow;
@@ -11,7 +14,6 @@ import se.swedsoft.bookkeeping.print.SSPrinter;
 import se.swedsoft.bookkeeping.print.util.SSDefaultJasperDataSource;
 
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 
@@ -21,7 +23,10 @@ import java.util.List;
  */
 public class SSVoucherListPrinter extends SSPrinter {
 
-    private List<SSVoucher> iVouchers;
+    private final List<SSVoucher> iVouchers;
+    private final List<SSAccount> accounts;
+    private final SSNewCompany company;
+    private final SSNewAccountingYear year;
 
     private SSVoucherRowPrinter iPrinter;
 
@@ -33,6 +38,23 @@ public class SSVoucherListPrinter extends SSPrinter {
      */
     public SSVoucherListPrinter(List<SSVoucher> pVouchers) {
         iVouchers = pVouchers;
+        accounts = null;
+        company = null;
+        year = null;
+        configure();
+    }
+
+    /** Detached format-3 snapshot, using the same layout without consulting legacy selection. */
+    public SSVoucherListPrinter(List<SSVoucher> vouchers, SSNewCompany company, SSNewAccountingYear year) {
+        super(company, year);
+        this.iVouchers = vouchers;
+        this.company = company;
+        this.year = year;
+        this.accounts = List.copyOf(year.getAccounts());
+        configure();
+    }
+
+    private void configure() {
 
         setPageHeader("header_period.jrxml");
 
@@ -56,7 +78,7 @@ public class SSVoucherListPrinter extends SSPrinter {
      */
     @Override
     protected SSDefaultTableModel getModel() {
-        iPrinter = new SSVoucherRowPrinter();
+        iPrinter = accounts == null ? new SSVoucherRowPrinter() : new SSVoucherRowPrinter(company, year);
         iPrinter.generateReport();
 
         addParameter("Report", iPrinter.getReport());
@@ -90,11 +112,13 @@ public class SSVoucherListPrinter extends SSPrinter {
                     break;
 
                 case 3:
-                    value = SSVoucherMath.getDebetSum(iVoucher);
+                    value = accounts == null ? SSVoucherMath.getDebetSum(iVoucher)
+                            : SSVoucherMath.getDebetSum(iVoucher, accounts);
                     break;
 
                 case 4:
-                    value = SSVoucherMath.getCreditSum(iVoucher);
+                    value = accounts == null ? SSVoucherMath.getCreditSum(iVoucher)
+                            : SSVoucherMath.getCreditSum(iVoucher, accounts);
                     break;
 
                 case 5:
@@ -133,6 +157,15 @@ public class SSVoucherListPrinter extends SSPrinter {
          *
          */
         public SSVoucherRowPrinter() {
+            configureRows();
+        }
+
+        SSVoucherRowPrinter(SSNewCompany company, SSNewAccountingYear year) {
+            super(company, year);
+            configureRows();
+        }
+
+        private void configureRows() {
             setMargins(0, 0, 0, 0);
 
             setDetail("voucherlist.rows.jrxml");
@@ -149,18 +182,20 @@ public class SSVoucherListPrinter extends SSPrinter {
                     Object value = null;
 
                     SSVoucherRow iRow = getObject(rowIndex);
+                    SSAccount account = columnIndex > 1 ? null
+                            : accounts == null ? iRow.getAccount() : iRow.getAccount(accounts);
 
                     switch (columnIndex) {
                     case 0:
-                        value = iRow.getAccount() == null
+                        value = account == null
                                 ? null
-                                : iRow.getAccount().getNumber();
+                                : account.getNumber();
                         break;
 
                     case 1:
-                        value = iRow.getAccount() == null
+                        value = account == null
                                 ? null
-                                : iRow.getAccount().getDescription();
+                                : account.getDescription();
                         break;
 
                     case 2:
@@ -172,13 +207,13 @@ public class SSVoucherListPrinter extends SSPrinter {
                         break;
 
                     case 4:
-                        value = iRow.getProject() == null
+                        value = accounts != null ? iRow.getProjectNr() : iRow.getProject() == null
                                 ? null
                                 : iRow.getProject().getNumber();
                         break;
 
                     case 5:
-                        value = iRow.getResultUnit() == null
+                        value = accounts != null ? iRow.getResultUnitNr() : iRow.getResultUnit() == null
                                 ? null
                                 : iRow.getResultUnit().getNumber();
                         break;

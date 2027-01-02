@@ -114,6 +114,7 @@ public final class NormalizedEmptyYearDeletion {
     /** Rechecks the exact snapshot and removes only year-owned accounts, plan and header. */
     public void confirm(Plan expected) throws SQLException {
         Objects.requireNonNull(expected);
+        NormalizedPostingPeriods.requireOpen(sql, expected.yearRow(), from);
         if (!expected.equals(preview())) throw invalid("Året eller dess kontoplan har ändrats. Granska igen.");
         try (var delete = sql.prepareStatement("DELETE FROM account WHERE accounting_year_id=?")) {
             delete.setLong(1, expected.yearRow());

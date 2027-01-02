@@ -78,3 +78,18 @@ General row editing/corrections, correction chains, document-linked reversals/un
 dimension catalogue editing, imports/templates and full legacy voucher-frame/accounting parity
 remain separate. Production format-3 startup stays guarded, new databases remain format 2, and
 G1–G4/#75 technical completion is not claimed. See the [cutover checklist](normalized-cutover-checklist.md).
+
+## CLI adjustment rows
+
+`voucher correct <number> --date YYYY-MM-DD --reason "..." --file adjustment.json`
+previews a linked adjustment. The file uses the voucher JSON format; its `date` and
+`description` must match the command. The rows are posted as written, not interpreted
+as a replacement for the original. Omit `--file` for an exact reversal. Preview is the
+default; use `--format json` to inspect original rows, proposed rows and net debit by
+account, and `--commit` to post. Both modes use the same source eligibility and atomic
+linking rules. The desktop reversal editor still only generates exact reversals.
+
+In the desktop manual voucher tab, enter the original voucher number in the optional
+adjustment field and supply the new rows. Preview shows both the unchanged original and
+the new rows. Changing the original number or any draft field invalidates confirmation.
+The separate reversal tab still creates exact reversals only.

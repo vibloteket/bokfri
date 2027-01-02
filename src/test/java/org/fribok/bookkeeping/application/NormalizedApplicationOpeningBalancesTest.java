@@ -74,6 +74,178 @@ class NormalizedApplicationOpeningBalancesTest {
     }
 
     @Test
+    void explicitClosingBalanceDoesNotResolveAccountsThroughLegacyGetters() {
+        var year = new se.swedsoft.bookkeeping.data.SSNewAccountingYear();
+        var plan = new se.swedsoft.bookkeeping.data.SSAccountPlan();
+        plan.setType("BAS95");
+        year.setAccountPlan(plan);
+        year.setInBalance(java.util.Map.of());
+        var account = new se.swedsoft.bookkeeping.data.SSAccount(1930);
+        var voucher = new se.swedsoft.bookkeeping.data.SSVoucher(1);
+        var row = new se.swedsoft.bookkeeping.data.SSVoucherRow() {
+            @Override public se.swedsoft.bookkeeping.data.SSAccount getAccount() {
+                throw new AssertionError("Legacy account lookup");
+            }
+        };
+        row.setAccountNr(1930);
+        row.setDebet(BigDecimal.ONE);
+        voucher.addVoucherRow(row);
+        var balances = se.swedsoft.bookkeeping.calc.SSBalanceCalculator.getOutBalance(
+                year, List.of(voucher), List.of(account));
+        assertEquals(BigDecimal.ONE, balances.get(account));
+    }
+
+    static void seedCarryForward(Fixture f) throws Exception {
+        try (var db = f.open(); var sql = db.createStatement()) {
+            sql.executeUpdate("INSERT INTO accounting_year(legacy_id,company_id,starts_on,ends_on) "
+                    + "SELECT 13,id,DATE '2027-01-01',DATE '2027-12-31' FROM company WHERE legacy_id=71");
+            sql.executeUpdate("INSERT INTO account_plan(accounting_year_id,name,plan_type) "
+                    + "SELECT id,'Next','BAS95' FROM accounting_year WHERE legacy_id=13");
+            for (String year : List.of("11", "13")) {
+                for (int account : List.of(1930, 2081, 2099, 6570)) {
+                    sql.executeUpdate("INSERT INTO account(accounting_year_id,number,active,project_required,result_unit_required) "
+                            + "SELECT id," + account + ",TRUE,FALSE,FALSE FROM accounting_year WHERE legacy_id=" + year);
+                }
+            }
+            sql.executeUpdate("INSERT INTO opening_balance(accounting_year_id,account_id,amount) "
+                    + "SELECT accounting_year_id,id,CASE WHEN number=1930 THEN 9851 ELSE -9851 END FROM account "
+                    + "WHERE accounting_year_id=(SELECT id FROM accounting_year WHERE legacy_id=11) AND number IN (1930,2081)");
+        }
+    }
+
+    @Test
+    void detectsBankFeeAfterPreliminaryTransferWithoutChangingOpeningBalances() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner();
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var end = LocalDate.of(2026, 12, 31);
+            seedCarryForward(f);
+            var target = owner.select(71, 13);
+            var transfer = target.openingBalances();
+            var beforeTransfer = f.snapshot();
+            var stale = transfer.previewCarryForward();
+            assertEquals(Integer.valueOf(11), stale.sourceYearId());
+            assertEquals(beforeTransfer, f.snapshot());
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=amount*2");
+            }
+            var changed = f.snapshot();
+            assertThrows(SQLException.class, () -> transfer.create(stale));
+            assertEquals(changed, f.snapshot());
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=amount/2");
+            }
+            assertEquals(2, transfer.create(transfer.previewCarryForward()));
+            assertEquals(null, target.postingLockedThrough());
+            assertThrows(SQLException.class, transfer::previewCarryForward);
+            assertTrue(target.reports().openingDifferences().orElseThrow().isEmpty());
+            var previous = owner.select(71, 11);
+            var fee = new NormalizedManualVoucherCommands.Draft(end, "Bank fee", List.of(
+                    new NormalizedManualVoucherCommands.Row(6570, BigDecimal.ONE, null),
+                    new NormalizedManualVoucherCommands.Row(1930, null, BigDecimal.ONE)));
+            var reconciled = previous.reviewYearEnd();
+            assertTrue(reconciled.differences().isEmpty());
+            previous.vouchers().post(previous.vouchers().preview(fee));
+            assertThrows(SQLException.class, () -> previous.lockReconciledYear(reconciled, "Operator"));
+            assertEquals(null, previous.postingLockedThrough());
+            var before = f.snapshot();
+            var diff = owner.select(71, 13).reports().openingDifferences().orElseThrow();
+            assertEquals(1, diff.size());
+            assertEquals(1930, diff.getFirst().account());
+            assertEquals(0, new BigDecimal("9850").compareTo(diff.getFirst().previousClosing()));
+            assertEquals(0, new BigDecimal("9851").compareTo(diff.getFirst().opening()));
+            assertEquals(before, f.snapshot());
+            var close = owner.select(71, 11);
+            var unreconciled = close.reviewYearEnd();
+            assertEquals(diff, unreconciled.differences());
+            assertThrows(IllegalArgumentException.class, () -> close.lockReconciledYear(unreconciled, "Operator"));
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=9850 WHERE accounting_year_id="
+                        + "(SELECT id FROM accounting_year WHERE legacy_id=13) AND account_id IN "
+                        + "(SELECT id FROM account WHERE number=1930)");
+            }
+            var matchingButUnbalanced = f.snapshot();
+            var refused = assertThrows(SQLException.class, close::reviewYearEnd);
+            assertTrue(refused.getMessage().contains("do not balance"));
+            assertEquals(matchingButUnbalanced, f.snapshot());
+            assertEquals(null, close.postingLockedThrough());
+
+            var commandsForResult = close.vouchers();
+            commandsForResult.post(commandsForResult.preview(new NormalizedManualVoucherCommands.Draft(
+                    end, "Annual result", List.of(
+                            new NormalizedManualVoucherCommands.Row(2099, BigDecimal.ONE, null),
+                            new NormalizedManualVoucherCommands.Row(6570, null, BigDecimal.ONE)))));
+            var nextYear = owner.select(71, 13);
+            var reconcile = nextYear.openingBalances();
+            // Return the fixture to the preliminary opening before applying the reviewed refresh.
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=9851 WHERE accounting_year_id="
+                        + "(SELECT id FROM accounting_year WHERE legacy_id=13) AND account_id IN "
+                        + "(SELECT id FROM account WHERE number=1930)");
+            }
+            var beforeReconciliation = f.snapshot();
+            var review = reconcile.previewReconciliation();
+            assertEquals(2, review.existing().size());
+            assertEquals(beforeReconciliation, f.snapshot());
+            assertEquals(3, reconcile.create(review));
+            assertThrows(SQLException.class, () -> reconcile.create(review));
+            assertTrue(nextYear.reports().openingDifferences().orElseThrow().isEmpty());
+            assertEquals(null, nextYear.postingLockedThrough());
+            var finalClose = owner.select(71, 11);
+            finalClose.lockReconciledYear(finalClose.reviewYearEnd(), "Operator");
+            assertEquals(end, finalClose.postingLockedThrough());
+            var commands = finalClose.vouchers();
+            assertThrows(SQLException.class, () -> commands.post(commands.preview(fee)));
+        }
+    }
+
+    @Test
+    void openingReconciliationRefusesChangedOpeningAndNewJournal() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner()) {
+            seedCarryForward(f);
+            var lease = owner.select(71, 13);
+            var opening = lease.openingBalances();
+            assertThrows(SQLException.class, opening::previewReconciliation);
+            opening.create(opening.previewCarryForward());
+            var stale = opening.previewReconciliation();
+            try (var db = f.open(); var sql = db.createStatement()) {
+                sql.executeUpdate("UPDATE opening_balance SET amount=amount*2 WHERE accounting_year_id="
+                        + "(SELECT id FROM accounting_year WHERE legacy_id=13)");
+            }
+            var changed = f.snapshot();
+            assertThrows(SQLException.class, () -> opening.create(stale));
+            assertEquals(changed, f.snapshot());
+            var preview = opening.previewReconciliation();
+            var journal = new NormalizedManualVoucherCommands.Draft(lease.year().from(), "Bank fee", List.of(
+                    new NormalizedManualVoucherCommands.Row(6570, BigDecimal.ONE, null),
+                    new NormalizedManualVoucherCommands.Row(1930, null, BigDecimal.ONE)));
+            lease.vouchers().post(lease.vouchers().preview(journal));
+            var posted = f.snapshot();
+            assertThrows(SQLException.class, () -> opening.create(preview));
+            assertThrows(SQLException.class, opening::previewReconciliation);
+            assertEquals(posted, f.snapshot());
+        }
+    }
+
+    @Test
+    void lockAddedAfterReviewPreventsBothDesktopAndDirectOpeningBalanceWrites() throws Exception {
+        try (var f = new Fixture(); var owner = f.owner()) {
+            accounts(f);
+            var lease = owner.select(71, 11);
+            var commands = lease.openingBalances();
+            var review = commands.preview(draft());
+            lease.advancePostingLock(null, lease.year().from(), "Operator");
+            assertThrows(SQLException.class, () -> commands.create(review));
+            try (var sql = f.open()) {
+                sql.setAutoCommit(false);
+                var writer = new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(java.time.Clock.systemUTC());
+                assertThrows(SQLException.class, () -> writer.replaceOpeningBalances(sql, 11, java.util.Map.of()));
+                sql.rollback();
+            }
+            assertEquals(0, count(f, 11));
+        }
+    }
+
+    @Test
     void
             cataloguePreviewAndAtomicInitialInsertPreserveEveryOldRowAndReopenInReportsWithoutLegacySql()
                     throws Exception {

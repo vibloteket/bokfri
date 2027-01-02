@@ -28,8 +28,9 @@ public final class NormalizedYearDates {
             throw new IllegalArgumentException("Ange en utökning av det befintliga räkenskapsåret; förkortning är inte tillåten.");
         }
         long id;
+        long companyRow;
         try (var query = connection.prepareStatement("""
-                SELECT y.id,y.starts_on,y.ends_on FROM accounting_year y
+                SELECT y.id,y.starts_on,y.ends_on,c.id FROM accounting_year y
                 JOIN company c ON c.id=y.company_id WHERE c.legacy_id=? AND y.legacy_id=?
                 """)) {
             query.setInt(1, company);
@@ -40,7 +41,12 @@ public final class NormalizedYearDates {
                     throw new IllegalArgumentException("Räkenskapsåret har ändrats. Välj det igen.");
                 }
                 id = rows.getLong(1);
+                companyRow = rows.getLong(4);
             }
+        }
+        var locked = NormalizedPostingPeriods.lockedThrough(connection, companyRow);
+        if (locked != null && !from.isAfter(locked)) {
+            throw new IllegalArgumentException("Året berör en låst bokföringsperiod.");
         }
         try (var query = connection.prepareStatement("""
                 SELECT y.starts_on,y.ends_on FROM accounting_year y JOIN company c ON c.id=y.company_id
@@ -77,6 +83,8 @@ public final class NormalizedYearDates {
             throw new SQLException("Year changes require a caller-owned serializable transaction");
         }
         long id = validate(from, to);
+        NormalizedPostingPeriods.requireOpen(connection, id, from);
+        validate(from, to);
         try (var update = connection.prepareStatement("UPDATE accounting_year SET starts_on=?,ends_on=? "
                 + "WHERE id=? AND starts_on=? AND ends_on=?")) {
             update.setObject(1, from);

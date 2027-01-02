@@ -42,6 +42,15 @@ public final class NormalizedPaymentRegistrationService {
         }
     }
 
+    public record NumberedAllocation(int invoiceNumber, BigDecimal amount, BigDecimal exchangeRate) {}
+
+    public record NumberedDraft(Direction direction, LocalDate date, String text, List<NumberedAllocation> allocations) {
+        public NumberedDraft {
+            Objects.requireNonNull(direction);
+            allocations = List.copyOf(allocations);
+        }
+    }
+
     public record Source(long id, int number, LocalDate date, String currency, BigDecimal invoiceRate,
                          BigDecimal outstanding) {}
     public record Line(Source invoice, BigDecimal amount, BigDecimal paymentRate) {}
@@ -76,6 +85,38 @@ public final class NormalizedPaymentRegistrationService {
 
     public Plan plan(int company, int year, Draft draft) throws SQLException {
         return build(company, year, draft).plan();
+    }
+
+    public static final class InvoiceNumberNotFoundException extends IllegalArgumentException {
+        public InvoiceNumberNotFoundException(int number) { super("No invoice has number " + number); }
+    }
+
+    /** Converts external invoice numbers to stable IDs before creating the same plan as desktop. */
+    public Plan planByNumber(int company, int year, NumberedDraft numbered) throws SQLException {
+        var ids = new HashMap<Integer, Long>();
+        var ambiguous = new HashSet<Integer>();
+        if (numbered.direction() == Direction.IN) {
+            for (var item : new NormalizedInvoiceStore(connection).listInvoices(company)) {
+                indexNumber(ids, ambiguous, item.document().getNumber(), item.id());
+            }
+        } else {
+            for (var item : new NormalizedSupplierInvoiceStore(connection).listSupplierInvoices(company)) {
+                indexNumber(ids, ambiguous, item.document().getNumber(), item.id());
+            }
+        }
+        var allocations = new ArrayList<Allocation>();
+        for (var row : numbered.allocations()) {
+            int number = row.invoiceNumber();
+            if (ambiguous.contains(number)) throw new IllegalArgumentException("Invoice number is ambiguous: " + number);
+            var id = ids.get(number);
+            if (id == null) throw new InvoiceNumberNotFoundException(number);
+            allocations.add(new Allocation(id, row.amount(), row.exchangeRate()));
+        }
+        return plan(company, year, new Draft(numbered.direction(), numbered.date(), numbered.text(), allocations));
+    }
+
+    private static void indexNumber(Map<Integer, Long> ids, java.util.Set<Integer> ambiguous, Integer number, long id) {
+        if (number != null && ids.putIfAbsent(number, id) != null) ambiguous.add(number);
     }
 
     /** Rechecks sources, reservations, rates, defaults and next number before inserting any rows. */

@@ -86,6 +86,43 @@ kontrolleras med `bokfri database status`; en äldre databas migreras separat
 med `bokfri database migrate`, som först skapar och verifierar en full backup.
 För explicit normalisering och återställning av kontoplanskatalogen i äldre
 normaliserade databaser, se [dokumentationen för normaliserad lagring](docs/normalized-persistence.md).
+I en befintlig format 3-databas med aktuellt schema visar `bokfri company registration`
+valt företags säte och F-skatt. `--residence Malmö` och `--f-tax true` förhandsgranskar
+ändringar; lägg till `--commit` för att spara. Utelämnade fält ändras inte.
+
+`bokfri company identity` visar namn, organisationsnummer och momsregistreringsnummer
+för valt företag och år. Förhandsgranska med `--name`, `--corporate-id` eller
+`--vat-number` och spara med `--commit`. Utelämnade fält ändras inte; tomma värden
+rensar organisations- eller momsregistreringsnumret. Befintlig bokföring eller
+historiska dokument spärrar ändringar.
+
+`bokfri company measurement-units` visar viktenhet, volymenhet och vilka fält
+som kan ändras. Förhandsgranska med `--weight kg` eller `--volume L`, och spara
+med `--commit`. Tomma värden rensar redigerbara fält; utelämnade fält ändras inte.
+
+`bokfri company payment-defaults` visar dröjsmålsränta och påminnelseavgift.
+Förhandsgranska med `--interest 8.5` eller `--reminder-fee 60` och spara med
+`--commit`. Ett tomt argument rensar standardvärdet; utelämnade fält ändras inte.
+
+`bokfri company document-defaults` visar dokumentstandarderna för valt företag och år.
+Exempel: `bokfri company document-defaults --payment-term 'Net 30' --standard-unit st`
+förhandsgranskar registrerade värden. Lägg till `--commit` för att spara. Ett tomt
+argument rensar motsvarande standardvärde; utelämnade fält och befintliga dokument ändras inte.
+
+`bokfri company vat-rates` visar lagrade momssatser. Förhandsgranska en ändring
+med exempelvis `--first 25` och lägg till `--commit` för att spara. Utelämnade
+satser och befintliga fakturors lagrade momssatser ändras inte.
+
+`bokfri company payment-details` visar betalningsuppgifter för valt företag.
+`--bank`, `--bankgiro`, `--plusgiro`, `--iban` och `--bic` förhandsgranskar
+ändringar. Lägg till `--commit` för att spara; ett tomt värde rensar fältet.
+Utelämnade fält och befintliga dokument ändras inte.
+
+`bokfri company rounding` visar om försäljningsbelopp avrundas till hela kronor.
+Förhandsgranska med `--whole-kronor true` eller `--whole-kronor false` och lägg till
+`--commit` för att spara. Ändringar spärras när företaget har försäljningsdokument
+eller inbetalningar, så att historiska belopp inte räknas om.
+
 I en befintlig format 3-databas (schema V18 eller senare) listas egna rapporter med
 `bokfri own-report list`. Använd rapportens ID, inte rapportnumret, för att visa
 budget, utfall och avvikelse för valt företag och räkenskapsår:

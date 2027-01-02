@@ -408,7 +408,7 @@ class NormalizedApplicationManualVoucherTest {
                         .executeUpdate("UPDATE voucher SET number=2147483647 WHERE number=8");
             }
             var before = f.snapshot();
-            assertThrows(ArithmeticException.class, () -> commands.preview(draft()));
+            assertThrows(SQLException.class, () -> commands.preview(draft()));
             assertEquals(before, f.snapshot());
             assertFalse(owner.isBlocked());
         }

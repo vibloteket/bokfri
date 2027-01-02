@@ -59,8 +59,7 @@ public final class CustomerJournalAdapter {
                 List<Row> rows = voucher.getRows().stream().map(row -> new Row(row.getAccountNr(), row.getProjectNr(),
                         row.getResultUnitNr(), row.getDebet(), row.getCredit())).toList();
                 var summary = new Summary(company, year, kind, from, to, plan.journalNumber(), plan.voucherNumber(), voucher.getLocalDate(),
-                        documents, rows, se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getDebetSum(voucher),
-                        se.swedsoft.bookkeeping.calc.math.SSVoucherMath.getCreditSum(voucher));
+                        documents, rows, plan.debit(), plan.credit());
                 return new Preview(this, plan, summary);
             });
         }

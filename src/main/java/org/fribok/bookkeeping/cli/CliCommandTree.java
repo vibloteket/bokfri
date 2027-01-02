@@ -4,59 +4,60 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
-/** Lazy catalogue; unselected root branches do not require annotation or field inspection. */
+/** Explicit command catalogue. A handler and its argument bindings are created only on the selected path. */
 final class CliCommandTree {
-    record Entry(String name, Class<?> type) {
+    @FunctionalInterface
+    interface Binder<T> {
+        void bind(T command, CliArguments args, Object parent, CliContext context);
     }
 
-    private final Class<?> type;
-    private final String name;
+    record Definition<T>(String name, String description, Supplier<T> factory, Binder<T> binder,
+                         List<Supplier<Definition<?>>> children) {
+        CliArguments arguments(Object instance, Object parent, CliContext context) {
+            CliArguments args = new CliArguments();
+            // The root instance is supplied by the caller; all others come from this definition's factory.
+            @SuppressWarnings("unchecked")
+            T command = (T) instance;
+            binder.bind(command, args, parent, context);
+            return args;
+        }
+    }
+
+    @SafeVarargs
+    static <T> Definition<T> command(String name, String description, Supplier<T> factory, Binder<T> binder,
+                                     Supplier<Definition<?>>... children) {
+        return new Definition<>(name, description, factory, binder, List.of(children.clone()));
+    }
+
+    static <T> Definition<T> command(String name, String description, Supplier<T> factory) {
+        return new Definition<>(name, description, factory, (instance, args, parent, context) -> {}, List.of());
+    }
+
+    private final Definition<?> definition;
     private final String qualifiedName;
-    private final List<Entry> entries;
-    private CliMetadata.Command metadata;
     private Map<String, CliCommandTree> children;
 
-    private CliCommandTree(Class<?> type, String name, String prefix, List<Entry> entries) {
-        this.type = type;
-        this.name = name;
-        qualifiedName = prefix.isEmpty() ? name : prefix + " " + name;
-        this.entries = entries;
+    private CliCommandTree(Definition<?> definition, String prefix) {
+        this.definition = definition;
+        qualifiedName = prefix.isEmpty() ? name() : prefix + " " + name();
     }
 
     static CliCommandTree root() {
-        return new CliCommandTree(BokfriCli.class, "bokfri", "", BokfriCli.SUBCOMMANDS);
+        return of(BokfriCli.definition());
     }
 
-    static CliCommandTree of(Class<?> type) {
-        return new CliCommandTree(type, declaration(type).name(), "", null);
-    }
-
-    private static CliMetadata.Command declaration(Class<?> type) {
-        CliMetadata.Command result = type.getAnnotation(CliMetadata.Command.class);
-        if (result == null) {
-            throw new IllegalArgumentException("Missing command declaration: " + type.getName());
-        }
-        return result;
-    }
-
-    private CliMetadata.Command metadata() {
-        if (metadata == null) {
-            metadata = declaration(type);
-        }
-        return metadata;
+    static CliCommandTree of(Definition<?> definition) {
+        return new CliCommandTree(definition, "");
     }
 
     Map<String, CliCommandTree> getSubcommands() {
         if (children == null) {
-            List<Entry> definitions = entries == null
-                    ? java.util.Arrays.stream(metadata().subcommands())
-                            .map(child -> new Entry(declaration(child).name(), child)).toList()
-                    : entries;
             Map<String, CliCommandTree> result = new LinkedHashMap<>();
-            for (Entry entry : definitions) {
-                CliCommandTree child = new CliCommandTree(entry.type(), entry.name(), qualifiedName, null);
-                if (result.put(entry.name(), child) != null) {
+            for (var entry : definition.children()) {
+                CliCommandTree child = new CliCommandTree(entry.get(), qualifiedName);
+                if (result.put(child.name(), child) != null) {
                     throw new IllegalArgumentException("Duplicate command: " + child.qualifiedName());
                 }
             }
@@ -65,12 +66,16 @@ final class CliCommandTree {
         return children;
     }
 
-    Class<?> type() {
-        return type;
+    Object newInstance() {
+        return definition.factory().get();
+    }
+
+    CliArguments arguments(Object instance, Object parent, CliContext context) {
+        return definition.arguments(instance, parent, context);
     }
 
     String name() {
-        return name;
+        return definition.name();
     }
 
     String qualifiedName() {
@@ -78,10 +83,10 @@ final class CliCommandTree {
     }
 
     String description() {
-        return String.join(" ", metadata().description());
+        return definition.description();
     }
 
     boolean hasChildren() {
-        return entries == null ? metadata().subcommands().length > 0 : !entries.isEmpty();
+        return !definition.children().isEmpty();
     }
 }
