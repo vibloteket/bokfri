@@ -945,6 +945,13 @@ public final class BokfriRuntime implements AutoCloseable {
         return outpaymentStore;
     }
 
+    NormalizedApplicationOwner.ProductRevenueSnapshot productRevenueSnapshot(SSNewAccountingYear year,
+            boolean includePurchases) throws SQLException {
+        if (hasCurrentSchema()) return selectApplicationYear().productRevenue(includePurchases);
+        return new NormalizedApplicationOwner.ProductRevenueSnapshot(requireCurrentCompany(), hydrateYear(year),
+                getProducts(), getInvoices(), getCreditInvoices(), includePurchases ? getSupplierInvoices() : List.of());
+    }
+
     NormalizedApplicationOwner.ProductExport productExport(boolean stock) throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Normalized storage is required");
         var company = requireCurrentCompany();
