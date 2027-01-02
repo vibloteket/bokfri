@@ -145,20 +145,29 @@ class BokfriCliYearCreateTest {
         Path data = temporaryDirectory.resolve("rollback");
         Fixture fixture = fixture(data);
         new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+        String url = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        try (var db = DriverManager.getConnection(url, "sa", ""); var sql = db.createStatement()) {
+            try (var rows = sql.executeQuery("SELECT MAX(accounting_year_id) FROM account")) {
+                rows.next();
+                long max = rows.getLong(1);
+                sql.execute("ALTER TABLE account ADD CONSTRAINT year_create_test CHECK (number <> 3010 OR accounting_year_id <= " + max + ")");
+            }
+        }
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
             SSNewCompany company = runtime.selectCompany(fixture.company());
             SSNewAccountingYear selected = runtime.selectYear(company, fixture.existingYear());
             SSAccountPlan template = runtime.getAccountPlans().stream()
                     .filter(plan -> plan.getId() == fixture.plan()).findFirst().orElseThrow();
             Map<String, Object> before = planSnapshot(template);
-            SSAccountPlan invalid = new SSAccountPlan(template);
-            invalid.getAccounts().get(1).setDescription("x".repeat(2048));
             assertThatThrownBy(() -> runtime.createAccountingYear(LocalDate.of(2025, 1, 1),
-                    LocalDate.of(2025, 12, 31), invalid)).isInstanceOf(java.sql.SQLException.class);
+                    LocalDate.of(2025, 12, 31), template)).isInstanceOf(java.sql.SQLException.class);
             assertThat(runtime.normalizedStore().getCurrentYear().getId()).isEqualTo(selected.getId());
             assertThat(runtime.currentCompany().getId()).isEqualTo(company.getId());
             assertThat(runtime.normalizedStore().getYears()).hasSize(1);
             assertThat(planSnapshot(template)).isEqualTo(before);
+            try (var db = DriverManager.getConnection(url, "sa", ""); var sql = db.createStatement()) {
+                sql.execute("ALTER TABLE account DROP CONSTRAINT year_create_test");
+            }
             SSNewAccountingYear year = runtime.createAccountingYear(LocalDate.of(2025, 1, 1),
                     LocalDate.of(2025, 12, 31), template);
             assertThat(year.getId()).isEqualTo(fixture.otherYear() + 1);

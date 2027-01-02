@@ -343,9 +343,43 @@ public final class BokfriRuntime implements AutoCloseable {
         if (!isNormalized()) {
             return new org.fribok.bookkeeping.service.year.AccountingYearService(database()).create(from, to, plan);
         }
-        requireCurrentCompany();
+        var company = requireCurrentCompany();
         accountPlanCatalog();
-        SSNewAccountingYear year = org.fribok.bookkeeping.service.year.AccountingYearService.prepare(
+        if (!hasCurrentSchema()) return createYearOnOlderSchema(from, to, plan);
+        var years = normalizedStore.getYears();
+        var current = normalizedStore.getCurrentYear();
+        var anchor = current == null ? years.stream().findFirst().orElse(null) : current;
+        if (plan == null || plan.getId() == null) throw new IllegalArgumentException("Account plan is required");
+        NormalizedApplicationOwner.Year created;
+        try {
+            var review = anchor == null ? applicationOwner.previewFirstYear(company.getId(), from, to, plan.getId())
+                    : applicationOwner.previewYear(applicationOwner.select(company.getId(), anchor.getId()),
+                            from, to, plan.getId());
+            created = applicationOwner.createYear(review);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("YEAR_CREATE_COMMIT_UNKNOWN",
+                    "Year creation outcome is unknown; inspect the database before retrying", failure);
+        }
+        var stored = normalizedStore.getYears().stream().filter(candidate -> candidate.getId() == created.id())
+                .findFirst().orElseThrow(() -> new SQLException("Year created but cannot be reloaded; do not retry"));
+        return hydrateYear(stored);
+    }
+
+    private boolean hasCurrentSchema() throws SQLException {
+        try {
+            var migrations = org.fribok.bookkeeping.dataformat.NormalizedSchemaMigrations.load();
+            return new org.fribok.bookkeeping.dataformat.SchemaMigrationRunner(Clock.systemUTC())
+                    .validateInstalled(connection, migrations).size() == migrations.size();
+        } catch (IOException failure) {
+            throw new SQLException("Cannot load packaged normalized schema history", failure);
+        }
+    }
+
+    /** Retains recovered V19 catalogue support without silently upgrading the database. */
+    private SSNewAccountingYear createYearOnOlderSchema(java.time.LocalDate from, java.time.LocalDate to,
+            SSAccountPlan plan) throws SQLException {
+        var year = org.fribok.bookkeeping.service.year.AccountingYearService.prepare(
                 from, to, plan, normalizedStore.getYears());
         year.setId(normalizedStore.nextAccountingYearId());
         year.setVouchers(new java.util.ArrayList<>());
@@ -353,13 +387,13 @@ public final class BokfriRuntime implements AutoCloseable {
             normalizedStore.addAccountingYear(year);
             connection.commit();
             return year;
-        } catch (SQLException | RuntimeException exception) {
+        } catch (SQLException | RuntimeException failure) {
             try {
                 connection.rollback();
             } catch (SQLException rollback) {
-                exception.addSuppressed(rollback);
+                failure.addSuppressed(rollback);
             }
-            throw exception;
+            throw failure;
         }
     }
 
