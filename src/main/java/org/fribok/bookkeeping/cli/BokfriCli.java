@@ -3385,7 +3385,7 @@ public class BokfriCli implements Runnable {
                                         Comparator.nullsLast(String::compareTo))).toList()
                         : new ProductService(runtime.database()).list();
                 List<Map<String, Object>> products = listedProducts.stream()
-                        .map(BokfriCli::productDetails).toList();
+                        .map(product -> productDetails(product, runtime.isNormalized() ? company : null)).toList();
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("selection", selectedCompanyContext(context, company));
                 result.put("count", products.size()); result.put("products", products);
@@ -3547,7 +3547,7 @@ public class BokfriCli implements Runnable {
                 SSProduct product = runtime.findProduct(number)
                         .orElseThrow(() -> new CliException("PRODUCT_NOT_FOUND",
                                 "No product has number " + number));
-                Map<String, Object> result = productDetails(product);
+                Map<String, Object> result = productDetails(product, runtime.isNormalized() ? company : null);
                 result.put("selection", selectedCompanyContext(context, company));
                 root.output(result, product.getNumber() + "\t" + product.getDescription()
                         + "\nSelling price: " + product.getSellingPrice());
@@ -3577,13 +3577,16 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                SSProduct product = toProduct(input, runtime);
+                SSProduct product = toProduct(input, runtime, company);
                 ProductValidationResult validation =
-                        ProductValidator.validate(product, runtime.getProducts());
+                        ProductValidator.validate(runtime.isNormalized() ? new SSProduct(product) : product,
+                                runtime.getProducts());
                 if (!validation.valid()) {
                     throw productValidationFailure(validation);
                 }
-                if (persist()) {
+                if (runtime.isNormalized()) {
+                    runtime.prepareProduct(product, persist());
+                } else if (persist()) {
                     runtime.addProduct(product);
                 }
                 Map<String, Object> result = new LinkedHashMap<>();
@@ -3591,7 +3594,7 @@ public class BokfriCli implements Runnable {
                 result.put("dryRun", !persist());
                 result.put("created", persist());
                 result.put("selection", selectedContext(context, company, year));
-                result.put("product", productDetails(product));
+                result.put("product", productDetails(product, runtime.isNormalized() ? company : null));
                 root.output(result, persist()
                         ? "Created product " + product.getNumber() + " - " + product.getDescription()
                         : "Product is valid; no changes written\n" + product.getNumber()
@@ -6751,9 +6754,20 @@ public class BokfriCli implements Runnable {
         }
     }
 
-    private static SSProduct toProduct(ProductInput input, BokfriRuntime runtime)
+    private static SSProduct toProduct(ProductInput input, BokfriRuntime runtime, SSNewCompany company)
             throws java.sql.SQLException {
-        SSProduct product = new SSProduct();
+        SSProduct product = runtime.isNormalized() ? SSProduct.forPersistence() : new SSProduct();
+        if (runtime.isNormalized()) {
+            product.setSellingPrice(BigDecimal.ZERO);
+            product.setPurchasePrice(BigDecimal.ZERO);
+            product.setStockPrice(BigDecimal.ZERO);
+            product.setUnitFreight(BigDecimal.ZERO);
+            product.setTaxCode(se.swedsoft.bookkeeping.data.common.SSTaxCode.TAXRATE_1);
+            product.setStockProduct(true);
+            product.setUnit(company.getStandardUnit());
+            product.setDefaultAccount(SSDefaultAccount.Sales, company.getDefaultAccount(SSDefaultAccount.Sales));
+            product.setDefaultAccount(SSDefaultAccount.Purchases, company.getDefaultAccount(SSDefaultAccount.Purchases));
+        }
         product.setNumber(normalized(input.getNumber()));
         product.setDescription(normalized(input.getDescription()));
         if (input.getSellingPrice() != null) {
@@ -7141,13 +7155,14 @@ public class BokfriCli implements Runnable {
         return result;
     }
 
-    private static Map<String, Object> productDetails(SSProduct product) {
+    private static Map<String, Object> productDetails(SSProduct product, SSNewCompany company) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("number", product.getNumber());
         result.put("description", product.getDescription());
         result.put("sellingPrice", money(product.getSellingPrice()));
         result.put("taxCode", product.getTaxCode() == null ? null : product.getTaxCode().name());
-        result.put("taxRate", product.getTaxRate().map(BokfriCli::decimal).orElse(null));
+        result.put("taxRate", (company == null ? product.getTaxRate() : company.getTaxRate(product.getTaxCode()))
+                .map(BokfriCli::decimal).orElse(null));
         result.put("unit", product.getUnit() == null ? null : product.getUnit().getName());
         result.put("salesAccount", product.getDefaultAccount(SSDefaultAccount.Sales));
         result.put("project", product.getProjectNr());

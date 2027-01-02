@@ -2424,6 +2424,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     .createArticle(company.id(), number, settings));
         }
 
+        /** Validates or inserts a prepared ordinary article within the selected company/year. */
+        public void prepareArticle(se.swedsoft.bookkeeping.data.SSProduct article, boolean apply) throws SQLException {
+            LeaseOperation<Void> operation = connection -> {
+                var store = new NormalizedRegisterStore(connection);
+                store.validateImportedArticle(company.id(), article);
+                if (apply) store.addProduct(company.id(), article);
+                return null;
+            };
+            if (apply) writeSelection(true, operation);
+            else readSelection(operation);
+        }
+
         /** Applies settings only if the reviewed article is still current. Run off EDT. */
         public boolean updateArticle(ProductReview expected, ProductSettings settings) throws SQLException {
             return compareAndSaveRegister(connection -> new NormalizedRegisterStore(connection)

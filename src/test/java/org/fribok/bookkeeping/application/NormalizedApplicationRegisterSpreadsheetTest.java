@@ -109,6 +109,55 @@ class NormalizedApplicationRegisterSpreadsheetTest {
         }
     }
 
+    @Test
+    void articleJsonUsesSelectedDefaultsAndKeepsExactPriceAcrossReopen() throws Exception {
+        String url = "jdbc:hsqldb:file:" + Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        try (var f = new NormalizedApplicationOwnerTest.Fixture(url)) {
+            NormalizedApplicationOwnerTest.seedPurchases(f);
+            execute(f, "UPDATE indelivery_row SET product_number='OLD'");
+            execute(f, "INSERT INTO unit_definition(name) VALUES ('TEST-ST')");
+            execute(f, "UPDATE company SET standard_unit_name='TEST-ST', tax_rate_1=22.5 WHERE legacy_id=71");
+            execute(f, "ALTER TABLE product_default_account ADD CONSTRAINT article_sales_test CHECK (account_type <> 'Sales' OR account_number <> 4010)");
+        }
+        var input = temp.resolve("article.json");
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            Files.writeString(input, """
+                    {"number":"OLD","description":"History","sellingPrice":12,"vatRate":22.5,"salesAccount":4010}
+                    """);
+            assertEquals("PRODUCT_INVALID", articleJson(input, "validate", 1).at("/error/code").asText());
+            Files.writeString(input, """
+                    {"number":"001","description":"New","sellingPrice":12.34567,"vatRate":22.5,"salesAccount":4010}
+                    """);
+            assertTrue(articleJson(input, "validate", 0).required("valid").asBoolean());
+            assertEquals("DATABASE_FAILED", articleJson(input, "create", 1).at("/error/code").asText());
+            Files.writeString(input, """
+                    {"number":"001","description":"New","sellingPrice":12.34567,"vatRate":22.5,"salesAccount":1930}
+                    """);
+            var result = articleJson(input, "create", 0).required("product");
+            assertEquals("TEST-ST", result.required("unit").asText());
+            assertEquals(0, new java.math.BigDecimal("22.5").compareTo(
+                    new java.math.BigDecimal(result.required("taxRate").asText())));
+            try (var db = java.sql.DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "");
+                    var sql = db.createStatement();
+                    var rows = sql.executeQuery("SELECT selling_price FROM product WHERE number='001'")) {
+                assertTrue(rows.next());
+                assertEquals(0, new java.math.BigDecimal("12.34567").compareTo(rows.getBigDecimal(1)));
+                assertFalse(rows.next());
+            }
+        }
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode articleJson(Path file, String action, int expected)
+            throws Exception {
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        String[] args = {"--config", temp.resolve("cli.yaml").toString(), "--data-dir", temp.toString(),
+                "--company-id", "71", "--year-id", "11", "--format", "json", "product", action, "--file", file.toString()};
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args, new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
     private com.fasterxml.jackson.databind.JsonNode articleImport(Path file, int expected, String... options)
             throws Exception {
         var args = new java.util.ArrayList<>(List.of("--config", temp.resolve("cli.yaml").toString(),
