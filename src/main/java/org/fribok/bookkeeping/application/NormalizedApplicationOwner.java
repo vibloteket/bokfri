@@ -1654,8 +1654,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
-        public void saveCompanyDeliveryDefaults(DeliveryDefaultsReview review, CompanyDeliveryDefaults proposed)
-                throws SQLException {
+        public CompanyDeliveryDefaults proposeCompanyDeliveryDefaults(DeliveryDefaultsReview review, CompanyDeliveryDefaults proposed) {
             if (review == null || review.selection() != this || proposed == null) {
                 throw new IllegalArgumentException("Company selection changed");
             }
@@ -1668,6 +1667,14 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             var old = review.defaults();
             var estimate = Objects.equals(old.estimate(), proposed.estimate())
                     ? old.estimate() : companyText(proposed.estimate(), 255);
+            return new CompanyDeliveryDefaults(proposed.term(), proposed.method(), estimate,
+                    proposed.paymentTerm(), proposed.unit());
+        }
+
+        public void saveCompanyDeliveryDefaults(DeliveryDefaultsReview review, CompanyDeliveryDefaults proposed)
+                throws SQLException {
+            var next = proposeCompanyDeliveryDefaults(review, proposed);
+            var old = review.defaults();
             writeSelection(true, connection -> {
                 try (var update = connection.prepareStatement("""
                         UPDATE company SET delivery_term_name=?, delivery_way_name=?, estimated_delivery=?,
@@ -1678,11 +1685,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         AND payment_term_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
                         AND standard_unit_name IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
                         """)) {
-                    update.setString(1, proposed.term());
-                    update.setString(2, proposed.method());
-                    update.setString(3, estimate);
-                    update.setString(4, proposed.paymentTerm());
-                    update.setString(5, proposed.unit());
+                    update.setString(1, next.term());
+                    update.setString(2, next.method());
+                    update.setString(3, next.estimate());
+                    update.setString(4, next.paymentTerm());
+                    update.setString(5, next.unit());
                     update.setInt(6, company.id());
                     update.setString(7, old.term());
                     update.setString(8, old.method());

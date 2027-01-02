@@ -90,6 +90,11 @@ I en befintlig format 3-databas med aktuellt schema visar `bokfri company regist
 valt företags säte och F-skatt. `--residence Malmö` och `--f-tax true` förhandsgranskar
 ändringar; lägg till `--commit` för att spara. Utelämnade fält ändras inte.
 
+`bokfri company document-defaults` visar dokumentstandarderna för valt företag och år.
+Exempel: `bokfri company document-defaults --payment-term 'Net 30' --standard-unit st`
+förhandsgranskar registrerade värden. Lägg till `--commit` för att spara. Ett tomt
+argument rensar motsvarande standardvärde; utelämnade fält och befintliga dokument ändras inte.
+
 I en befintlig format 3-databas (schema V18 eller senare) listas egna rapporter med
 `bokfri own-report list`. Använd rapportens ID, inte rapportnumret, för att visa
 budget, utfall och avvikelse för valt företag och räkenskapsår:
