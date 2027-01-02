@@ -512,9 +512,11 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Adds an unbooked invoice to the selected company, committing in normalized mode. */
     public void addInvoice(SSInvoice invoice) throws SQLException {
         if (isNormalized()) {
-            invoice.setNumber(invoiceStore.nextInvoiceNumber(requireCurrentCompany().getId()));
-            invoiceStore.addInvoice(requireCurrentCompany().getId(), invoice);
-            connection.commit();
+            try {
+                selectApplicationYear().createPreparedCustomerInvoice(invoice);
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("INVOICE_INVALID", failure.getMessage(), failure);
+            }
             return;
         }
         database().addInvoice(invoice);
