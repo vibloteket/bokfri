@@ -2171,9 +2171,21 @@ class BokfriCliTest {
         Path payment = temporaryDirectory.resolve("correction-payment.json");
         Files.writeString(payment, String.format("{\"date\":\"%s\",\"text\":\"Partial payment\","
                 + "\"rows\":[{\"invoiceNumber\":%d,\"amount\":25}]}", date, number));
+        JsonNode paymentPreview = checkedJson(context, "inpayment", "validate", "--file", payment.toString());
+        assertThat(paymentPreview.required("dryRun").asBoolean()).isTrue();
+        assertThat(paymentPreview.required("created").asBoolean()).isFalse();
+        assertThat(checkedJson(context, "invoice", "show", Integer.toString(number))
+                .required("balance").asText()).isEqualTo("100.00");
+        Path outsideYear = Files.writeString(temporaryDirectory.resolve("outside-year-payment.json"),
+                Files.readString(payment).replace(date, LocalDate.parse(date).minusDays(1).toString()));
+        Result refused = execute(concat(context, "inpayment", "create", "--file", outsideYear.toString()));
+        assertThat(refused.exitCode()).isNotZero();
+        assertThat(mapper.readTree(refused.stderr()).at("/error/code").asText()).isEqualTo("OUTPAYMENT_INVALID");
+        assertThat(refused.stderr()).contains("within the selected accounting year");
         Result paid = execute(concat(context, "inpayment", "create", "--file", payment.toString()));
         assertThat(paid.exitCode()).as(paid.stderr()).isZero();
         int paymentNumber = mapper.readTree(paid.stdout()).required("number").asInt();
+        assertThat(paymentNumber).isEqualTo(paymentPreview.required("number").asInt());
         JsonNode pending = checkedJson(context, "inpayment", "show", Integer.toString(paymentNumber));
         assertThat(pending.required("entered").asBoolean()).isFalse();
         assertThat(pending.at("/rows/0/invoiceNumber").asInt()).isEqualTo(number);

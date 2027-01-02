@@ -6,6 +6,7 @@ import org.fribok.bookkeeping.service.backup.BackupDetails;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
+import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.dataformat.DataFormatException;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
@@ -669,6 +670,16 @@ public final class BokfriRuntime implements AutoCloseable {
         return invoice.generateVoucher();
     }
 
+    NormalizedApplicationOwner.PaymentRegistrationPreview planPaymentRegistration(
+            NormalizedPaymentRegistrationService.NumberedDraft draft) throws SQLException {
+        return selectApplicationYear().previewPaymentByNumber(draft);
+    }
+
+    NormalizedPaymentRegistrationService.Preview commitPaymentRegistration(
+            NormalizedApplicationOwner.PaymentRegistrationPreview token) throws SQLException {
+        return requireApplicationYear().registerPayment(token);
+    }
+
     NormalizedApplicationOwner.PaymentJournalPreview planPaymentJournal(
             NormalizedPaymentJournalService.Direction direction, java.time.LocalDate from,
             java.time.LocalDate to) throws SQLException {
@@ -747,22 +758,12 @@ public final class BokfriRuntime implements AutoCloseable {
 
     /** Returns the number the next created inpayment receives in the active storage. */
     public int nextInpaymentNumber() throws SQLException {
-        if (isNormalized()) {
-            return inpaymentStore.nextInpaymentNumber(requireCurrentCompany().getId());
-        }
         return new org.fribok.bookkeeping.service.inpayment.InpaymentService(database())
                 .nextNumber();
     }
 
-    /** Adds an inpayment to the selected company, committing in normalized mode. */
+    /** Adds an inpayment via the legacy runtime. */
     public void addInpayment(SSInpayment inpayment) throws SQLException {
-        if (isNormalized()) {
-            inpayment.setNumber(
-                    inpaymentStore.nextInpaymentNumber(requireCurrentCompany().getId()));
-            inpaymentStore.addInpayment(requireCurrentCompany().getId(), inpayment);
-            connection.commit();
-            return;
-        }
         database().addInpayment(inpayment);
     }
 
@@ -882,22 +883,12 @@ public final class BokfriRuntime implements AutoCloseable {
 
     /** Returns the number the next created outpayment receives in the active storage. */
     public int nextOutpaymentVoucherNumber() throws SQLException {
-        if (isNormalized()) {
-            return outpaymentStore.nextOutpaymentNumber(requireCurrentCompany().getId());
-        }
         return new org.fribok.bookkeeping.service.outpayment.OutpaymentService(database())
                 .nextNumber();
     }
 
-    /** Adds an outpayment to the selected company, committing in normalized mode. */
+    /** Adds an outpayment via the legacy runtime. */
     public void addOutpayment(SSOutpayment outpayment) throws SQLException {
-        if (isNormalized()) {
-            outpayment.setNumber(
-                    outpaymentStore.nextOutpaymentNumber(requireCurrentCompany().getId()));
-            outpaymentStore.addOutpayment(requireCurrentCompany().getId(), outpayment);
-            connection.commit();
-            return;
-        }
         database().addOutpayment(outpayment);
     }
 
