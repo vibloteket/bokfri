@@ -433,6 +433,18 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** Captures the customer report inputs before rendering outside the transaction. */
+        public CustomerRevenueSnapshot customerRevenue() throws SQLException {
+            return readSelection(connection -> {
+                var accounting = sieAccounting(connection);
+                accounting.getCurrentYear().setVouchers(accounting.getVouchers());
+                var customers = new NormalizedRegisterStore(connection).getCustomers(company.id());
+                var invoices = new NormalizedInvoiceStore(connection);
+                return new CustomerRevenueSnapshot(accounting.getCurrentCompany(), accounting.getCurrentYear(),
+                        customers, invoices.getInvoices(company.id()), invoices.getCreditInvoices(company.id()));
+            });
+        }
+
         /** Applies the parsed batch under the selected year's posting guards. */
         public void addSieVouchers(List<se.swedsoft.bookkeeping.data.SSVoucher> vouchers) throws SQLException {
             writeSelection(true, connection -> {
@@ -3906,6 +3918,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
     public record SaleValuesSnapshot(se.swedsoft.bookkeeping.data.SSNewCompany company,
             se.swedsoft.bookkeeping.data.SSNewAccountingYear year,
             org.fribok.bookkeeping.service.SaleValuesData values) {}
+
+    public record CustomerRevenueSnapshot(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            se.swedsoft.bookkeeping.data.SSNewAccountingYear year,
+            List<se.swedsoft.bookkeeping.data.SSCustomer> customers,
+            List<se.swedsoft.bookkeeping.data.SSInvoice> invoices, List<SSCreditInvoice> credits) {}
 
     private final Connections connections;
     private final Clock clock;

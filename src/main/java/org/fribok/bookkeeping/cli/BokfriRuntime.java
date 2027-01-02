@@ -487,6 +487,13 @@ public final class BokfriRuntime implements AutoCloseable {
         }
     }
 
+    NormalizedApplicationOwner.CustomerRevenueSnapshot customerRevenueSnapshot(SSNewAccountingYear year)
+            throws SQLException {
+        if (hasCurrentSchema()) return selectApplicationYear().customerRevenue();
+        return new NormalizedApplicationOwner.CustomerRevenueSnapshot(requireCurrentCompany(), hydrateYear(year),
+                getCustomers(), getInvoices(), getCreditInvoices());
+    }
+
     /** Lists the customers of the selected company from the active storage. */
     public List<SSCustomer> getCustomers() throws SQLException {
         return isNormalized()
