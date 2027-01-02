@@ -2212,7 +2212,10 @@ class BokfriCliTest {
         Result journal = execute(concat(context, "credit-invoice", "journal", "--from", date, "--to", date, "--commit"));
         assertThat(journal.exitCode()).as(journal.stderr()).isZero();
         assertJournalPosting(context, mapper.readTree(booked.stdout()), 1510, sales, "100.00");
-        assertJournalPosting(context, mapper.readTree(journal.stdout()), sales, 1510, "75.00");
+        JsonNode creditJournal = mapper.readTree(journal.stdout());
+        assertThat(creditJournal.required("debitTotal").asText()).isEqualTo("75.00");
+        assertThat(creditJournal.required("creditTotal").asText()).isEqualTo("75.00");
+        assertJournalPosting(context, creditJournal, sales, 1510, "75.00");
         JsonNode source = mapper.readTree(execute(concat(context, "invoice", "show", Integer.toString(number))).stdout());
         assertThat(source.path("entered").asBoolean()).isTrue();
         assertThat(new java.math.BigDecimal(source.path("total").asText())).isEqualByComparingTo("100");

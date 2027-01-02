@@ -4114,7 +4114,7 @@ public class BokfriCli implements Runnable {
                     throw new CliException("INVOICE_JOURNAL_EMPTY",
                             "No unbooked invoices exist in the selected period");
                 }
-                Map<String, Object> result = invoiceJournalDetails(plan, normalizedPlan == null ? null : runtime.getAccounts());
+                Map<String, Object> result = invoiceJournalDetails(plan, normalizedPlan);
                 result.put("committed", commit);
                 result.put("selection", selectedContext(context, company, year));
                 if (output != null) {
@@ -4732,8 +4732,8 @@ public class BokfriCli implements Runnable {
                 result.put("creditInvoiceNumbers", plan.invoices().stream().map(SSCreditInvoice::getNumber).toList());
                 result.put("invoiceCount", plan.invoices().size());
                 result.put("rows", voucherRows(plan.voucher()));
-                result.put("debitTotal", money(voucherDebit(plan.voucher())));
-                result.put("creditTotal", money(voucherCredit(plan.voucher())));
+                result.put("debitTotal", money(normalizedPlan == null ? voucherDebit(plan.voucher()) : normalizedPlan.debit()));
+                result.put("creditTotal", money(normalizedPlan == null ? voucherCredit(plan.voucher()) : normalizedPlan.credit()));
                 result.put("committed", commit);
                 if (output != null) {
                     SSCreditinvoicejournalPrinter printer = runtime.isNormalized()
@@ -7006,16 +7006,16 @@ public class BokfriCli implements Runnable {
                 runtime.compressVoucher(combined));
     }
 
-    private static Map<String, Object> invoiceJournalDetails(InvoiceJournalPlan plan, List<SSAccount> accounts) {
-        var totals = voucherSummary(plan.voucher(), accounts);
+    private static Map<String, Object> invoiceJournalDetails(InvoiceJournalPlan plan,
+            org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService.Plan normalized) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("journalNumber", plan.journalNumber());
         result.put("from", plan.from());
         result.put("to", plan.to());
         result.put("invoiceNumbers", plan.invoices().stream().map(SSInvoice::getNumber).toList());
         result.put("invoiceCount", plan.invoices().size());
-        result.put("debitTotal", totals.get("debitTotal"));
-        result.put("creditTotal", totals.get("creditTotal"));
+        result.put("debitTotal", money(normalized == null ? voucherDebit(plan.voucher()) : normalized.debit()));
+        result.put("creditTotal", money(normalized == null ? voucherCredit(plan.voucher()) : normalized.credit()));
         result.put("voucherRows", plan.voucher().getRows().stream().map(row -> {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("account", row.getAccountNr());
