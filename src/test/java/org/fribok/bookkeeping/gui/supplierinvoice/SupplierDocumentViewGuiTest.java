@@ -2,6 +2,7 @@ package org.fribok.bookkeeping.gui.supplierinvoice;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -49,7 +50,12 @@ class SupplierDocumentViewGuiTest {
                                 71,
                                 11,
                                 SupplierJournalGuiFixture.CLOCK);
+                AtomicInteger posts = new AtomicInteger();
                 try (var ui = new View(session)) {
+                    SwingUtilities.invokeAndWait(() -> ui.view.addPropertyChangeListener("voucherPosted", event -> {
+                        assertSame(session, event.getNewValue());
+                        posts.incrementAndGet();
+                    }));
                     ready(ui);
                     JTable invoices =
                             component(ui.view, "normalized-supplier-invoices", JTable.class);
@@ -95,6 +101,7 @@ class SupplierDocumentViewGuiTest {
                             () -> component(dialog, "journal-preview", JButton.class).doClick());
                     journalReady(dialog);
                     assertEquals(0, events.get());
+                    assertEquals(0, posts.get());
                     assertFalse(f.stored(isCredit, id).isEntered());
                     confirm(dialog);
                     waitFor(() -> !dialog.isDisplayable() && events.get() == 1);
@@ -105,6 +112,7 @@ class SupplierDocumentViewGuiTest {
                                         Boolean.TRUE,
                                         selected.getValueAt(selected.getSelectedRow(), 7));
                             });
+                    assertEquals(1, posts.get());
                     assertEquals(4, opens.get());
                     assertEquals(1, f.voucherCount());
                 }

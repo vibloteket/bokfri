@@ -1002,6 +1002,18 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         if (customers == null) {
             customers = new CustomerDocumentView(frame, lease.customers());
             suppliers = new SupplierDocumentView(frame, lease.suppliers());
+            customers.addPropertyChangeListener("voucherPosted", event -> {
+                var current = selected;
+                if (current != null && current.customers() == event.getNewValue()) {
+                    invalidateVoucherRegister(current);
+                }
+            });
+            suppliers.addPropertyChangeListener("voucherPosted", event -> {
+                var current = selected;
+                if (current != null && current.suppliers() == event.getNewValue()) {
+                    invalidateVoucherRegister(current);
+                }
+            });
             tabs.addTab(text("customers"), customers);
             tabs.addTab(text("suppliers"), suppliers);
             tabs.addTab(SSBundle.getBundle().getString("normalized.vouchercreate.tab"), vouchers);
