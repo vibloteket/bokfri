@@ -337,6 +337,41 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return openingBalances;
         }
 
+        /** Uses the existing CLI calculation and stores it in the same lease transaction. */
+        public org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan carryOpeningBalances(
+                int predecessorId, boolean apply) throws SQLException {
+            LeaseOperation<org.fribok.bookkeeping.service.openingbalance.OpeningBalancePlan> operation = connection -> {
+                var accounting = yearAccounting(connection, this, company.id());
+                var years = accounting.getYears();
+                var target = years.stream().filter(candidate -> candidate.getId() == year.id())
+                        .findFirst().orElseThrow(() -> new SQLException("Selected year no longer exists"));
+                var source = years.stream().filter(candidate -> candidate.getId() == predecessorId)
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException("Source year is not in this company"));
+                if (!target.getLocalFrom().minusDays(1).equals(source.getLocalTo())) {
+                    throw new IllegalArgumentException("Source year is not the adjacent predecessor");
+                }
+                try (var query = connection.prepareStatement("""
+                        SELECT 1 FROM voucher v JOIN accounting_year y ON y.id=v.accounting_year_id
+                        WHERE y.legacy_id=? FETCH FIRST ROW ONLY
+                        """)) {
+                    query.setInt(1, year.id());
+                    try (var rows = query.executeQuery()) {
+                        if (rows.next()) throw new IllegalArgumentException("Opening transfer requires a year without journals");
+                    }
+                }
+                var plan = new org.fribok.bookkeeping.service.openingbalance.OpeningBalanceService(accounting)
+                        .carryForward(source, target, false);
+                if (apply) {
+                    var amounts = new java.util.LinkedHashMap<Integer, BigDecimal>();
+                    for (var row : plan.balances()) amounts.put(row.account(), row.amount());
+                    new org.fribok.bookkeeping.dataformat.NormalizedAccountingWriter(clock)
+                            .replaceOpeningBalances(connection, year.id(), amounts);
+                }
+                return plan;
+            };
+            return apply ? writeSelection(true, operation) : readSelection(operation);
+        }
+
         private NormalizedAccountingStore sieAccounting(Connection connection) throws SQLException {
             var accounting = yearAccounting(connection, this, company.id());
             accounting.setCurrentYear(accounting.getYears().stream().filter(candidate -> candidate.getId() == year.id())
