@@ -84,6 +84,46 @@ class NormalizedApplicationRegisterSpreadsheetTest {
     }
 
     @Test
+    void articleCliAppliesAtomicallyWithoutImportingStock() throws Exception {
+        String url = "jdbc:hsqldb:file:" + Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url)) {
+            execute(fixture, "ALTER TABLE product ADD CONSTRAINT late_cli_product CHECK (description <> 'Force SQL failure')");
+        }
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var batch = book(Register.ARTICLES, "batch", new String[] {"0001", "First", "10", "4", "999"},
+                    new String[] {"0002", "Force SQL failure"});
+            assertEquals(2, articleImport(batch, 0).required("newCount").asInt());
+            assertEquals("PRODUCT_IMPORT_FAILED", articleImport(batch, 1, "--apply").at("/error/code").asText());
+            assertEquals(2, articleImport(batch, 0).required("newCount").asInt());
+            try (var db = java.sql.DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "");
+                    var sql = db.createStatement()) {
+                sql.execute("ALTER TABLE product DROP CONSTRAINT late_cli_product");
+            }
+            assertEquals(2, articleImport(batch, 0, "--apply").required("newCount").asInt());
+            assertEquals(2, articleImport(batch, 0).required("duplicateCount").asInt());
+            try (var owner = NormalizedFileApplication.openExisting(temp, NormalizedApplicationOwnerTest.CLOCK)) {
+                assertEquals(0, owner.select(71, 11).purchaseStock("0001").onHand());
+                assertTrue(owner.select(72, 12).previewRegisterImport(Register.ARTICLES, batch).rows().stream()
+                        .allMatch(row -> row.error() == null));
+            }
+        }
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode articleImport(Path file, int expected, String... options)
+            throws Exception {
+        var args = new java.util.ArrayList<>(List.of("--config", temp.resolve("cli.yaml").toString(),
+                "--data-dir", temp.toString(), "--company-id", "71", "--year-id", "11", "--format", "json",
+                "product", "import", "--file", file.toString()));
+        args.addAll(List.of(options));
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args.toArray(String[]::new),
+                new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
+    @Test
     void exportsOnlySelectedCompanyAndNeverOverwritesOrImportsStockQuantities() throws Exception {
         try (var f = new NormalizedApplicationOwnerTest.Fixture();
                 var guard = new NormalizedApplicationOwnerTest.LegacyGuard();
@@ -119,6 +159,49 @@ class NormalizedApplicationRegisterSpreadsheetTest {
             assertArrayEquals(original, Files.readAllBytes(articles));
             assertEquals(before, f.snapshot());
         }
+    }
+
+    @Test
+    void companyOnlyCustomerCliPreviewsAndRollsBackBeforeRetry() throws Exception {
+        String url = "jdbc:hsqldb:file:" + Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url)) {
+            execute(fixture, "ALTER TABLE customer ADD CONSTRAINT late_cli_customer CHECK (name <> 'Force SQL failure')");
+        }
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var duplicate = book(Register.CUSTOMERS, "duplicate", new String[] {"0001", "First"},
+                    new String[] {"0001", "Duplicate"});
+            assertEquals(1, customerImport(duplicate, 0).required("invalidCount").asInt());
+            assertEquals("CUSTOMER_IMPORT_INVALID", customerImport(duplicate, 1, "--apply").at("/error/code").asText());
+            var batch = book(Register.CUSTOMERS, "batch", new String[] {"0001", "First"},
+                    new String[] {"0002", "Force SQL failure"});
+            assertEquals(2, customerImport(batch, 0).required("newCount").asInt());
+            assertEquals("CUSTOMER_IMPORT_FAILED", customerImport(batch, 1, "--apply").at("/error/code").asText());
+            assertEquals(2, customerImport(batch, 0).required("newCount").asInt());
+            try (var db = java.sql.DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "");
+                    var sql = db.createStatement()) {
+                sql.execute("ALTER TABLE customer DROP CONSTRAINT late_cli_customer");
+            }
+            assertEquals(2, customerImport(batch, 0, "--apply").required("newCount").asInt());
+            assertEquals(2, customerImport(batch, 0).required("duplicateCount").asInt());
+            try (var owner = NormalizedFileApplication.openExisting(temp, NormalizedApplicationOwnerTest.CLOCK)) {
+                var other = owner.select(72, 12).previewRegisterImport(Register.CUSTOMERS, batch);
+                assertTrue(other.rows().stream().allMatch(row -> row.error() == null));
+            }
+        }
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode customerImport(Path file, int expected, String... options)
+            throws Exception {
+        var args = new java.util.ArrayList<>(List.of("--config", temp.resolve("cli.yaml").toString(),
+                "--data-dir", temp.toString(), "--company-id", "71", "--format", "json", "customer", "import",
+                "--file", file.toString()));
+        args.addAll(List.of(options));
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args.toArray(String[]::new),
+                new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
     }
 
     private Path book(Register register, String name, String[]... data) throws Exception {

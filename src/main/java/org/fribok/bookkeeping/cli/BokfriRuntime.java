@@ -445,6 +445,17 @@ public final class BokfriRuntime implements AutoCloseable {
         database().addCustomer(customer);
     }
 
+    NormalizedApplicationOwner.CustomerWorkbookResult importCustomerWorkbook(Path file, boolean apply)
+            throws IOException, SQLException {
+        try {
+            return applicationOwner.importCustomerWorkbook(requireCurrentCompany().getId(), file, apply);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("CUSTOMER_IMPORT_COMMIT_UNKNOWN",
+                    "Customer import commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
     /** Lists the suppliers of the selected company from the active storage. */
     public List<SSSupplier> getSuppliers() throws SQLException {
         return isNormalized()
@@ -681,6 +692,21 @@ public final class BokfriRuntime implements AutoCloseable {
             return invoice.generateVoucher(currentAccountPlan(), getProjects(), getResultUnits());
         }
         return invoice.generateVoucher();
+    }
+
+    NormalizedApplicationOwner.Selection.ArticleImportPreview previewArticleImport(Path file)
+            throws IOException, SQLException {
+        return selectApplicationYear().previewArticleImport(file);
+    }
+
+    int applyArticleImport(NormalizedApplicationOwner.Selection.ArticleImportPreview preview) throws SQLException {
+        try {
+            return requireApplicationYear().applyRegisterImport(preview.token());
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("PRODUCT_IMPORT_COMMIT_UNKNOWN",
+                    "Product import outcome is unknown; inspect the database before retrying", failure);
+        }
     }
 
     NormalizedApplicationOwner.PaymentRegistrationPreview planPaymentRegistration(

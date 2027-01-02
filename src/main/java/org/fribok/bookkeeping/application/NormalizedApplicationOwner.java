@@ -2475,6 +2475,16 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     new NormalizedRegisterSpreadsheet(connection, company.id()).preview(register, input)));
         }
 
+        public record ArticleImportPreview(RegisterImportPreview token, int duplicateCount) {}
+
+        /** CLI skips numbers already registered; all new rows use the desktop workbook rules. */
+        public ArticleImportPreview previewArticleImport(Path input) throws IOException, SQLException {
+            return workbookRead(connection -> {
+                var workbook = new NormalizedRegisterSpreadsheet(connection, company.id()).previewArticles(input, true);
+                return new ArticleImportPreview(new RegisterImportPreview(workbook.review()), workbook.duplicateCount());
+            });
+        }
+
         /** Applies one confirmed preview atomically. Run off EDT. */
         public int applyRegisterImport(RegisterImportPreview preview) throws SQLException {
             Objects.requireNonNull(preview);
@@ -3485,6 +3495,45 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 }
             } catch (SQLException failure) {
                 if (committed) throw new SQLException("Supplier import committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
+    public record CustomerWorkbookResult(int count, int duplicates, List<NormalizedRegisterSpreadsheet.Row> entries) {
+        public CustomerWorkbookResult { entries = List.copyOf(entries); }
+    }
+
+    /** Company-only CLI import with the desktop customer workbook rules. */
+    public CustomerWorkbookResult importCustomerWorkbook(int companyId, Path file, boolean apply)
+            throws IOException, SQLException {
+        var rows = new org.fribok.bookkeeping.service.spreadsheet.CustomerSpreadsheetService().readForNormalizedImport(file);
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var existing = new NormalizedRegisterStore(connection).getCustomers(companyId).stream()
+                            .map(se.swedsoft.bookkeeping.data.SSCustomer::getNumber).collect(java.util.stream.Collectors.toSet());
+                    var additions = rows.stream().filter(row -> row.error() != null || !existing.contains(row.number())).toList();
+                    var store = new NormalizedRegisterSpreadsheet(connection, companyId);
+                    var review = store.previewCustomers(additions);
+                    if (apply && !additions.isEmpty() && review.rows().stream().noneMatch(row -> row.error() != null)) {
+                        store.apply(review);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return new CustomerWorkbookResult(rows.size(), rows.size() - additions.size(), review.rows());
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Customer import committed but connection close failed; do not retry", failure);
                 throw failure;
             }
         }

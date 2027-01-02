@@ -3125,6 +3125,27 @@ public class BokfriCli implements Runnable {
             ResolvedContext context = root.resolveContext(true, false);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
+                if (runtime.isNormalized()) {
+                    var reviewed = runtime.importCustomerWorkbook(file, apply);
+                    var issues = reviewed.entries().stream().filter(row -> row.error() != null)
+                            .map(row -> Map.of("row", row.line(), "message", row.error())).toList();
+                    if (apply && !issues.isEmpty()) {
+                        throw new CliException("CUSTOMER_IMPORT_INVALID",
+                                issues.size() + " imported customers failed validation", Map.of("issues", issues));
+                    }
+                    var result = new LinkedHashMap<String, Object>();
+                    result.put("file", file.toAbsolutePath().normalize().toString());
+                    result.put("count", reviewed.count());
+                    result.put("newCount", reviewed.entries().size());
+                    result.put("duplicateCount", reviewed.duplicates());
+                    result.put("invalidCount", issues.size());
+                    result.put("issues", issues);
+                    result.put("applied", apply);
+                    result.put("selection", selectedCompanyContext(context, company));
+                    root.output(result, apply ? "Imported " + reviewed.entries().size() + " customers"
+                            : "Customer import preview; no changes written");
+                    return 0;
+                }
                 List<SSCustomer> existing = runtime.getCustomers();
                 List<SSCustomer> customers = new CustomerSpreadsheetService().read(file);
                 java.util.Set<String> existingNumbers = existing.stream()
@@ -3392,11 +3413,30 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
-                // Legacy loads shared lookup lists into the singleton; the normalized
-                // runtime serves the same lookups through the register store instead.
-                if (!runtime.isNormalized()) {
-                    runtime.database().init(false);
+                if (runtime.isNormalized()) {
+                    var preview = runtime.previewArticleImport(file);
+                    var rows = preview.token().rows();
+                    var issues = rows.stream().filter(row -> row.error() != null)
+                            .map(row -> Map.of("row", row.line(), "message", row.error())).toList();
+                    if (apply && !issues.isEmpty()) {
+                        throw new CliException("PRODUCT_IMPORT_INVALID",
+                                issues.size() + " imported products failed validation", Map.of("issues", issues));
+                    }
+                    if (apply && !rows.isEmpty()) runtime.applyArticleImport(preview);
+                    var result = new LinkedHashMap<String, Object>();
+                    result.put("file", file.toAbsolutePath().normalize().toString());
+                    result.put("count", rows.size() + preview.duplicateCount());
+                    result.put("newCount", rows.size());
+                    result.put("duplicateCount", preview.duplicateCount());
+                    result.put("invalidCount", issues.size());
+                    result.put("issues", issues);
+                    result.put("applied", apply);
+                    result.put("selection", selectedContext(context, company, year));
+                    root.output(result, apply ? "Imported " + rows.size() + " products"
+                            : "Product import preview; no changes written");
+                    return 0;
                 }
+                runtime.database().init(false);
                 List<SSProduct> existing = runtime.getProducts();
                 List<SSProduct> products = new ProductSpreadsheetService().read(file, company,
                         runtime.getUnits());
