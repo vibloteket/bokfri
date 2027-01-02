@@ -1124,7 +1124,8 @@ class BokfriCliTest {
                 "--file", templateFile.toString(), "--apply");
         assertThat(templateImport.exitCode()).as(templateImport.stderr()).isZero();
 
-        execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        var normalized = execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        assertThat(normalized.exitCode()).as(normalized.stderr()).isZero();
 
         String[] context = {"--data-dir", data.toString(), "--company-id",
                 Integer.toString(companyId), "--year-id", Integer.toString(yearId),

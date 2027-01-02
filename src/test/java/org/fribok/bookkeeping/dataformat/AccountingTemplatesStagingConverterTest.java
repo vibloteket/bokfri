@@ -36,7 +36,7 @@ class AccountingTemplatesStagingConverterTest {
             SSNewResultUnit unit=new SSNewResultUnit("R1","Unit");insertScoped(legacy,"tbl_resultunit","resultunit",unit.getNumber(),unit,1);
             new AccountingDimensionsStagingConverter().convert(legacy,target);
 
-            SSVoucherTemplate template=new SSVoucherTemplate();template.setDescription("Periodisering");template.setLocalDateTime(LocalDateTime.of(2026,3,29,2,30));
+            SSVoucherTemplate template=new SSVoucherTemplate();template.setDescription("Periodisering");template.setLocalDateTime(LocalDateTime.of(2026,3,29,2,30,0,123456789));
             SSVoucherTemplateRow debit=new SSVoucherTemplateRow();debit.setAccountNr(1930);debit.setDebet(BigDecimal.ZERO);
             SSVoucherTemplateRow credit=new SSVoucherTemplateRow();credit.setAccountNr(null);credit.setCredit(BigDecimal.ZERO);
             template.getRows().add(debit);template.getRows().add(credit);insertScoped(legacy,"tbl_vouchertemplate","vouchertemplate",template.getDescription(),template,1);
