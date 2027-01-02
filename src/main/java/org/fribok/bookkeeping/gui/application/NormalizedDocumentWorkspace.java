@@ -879,22 +879,29 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
             var old = review.defaults();
             var terms = deliveryChoice(review.terms(), old.term());
             var methods = deliveryChoice(review.methods(), old.method());
+            var paymentTerms = deliveryChoice(review.paymentTerms(), old.paymentTerm());
+            var units = deliveryChoice(review.units(), old.unit());
             var estimate = new javax.swing.JTextField(old.estimate(), 24);
             if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("deliverydefaultshelp"),
                     text("deliverydefaultsterm"), terms, text("deliverydefaultsmethod"), methods,
-                    text("deliverydefaultsestimate"), estimate}, deliveryDefaults.getText(),
+                    text("deliverydefaultsestimate"), estimate, text("deliverydefaultspaymentterm"), paymentTerms,
+                    text("deliverydefaultsunit"), units}, deliveryDefaults.getText(),
                     javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
                     || selected != lease || !available()) return;
             var next = new Selection.CompanyDeliveryDefaults(
-                    terms.getSelectedIndex() <= 0 ? null : review.terms().get(terms.getSelectedIndex() - 1),
-                    methods.getSelectedIndex() <= 0 ? null : review.methods().get(methods.getSelectedIndex() - 1),
-                    Objects.toString(old.estimate(), "").equals(estimate.getText()) ? old.estimate() : estimate.getText());
+                    lookupChoice(terms, review.terms()), lookupChoice(methods, review.methods()),
+                    Objects.toString(old.estimate(), "").equals(estimate.getText()) ? old.estimate() : estimate.getText(),
+                    lookupChoice(paymentTerms, review.paymentTerms()), lookupChoice(units, review.units()));
             if (next.equals(old)) return;
             settingsTask(lease, "deliverydefaultsfailed", () -> {
                 lease.saveCompanyDeliveryDefaults(review, next);
                 return next;
             }, saved -> status.setText(text("deliverydefaultssaved")));
         });
+    }
+
+    private static String lookupChoice(JComboBox<String> combo, List<String> values) {
+        return combo.getSelectedIndex() <= 0 ? null : values.get(combo.getSelectedIndex() - 1);
     }
 
     private static JComboBox<String> deliveryChoice(List<String> values, String current) {
