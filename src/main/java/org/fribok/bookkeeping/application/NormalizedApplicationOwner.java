@@ -2409,6 +2409,12 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         public NormalizedPaymentJournalService.Preview journal() { return plan.preview(); }
+        public List<se.swedsoft.bookkeeping.data.SSInpayment> inpaymentPrintSnapshots() {
+            return plan.inpaymentPrintSnapshots();
+        }
+        public List<se.swedsoft.bookkeeping.data.SSOutpayment> outpaymentPrintSnapshots() {
+            return plan.outpaymentPrintSnapshots();
+        }
     }
 
     @FunctionalInterface

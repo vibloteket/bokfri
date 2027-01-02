@@ -703,23 +703,23 @@ public final class BokfriRuntime implements AutoCloseable {
         return invoice.generateVoucher();
     }
 
-    NormalizedPaymentJournalService.Plan planPaymentJournal(NormalizedPaymentJournalService.Direction direction,
-            java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
+    NormalizedApplicationOwner.PaymentJournalPreview planPaymentJournal(
+            NormalizedPaymentJournalService.Direction direction, java.time.LocalDate from,
+            java.time.LocalDate to) throws SQLException {
+        var company = requireCurrentCompany();
         var year = normalizedStore().getCurrentYear();
         if (year == null) throw new SQLException("No selected accounting year");
-        return new NormalizedPaymentJournalService(connection, Clock.systemUTC())
-                .plan(direction, requireCurrentCompany().getId(), year.getId(), from, to);
+        journalSelection = journalOwner.select(company.getId(), year.getId());
+        return journalSelection.previewPaymentJournal(direction, from, to);
     }
 
-    int commitPaymentJournal(NormalizedPaymentJournalService.Plan plan) throws SQLException {
+    int commitPaymentJournal(NormalizedApplicationOwner.PaymentJournalPreview token) throws SQLException {
         var year = normalizedStore().getCurrentYear();
-        if (year == null || year.getId() != plan.preview().year()
-                || requireCurrentCompany().getId() != plan.preview().company()) {
-            throw new SQLException("Payment journal plan does not match current selection");
+        if (journalSelection == null || journalSelection.company().id() != requireCurrentCompany().getId()
+                || year == null || journalSelection.year().id() != year.getId()) {
+            throw new SQLException("Payment journal review does not match current selection");
         }
-        var posted = new NormalizedPaymentJournalService(connection, Clock.systemUTC()).post(plan);
-        connection.commit();
-        return posted.voucherNumber();
+        return journalSelection.postPaymentJournal(token).voucherNumber();
     }
 
     /** Marks a credit invoice as booked and stores its voucher snapshot. */
