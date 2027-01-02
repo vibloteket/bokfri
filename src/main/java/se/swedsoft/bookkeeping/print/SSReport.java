@@ -60,6 +60,38 @@ public class SSReport {    private static final Logger LOG = LoggerFactory.getLo
 
     private JasperDesign iDesign;
 
+    private static final String BUILD_TIME_BALANCE = "bokfri.experimental.buildTimeBalance";
+    private static final Map<ReportField, String> BALANCE_FIELDS = Map.of(
+            ReportField.PAGE_HEADER, "header_period.jrxml",
+            ReportField.COLUMN_HEADER, "balance.jrxml",
+            ReportField.DETAIL, "balance.jrxml",
+            ReportField.SUMMARY, "balance.jrxml");
+    private boolean balanceSheet;
+
+    void configureBalanceSheet() {
+        iFields.putAll(BALANCE_FIELDS);
+        balanceSheet = true;
+    }
+
+    /** Assembles the final balance sheet design for the Native Image build probe. */
+    public static JasperDesign balanceDesignForBuild() {
+        SSReport report = new SSReport();
+        report.configureBalanceSheet();
+        report.compileDesign();
+        return report.iDesign;
+    }
+
+    private JasperReport loadBuildTimeReport(String name) throws JRException {
+        try (var stream = SSReport.class.getResourceAsStream("/reports/build-time/" + name + ".jasper")) {
+            if (stream == null) {
+                throw new SSException("Missing experimental build-time report: " + name);
+            }
+            return (JasperReport) net.sf.jasperreports.engine.util.JRLoader.loadObject(stream);
+        } catch (java.io.IOException e) {
+            throw new SSException("Could not read experimental build-time report: " + name, e);
+        }
+    }
+
     private SSDefaultJasperDataSource iDataSource;
 
     protected Map<String, Object     > iParameters;
@@ -160,7 +192,14 @@ public class SSReport {    private static final Logger LOG = LoggerFactory.getLo
      * @throws SSException
      */
     public void generateReport()  throws SSException {
-        if (iDesign == null) {
+        boolean buildTime = balanceSheet && Boolean.getBoolean(BUILD_TIME_BALANCE);
+        if (buildTime) {
+            if (!iFields.equals(BALANCE_FIELDS) || !iMargins.equals(new Insets(30, 20, 30, 20))
+                    || !iSize.equals(new Point(595, 842)) || iColumnCount != 1
+                    || iColumnSpacing != 0 || iColumnWidth != 555) {
+                throw new SSException("No build-time report for this balance sheet layout");
+            }
+        } else if (iDesign == null) {
             try {
                 compileDesign();
             } catch (SSException ex) {
@@ -169,12 +208,16 @@ public class SSReport {    private static final Logger LOG = LoggerFactory.getLo
             }
         }
         try {
-            iReport = JasperCompileManager.compileReport(iDesign);
-
+            iReport = buildTime ? loadBuildTimeReport("balance") : JasperCompileManager.compileReport(iDesign);
             iPrinter = JasperFillManager.fillReport(iReport, iParameters, iDataSource);
 
             if (iPrinter.getPages().isEmpty()) {
-                iPrinter = getNoPagesReport();
+                if (buildTime) {
+                    iReport = loadBuildTimeReport("no-pages");
+                    iPrinter = JasperFillManager.fillReport(iReport, iParameters, iDataSource);
+                } else {
+                    iPrinter = getNoPagesReport();
+                }
             }
 
         } catch (JRException e) {
@@ -540,12 +583,8 @@ public class SSReport {    private static final Logger LOG = LoggerFactory.getLo
         }
     }
 
-    /**
-     * Generates a default report to show when no pages are avaiable
-     *
-     * @return The report
-     */
-    private JasperPrint getNoPagesReport() {
+    /** Creates the shared design for the fallback report when no pages are available. */
+    public static JasperDesign noPagesDesignForBuild() {
         JasperDesign iDesign = new JasperDesign();
 
         iDesign.setResourceBundle("book");
@@ -577,8 +616,12 @@ public class SSReport {    private static final Logger LOG = LoggerFactory.getLo
         iTitle.addElement(iTextField);
 
         iDesign.setTitle(iTitle);
+        return iDesign;
+    }
+
+    private JasperPrint getNoPagesReport() {
         try {
-            iReport = JasperCompileManager.compileReport(iDesign);
+            iReport = JasperCompileManager.compileReport(noPagesDesignForBuild());
 
             return JasperFillManager.fillReport(iReport, iParameters, iDataSource);
 

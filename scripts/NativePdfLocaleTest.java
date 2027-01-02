@@ -21,6 +21,10 @@ public final class NativePdfLocaleTest {
      * @throws Exception if rendering or comparison fails
      */
     public static void main(String[] args) throws Exception {
+        if (args.length == 4 && args[0].equals("--compare")) {
+            compare(Path.of(args[2]), Path.of(args[3]), args[1], args[1].startsWith("empty/"));
+            return;
+        }
         if (args.length != 2) {
             throw new IllegalArgumentException("Expected <assembled.jar> <native-executable>");
         }
@@ -30,7 +34,7 @@ public final class NativePdfLocaleTest {
                 Locale locale = Locale.forLanguageTag(tag);
                 Path reference = render(work, args[0], locale, false);
                 Path actual = render(work, args[1], locale, true);
-                compare(reference, actual, tag);
+                compare(reference, actual, tag, false);
             }
         } finally {
             try (var files = Files.walk(work)) {
@@ -66,10 +70,14 @@ public final class NativePdfLocaleTest {
         return pdf;
     }
 
-    private static void compare(Path reference, Path actual, String tag) throws IOException {
+    private static void compare(Path reference, Path actual, String tag, boolean empty) throws IOException {
         try (var jvm = Loader.loadPDF(reference.toFile()); var image = Loader.loadPDF(actual.toFile())) {
             String expected = new PDFTextStripper().getText(jvm);
-            if (!expected.contains("9\u00a0375,00") || !expected.contains("\u221225\u00a0000,00")) {
+            if (empty) {
+                if (!expected.contains("Empty balance sheet ÅÄÖ") || expected.contains("Kundfordringar")) {
+                    throw new AssertionError(tag + ": expected the empty company's header and no demo rows");
+                }
+            } else if (!expected.contains("9\u00a0375,00") || !expected.contains("\u221225\u00a0000,00")) {
                 throw new AssertionError(tag + ": expected Swedish grouping, decimals and minus in demo report");
             }
             if (!expected.equals(new PDFTextStripper().getText(image))

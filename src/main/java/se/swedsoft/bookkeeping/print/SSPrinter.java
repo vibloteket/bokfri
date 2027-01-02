@@ -145,6 +145,11 @@ public abstract class SSPrinter {
         iReport.setField(PAGE_HEADER, pPageHeader);
     }
 
+    /** Sets the standard balance sheet layout. */
+    protected final void configureBalanceSheet() {
+        iReport.configureBalanceSheet();
+    }
+
     /**
      *
      * @param pPageFooter

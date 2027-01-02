@@ -71,10 +71,7 @@ public class SSBalancePrinter extends SSPrinter {
 
         iAccountSchema = SSAccountSchema.getAccountSchema(pYearData);
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("balance.jrxml");
-        setDetail("balance.jrxml");
-        setSummary("balance.jrxml");
+        configureBalanceSheet();
     }
 
     /**
