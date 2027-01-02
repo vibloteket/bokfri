@@ -3482,6 +3482,48 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    public record TemplateWorkbookResult(int count, int additions) {}
+
+    /** Shares the desktop definition writer without requiring an accounting year. */
+    public TemplateWorkbookResult importVoucherTemplates(int companyId, List<Template> templates, boolean apply)
+            throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var store = new NormalizedAccountingDefinitions(connection, companyId);
+                    var existing = store.templates().stream().map(Template::name)
+                            .collect(java.util.stream.Collectors.toSet());
+                    var additions = templates.stream().filter(template -> !existing.contains(template.name())).toList();
+                    var names = new java.util.HashSet<String>();
+                    for (var template : additions) {
+                        NormalizedAccountingDefinitions.validateTemplate(template);
+                        if (!names.add(template.name())) {
+                            throw new IllegalArgumentException("Duplicate voucher template in workbook: " + template.name());
+                        }
+                    }
+                    if (apply && !additions.isEmpty()) {
+                        for (var template : additions) store.saveTemplate(null, template);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return new TemplateWorkbookResult(templates.size(), additions.size());
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Voucher templates committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
     private Connection openLease(Selection selection) throws SQLException {
         synchronized (state) {
             requireLease(selection);

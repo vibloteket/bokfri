@@ -6264,23 +6264,25 @@ public class BokfriCli implements Runnable {
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 List<SSVoucherTemplate> templates = new VoucherTemplateSpreadsheetService().read(file);
-                java.util.Set<String> existingNames = runtime.getVoucherTemplates().stream()
-                        .map(SSVoucherTemplate::getDescription).collect(java.util.stream.Collectors.toSet());
-                List<SSVoucherTemplate> additions = templates.stream()
-                        .filter(template -> !existingNames.contains(template.getDescription())).toList();
-                if (apply) {
-                    for (SSVoucherTemplate template : additions) {
-                        runtime.addVoucherTemplate(template);
-                    }
+                int newCount;
+                if (runtime.isNormalized()) {
+                    newCount = runtime.importVoucherTemplates(templates, apply).additions();
+                } else {
+                    var existingNames = runtime.getVoucherTemplates().stream()
+                            .map(SSVoucherTemplate::getDescription).collect(java.util.stream.Collectors.toSet());
+                    var additions = templates.stream()
+                            .filter(template -> !existingNames.contains(template.getDescription())).toList();
+                    if (apply) for (var template : additions) runtime.addVoucherTemplate(template);
+                    newCount = additions.size();
                 }
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("file", file.toAbsolutePath().normalize().toString());
                 result.put("count", templates.size());
-                result.put("newCount", additions.size());
-                result.put("duplicateCount", templates.size() - additions.size());
+                result.put("newCount", newCount);
+                result.put("duplicateCount", templates.size() - newCount);
                 result.put("applied", apply);
                 result.put("companyId", company.getId());
-                root.output(result, apply ? "Imported " + additions.size() + " voucher templates"
+                root.output(result, apply ? "Imported " + newCount + " voucher templates"
                         : "Voucher-template import preview; no changes written");
                 return 0;
             } catch (Exception exception) {

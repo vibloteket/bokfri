@@ -1173,6 +1173,47 @@ class BokfriCliTest {
         JsonNode templateReimportJson = new ObjectMapper().readTree(templateReimport.stdout());
         assertThat(templateReimportJson.path("applied").asBoolean()).isTrue();
         assertThat(templateReimportJson.path("newCount").asInt()).isZero();
+
+    }
+
+    @Test
+    void normalizedVoucherTemplateBatchRollsBackOnLateFailure() throws Exception {
+        Path data = temporaryDirectory.resolve("normalized-template-batch");
+        extractLegacyDatabase(data.resolve("db"));
+        var normalized = execute("--data-dir", data.toString(), "--format", "json", "database", "normalize");
+        assertThat(normalized.exitCode()).as(normalized.stderr()).isZero();
+        var companies = checkedJson(new String[]{"--data-dir", data.toString(), "--format", "json"}, "company", "list");
+        int companyId = companies.required("companies").get(0).required("id").asInt();
+        var template = new se.swedsoft.bookkeeping.data.SSVoucherTemplate();
+        var templateRow = new se.swedsoft.bookkeeping.data.SSVoucherTemplate.SSVoucherTemplateRow();
+        templateRow.setAccountNr(1930);
+        templateRow.setDebet(BigDecimal.ZERO);
+        template.getRows().add(templateRow);
+        String[] companyContext = {"--data-dir", data.toString(), "--company-id", Integer.toString(companyId),
+                "--format", "json"};
+        var workbook = new org.fribok.bookkeeping.service.spreadsheet.VoucherTemplateSpreadsheetService();
+        template.setDescription("CLI batch first");
+        var second = new se.swedsoft.bookkeeping.data.SSVoucherTemplate();
+        second.setDescription("CLI batch second");
+        second.getRows().add(templateRow);
+        var batch = workbook.write(List.of(template, second), temporaryDirectory.resolve("template-batch.xlsx"), false);
+        assertThat(checkedJson(companyContext, "voucher-template", "import", "--file", batch.toString())
+                .required("newCount").asInt()).isEqualTo(2);
+        var dbUrl = "jdbc:hsqldb:file:" + data.resolve("db/JFSDB") + ";ifexists=true;shutdown=true";
+        try (var db = java.sql.DriverManager.getConnection(dbUrl, "sa", ""); var sql = db.createStatement()) {
+            sql.execute("ALTER TABLE voucher_template_row ADD CONSTRAINT late_template CHECK(template_name <> 'CLI batch second')");
+        }
+        assertThat(execute(concat(companyContext, "voucher-template", "import", "--file", batch.toString(), "--apply"))
+                .exitCode()).isNotZero();
+        assertThat(checkedJson(companyContext, "voucher-template", "import", "--file", batch.toString())
+                .required("newCount").asInt()).isEqualTo(2);
+        try (var db = java.sql.DriverManager.getConnection(dbUrl, "sa", ""); var sql = db.createStatement()) {
+            sql.execute("ALTER TABLE voucher_template_row DROP CONSTRAINT late_template");
+        }
+        assertThat(checkedJson(companyContext, "voucher-template", "import", "--file", batch.toString(), "--apply")
+                .required("newCount").asInt()).isEqualTo(2);
+        assertThat(checkedJson(companyContext, "voucher-template", "import", "--file", batch.toString())
+                .required("duplicateCount").asInt()).isEqualTo(2);
     }
 
     @Test
