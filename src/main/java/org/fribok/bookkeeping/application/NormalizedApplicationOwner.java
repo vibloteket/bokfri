@@ -1367,6 +1367,60 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
+        public final class RoundingReview {
+            private final boolean roundingOff;
+            private final boolean editable;
+
+            private RoundingReview(boolean roundingOff, boolean editable) {
+                this.roundingOff = roundingOff;
+                this.editable = editable;
+            }
+            public boolean roundingOff() { return roundingOff; }
+            public boolean editable() { return editable; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public RoundingReview companyRounding() throws SQLException {
+            return readSelection(this::readRounding);
+        }
+
+        public void saveCompanyRounding(RoundingReview review, boolean roundingOff) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            writeSelection(true, connection -> {
+                var current = readRounding(connection);
+                if (current.roundingOff() != review.roundingOff()) throw new SQLException("Rounding changed; reload before saving");
+                if (!review.editable() || !current.editable()) {
+                    throw new SQLException("Rounding cannot change after sales documents or incoming payments exist");
+                }
+                try (var update = connection.prepareStatement("UPDATE company SET rounding_off=? WHERE legacy_id=?")) {
+                    update.setBoolean(1, roundingOff);
+                    update.setInt(2, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
+        private RoundingReview readRounding(Connection connection) throws SQLException {
+            // Existing document totals and balances can still consult the live company flag.
+            try (var query = connection.prepareStatement("""
+                    SELECT c.rounding_off,
+                        NOT EXISTS (SELECT 1 FROM customer_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_credit_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM periodic_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_order WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM tender WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM inpayment WHERE company_id=c.id)
+                    FROM company c WHERE c.legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Selected company no longer exists");
+                    return new RoundingReview(rows.getBoolean(1), rows.getBoolean(2));
+                }
+            }
+        }
+
         public record CompanyRegistration(String residence, boolean taxRegistered) {}
 
         public final class RegistrationReview {
