@@ -99,6 +99,10 @@ Exempel: `bokfri company document-defaults --payment-term 'Net 30' --standard-un
 förhandsgranskar registrerade värden. Lägg till `--commit` för att spara. Ett tomt
 argument rensar motsvarande standardvärde; utelämnade fält och befintliga dokument ändras inte.
 
+`bokfri company vat-rates` visar lagrade momssatser. Förhandsgranska en ändring
+med exempelvis `--first 25` och lägg till `--commit` för att spara. Utelämnade
+satser och befintliga fakturors lagrade momssatser ändras inte.
+
 `bokfri company payment-details` visar betalningsuppgifter för valt företag.
 `--bank`, `--bankgiro`, `--plusgiro`, `--iban` och `--bic` förhandsgranskar
 ändringar. Lägg till `--commit` för att spara; ett tomt värde rensar fältet.
