@@ -1743,6 +1743,75 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        public final class BaseCurrencyReview {
+            private final String current;
+            private final List<String> choices;
+            private final boolean editable;
+
+            private BaseCurrencyReview(String current, List<String> choices, boolean editable) {
+                this.current = current;
+                this.choices = choices;
+                this.editable = editable;
+            }
+
+            public String current() { return current; }
+            public List<String> choices() { return choices; }
+            public boolean editable() { return editable; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public BaseCurrencyReview companyBaseCurrency() throws SQLException {
+            return readSelection(this::readBaseCurrency);
+        }
+
+        private BaseCurrencyReview readBaseCurrency(Connection connection) throws SQLException {
+            yearAccounting(connection, this, company.id());
+            // Every existing amount is left as-is; do not relabel a company that already has financial data.
+            boolean noHistory = readCompanyIdentity(connection).editable();
+            try (var query = connection.prepareStatement("""
+                    SELECT c.currency_code, c.reminder_fee IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM opening_balance b JOIN accounting_year y ON y.id=b.accounting_year_id WHERE y.company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM budget_entry b JOIN accounting_year y ON y.id=b.accounting_year_id WHERE y.company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM posting_period_lock WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM product WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM own_report WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM voucher_template WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM auto_distribution WHERE company_id=c.id)
+                    FROM company c WHERE c.legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Selected company no longer exists");
+                    var choices = new ArrayList<String>();
+                    try (var currencies = connection.prepareStatement("""
+                            SELECT code FROM currency WHERE CHAR_LENGTH(code) BETWEEN 1 AND 16
+                            AND exchange_rate > 0 ORDER BY code
+                            """); var codes = currencies.executeQuery()) {
+                        while (codes.next()) choices.add(codes.getString(1));
+                    }
+                    return new BaseCurrencyReview(row.getString(1), List.copyOf(choices), noHistory && row.getBoolean(2));
+                }
+            }
+        }
+
+        public void saveCompanyBaseCurrency(BaseCurrencyReview review, String code) throws SQLException {
+            if (review == null || review.selection() != this || !review.editable() || !review.choices().contains(code)) {
+                throw new IllegalArgumentException("Select a registered currency for a company without financial data");
+            }
+            writeSelection(true, connection -> {
+                var fresh = readBaseCurrency(connection);
+                if (!fresh.editable() || !Objects.equals(fresh.current(), review.current()) || !fresh.choices().contains(code)) {
+                    throw new IllegalArgumentException("Company currency inputs changed; review again");
+                }
+                try (var update = connection.prepareStatement("UPDATE company SET currency_code=? WHERE legacy_id=?")) {
+                    update.setString(1, code);
+                    update.setInt(2, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
         public final class CompanyLogoReview {
             private final String path;
             private CompanyLogoReview(String path) { this.path = path; }

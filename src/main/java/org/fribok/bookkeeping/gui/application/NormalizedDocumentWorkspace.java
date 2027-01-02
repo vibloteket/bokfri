@@ -80,6 +80,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton companyLogo = new JButton(text("companylogo"));
     private final JButton declaration = new JButton(text("declaration"));
     private final JButton registration = new JButton(text("registration"));
+    private final JButton baseCurrency = new JButton(text("basecurrency"));
     private final JButton rounding = new JButton(text("rounding"));
     private final JButton measurementUnits = new JButton(text("measurementunits"));
     private final JButton paymentDetails = new JButton(text("paymentdetails"));
@@ -264,6 +265,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(registration);
         registration.setName("workspace-company-registration");
         registration.addActionListener(event -> editCompanyRegistration());
+        actions.add(baseCurrency);
+        baseCurrency.setName("workspace-base-currency");
+        baseCurrency.addActionListener(event -> editBaseCurrency());
         actions.add(rounding);
         rounding.setName("workspace-company-rounding");
         rounding.addActionListener(event -> editCompanyRounding());
@@ -1016,6 +1020,25 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editBaseCurrency() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "basecurrencyfailed", lease::companyBaseCurrency, review -> {
+            if (!review.editable()) {
+                status.setText(text("basecurrencylocked"));
+                return;
+            }
+            var picker = new JComboBox<>(review.choices().toArray(String[]::new));
+            picker.setSelectedItem(review.current());
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("basecurrencyhelp"), picker},
+                    baseCurrency.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !available() || selected != lease || !(picker.getSelectedItem() instanceof String code)
+                    || Objects.equals(code, review.current())) return;
+            settingsTask(lease, "basecurrencyfailed", () -> { lease.saveCompanyBaseCurrency(review, code); return code; },
+                    saved -> status.setText(text("basecurrencysaved") + " " + saved));
+        });
+    }
+
     private void editCompanyRounding() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1584,6 +1607,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         registration.setEnabled(companyContact.isEnabled());
         paymentDetails.setEnabled(companyContact.isEnabled());
         measurementUnits.setEnabled(companyContact.isEnabled());
+        baseCurrency.setEnabled(companyContact.isEnabled());
         rounding.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
         defaultAccounts.setEnabled(companyContact.isEnabled());
