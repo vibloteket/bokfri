@@ -1417,9 +1417,21 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return readSelection(connection -> new PaymentDetailsReview(readPaymentDetails(connection)));
         }
 
-        public void saveCompanyPaymentDetails(PaymentDetailsReview review, CompanyPaymentDetails input) throws SQLException {
+        public CompanyPaymentDetails proposeCompanyPaymentDetails(PaymentDetailsReview review, CompanyPaymentDetails input) {
             if (review.selection() != this) throw new IllegalArgumentException("Company selection changed");
             Objects.requireNonNull(input);
+            var old = review.details();
+            return new CompanyPaymentDetails(paymentDetail(old.bank(), input.bank()),
+                    paymentDetail(old.bankgiro(), input.bankgiro()), paymentDetail(old.plusgiro(), input.plusgiro()),
+                    paymentDetail(old.iban(), input.iban()), paymentDetail(old.bic(), input.bic()));
+        }
+
+        private static String paymentDetail(String old, String input) {
+            return Objects.equals(old, input) ? old : companyText(input, 255);
+        }
+
+        public void saveCompanyPaymentDetails(PaymentDetailsReview review, CompanyPaymentDetails input) throws SQLException {
+            var proposed = proposeCompanyPaymentDetails(review, input);
             writeSelection(true, connection -> {
                 yearAccounting(connection, this, company.id());
                 var expected = review.details();
@@ -1430,9 +1442,9 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         AND swift_bic IS NOT DISTINCT FROM CAST(? AS VARCHAR(255))
                         """)) {
                     String[] oldValues = {expected.bank(), expected.bankgiro(), expected.plusgiro(), expected.iban(), expected.bic()};
-                    String[] newValues = {input.bank(), input.bankgiro(), input.plusgiro(), input.iban(), input.bic()};
+                    String[] newValues = {proposed.bank(), proposed.bankgiro(), proposed.plusgiro(), proposed.iban(), proposed.bic()};
                     for (int i = 0; i < oldValues.length; i++) {
-                        update.setString(i + 1, Objects.equals(oldValues[i], newValues[i]) ? oldValues[i] : companyText(newValues[i], 255));
+                        update.setString(i + 1, newValues[i]);
                         update.setString(i + 7, oldValues[i]);
                     }
                     update.setInt(6, company.id());
