@@ -97,8 +97,7 @@ public final class NormalizedAccountingDefinitions {
         var current = templates();
         if (expected != null && !current.contains(expected)) throw stale();
         if (draft != null) {
-            if (draft.name() == null || draft.name().isBlank() || draft.name().length() > 255
-                    || draft.rows().isEmpty()) throw invalid("Ange mallnamn och minst en rad.");
+            validateTemplate(draft);
             if (current.stream().anyMatch(t -> t.name().equals(draft.name()) && !t.equals(expected))) {
                 throw invalid("Mallnamnet används redan.");
             }
@@ -114,6 +113,11 @@ public final class NormalizedAccountingDefinitions {
                     + "(company_id,template_name,row_number,account_number,debit) VALUES(?,?,?,?,?)",
                     draft.name(), row.position(), row.account(), row.debit());
         }
+    }
+
+    public static void validateTemplate(Template draft) {
+        if (draft.name() == null || draft.name().isBlank() || draft.name().length() > 255
+                || draft.rows().isEmpty()) throw invalid("Ange mallnamn och minst en rad.");
     }
 
     /** Inserts, replaces or deletes a distribution without applying it to any voucher. */

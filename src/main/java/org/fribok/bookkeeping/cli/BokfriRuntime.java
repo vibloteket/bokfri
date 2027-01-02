@@ -1069,17 +1069,30 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getVoucherTemplates();
     }
 
-    /**
-     * Adds or replaces a voucher template of the selected company, committing in normalized
-     * mode, mirroring the legacy internal-commit contract of {@code SSDB.addVoucherTemplate}.
-     */
-    public void addVoucherTemplate(se.swedsoft.bookkeeping.data.SSVoucherTemplate template)
-            throws SQLException {
-        if (isNormalized()) {
-            normalizedStore.addVoucherTemplate(template);
-            connection.commit();
-            return;
+    NormalizedApplicationOwner.TemplateWorkbookResult importVoucherTemplates(
+            List<se.swedsoft.bookkeeping.data.SSVoucherTemplate> templates, boolean apply) throws SQLException {
+        var definitions = templates.stream().map(template -> {
+            var rows = new java.util.ArrayList<org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.TemplateRow>();
+            for (var row : template.getRows()) {
+                rows.add(new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.TemplateRow(
+                        rows.size(), row.getAccountNr(), row.getDebet() != null));
+            }
+            var modified = template.getLocalDateTime();
+            return new org.fribok.bookkeeping.dataformat.NormalizedAccountingDefinitions.Template(
+                    template.getDescription(), template.getDescription(), modified == null ? null
+                            : org.fribok.bookkeeping.dataformat.LegacySwedishTimeResolver.resolve(modified).instant()
+                                    .atOffset(java.time.ZoneOffset.UTC), rows);
+        }).toList();
+        try {
+            return applicationOwner.importVoucherTemplates(requireCurrentCompany().getId(), definitions, apply);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("VOUCHER_TEMPLATE_IMPORT_COMMIT_UNKNOWN",
+                    "Voucher template import outcome is unknown; inspect the database before retrying", failure);
         }
+    }
+
+    public void addVoucherTemplate(se.swedsoft.bookkeeping.data.SSVoucherTemplate template) {
         database().addVoucherTemplate(template);
     }
 
