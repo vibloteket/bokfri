@@ -6,7 +6,6 @@ import org.fribok.bookkeeping.service.backup.BackupDetails;
 import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
-import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierCreditCreation;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.dataformat.DataFormatException;
 import org.fribok.bookkeeping.dataformat.DataFormatManager;
@@ -850,32 +849,17 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Plans against the selected normalized company/year and commits only for create. */
     SSSupplierCreditInvoice normalizedSupplierCredit(int invoiceNumber, java.time.LocalDate date,
             java.math.BigDecimal amount, boolean persist) throws SQLException {
-        int company = requireCurrentCompany().getId();
-        var year = normalizedStore().getCurrentYear();
-        if (year == null) throw new SQLException("No selected accounting year");
-        // The CLI has only read selection data so far; start a fresh snapshot for the operation.
-        connection.rollback();
-        connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
-        var matches = supplierInvoiceStore.listSupplierInvoices(company).stream()
-                .filter(item -> Objects.equals(item.document().getNumber(), invoiceNumber)).toList();
-        if (matches.isEmpty()) {
-            throw new CliException("SUPPLIER_INVOICE_NOT_FOUND", "No supplier invoice has number " + invoiceNumber);
-        }
-        if (matches.size() != 1) throw new IllegalArgumentException("Original supplier invoice number is ambiguous");
-        var service = new NormalizedSupplierCreditCreation(connection, Clock.systemUTC());
-        var plan = service.plan(company, year.getId(), matches.getFirst().id(), date, amount);
-        if (!persist) {
-            connection.rollback();
-            return plan.credit();
-        }
-        var saved = service.create(plan);
+        var selection = selectApplicationYear();
+        var review = selection.previewSupplierCreditByNumber(invoiceNumber, date, amount)
+                .orElseThrow(() -> new CliException("SUPPLIER_INVOICE_NOT_FOUND", "No supplier invoice has number " + invoiceNumber));
+        if (!persist) return review.credit();
         try {
-            connection.commit();
+            return selection.createSupplierCredit(review);
         } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
             throw new CliException("SUPPLIER_CREDIT_COMMIT_UNKNOWN",
                     "Supplier credit commit outcome is unknown; inspect the database before retrying", failure);
         }
-        return saved.credit();
     }
 
     /** Returns the next supplier credit invoice number in legacy storage. */
