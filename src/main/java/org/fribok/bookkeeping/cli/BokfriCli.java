@@ -3659,7 +3659,8 @@ public class BokfriCli implements Runnable {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 if (!runtime.isNormalized()) runtime.database().init(false);
-                var normalizedPlan = runtime.isNormalized() ? runtime.planSupplierJournal(false, from, to) : null;
+                var review = runtime.isNormalized() ? runtime.planSupplierJournal(false, from, to) : null;
+                var normalizedPlan = review == null ? null : review.plan();
                 SupplierInvoiceJournalPlan plan = normalizedPlan == null
                         ? planSupplierInvoiceJournal(runtime, from, to) : normalizedPlan.invoicePlan();
                 if (plan.invoices().isEmpty()) throw new CliException("SUPPLIER_INVOICE_JOURNAL_EMPTY",
@@ -3677,7 +3678,7 @@ public class BokfriCli implements Runnable {
                 }
                 if (commit) {
                     if (normalizedPlan != null) {
-                        result.put("voucherNumber", runtime.commitSupplierJournal(normalizedPlan).voucherNumber());
+                        result.put("voucherNumber", runtime.commitSupplierJournal(review).voucherNumber());
                     } else {
                         for (SSSupplierInvoice invoice : plan.invoices()) {
                             if (invoice.isEntered()) throw new CliException("SUPPLIER_INVOICE_JOURNAL_INVALID",
@@ -3891,7 +3892,8 @@ public class BokfriCli implements Runnable {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 if (!runtime.isNormalized()) runtime.database().init(false);
-                var normalizedPlan = runtime.isNormalized() ? runtime.planSupplierJournal(true, from, to) : null;
+                var review = runtime.isNormalized() ? runtime.planSupplierJournal(true, from, to) : null;
+                var normalizedPlan = review == null ? null : review.plan();
                 SupplierCreditInvoiceJournalPlan plan = normalizedPlan == null
                         ? planSupplierCreditInvoiceJournal(runtime, from, to) : normalizedPlan.creditPlan();
                 if (plan.invoices().isEmpty()) throw new CliException("SUPPLIER_CREDIT_INVOICE_JOURNAL_EMPTY",
@@ -3915,7 +3917,7 @@ public class BokfriCli implements Runnable {
                 }
                 if (commit) {
                     if (normalizedPlan != null) {
-                        result.put("voucherNumber", runtime.commitSupplierJournal(normalizedPlan).voucherNumber());
+                        result.put("voucherNumber", runtime.commitSupplierJournal(review).voucherNumber());
                     } else {
                         for (SSSupplierCreditInvoice invoice : plan.invoices()) {
                             if (invoice.isEntered()) throw new CliException("SUPPLIER_CREDIT_INVOICE_JOURNAL_INVALID",

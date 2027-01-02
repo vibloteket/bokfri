@@ -53,6 +53,7 @@ import org.fribok.bookkeeping.service.backup.LiveDatabaseBackupService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerJournalService;
 import org.fribok.bookkeeping.service.invoice.NormalizedCustomerInvoiceCreation;
 import org.fribok.bookkeeping.service.invoice.NormalizedPeriodicInvoiceGeneration;
+import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierJournalService;
 import org.fribok.bookkeeping.service.supplierinvoice.NormalizedSupplierInvoiceCreation;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentJournalService;
 import org.fribok.bookkeeping.service.payment.NormalizedPaymentRegistrationService;
@@ -842,6 +843,38 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 }
                 review.consumed = true;
                 return writeSelection(true, connection -> new NormalizedCustomerJournalService(connection, clock)
+                        .post(review.plan));
+            }
+        }
+
+        /** One reviewed supplier journal, valid only for the lease that prepared it. */
+        public final class SupplierJournalReview {
+            private final NormalizedSupplierJournalService.Plan plan;
+            private boolean consumed;
+
+            private SupplierJournalReview(NormalizedSupplierJournalService.Plan plan) { this.plan = plan; }
+            private Selection selection() { return Selection.this; }
+            public NormalizedSupplierJournalService.Plan plan() { return plan; }
+        }
+
+        public SupplierJournalReview previewSupplierJournal(boolean credit, LocalDate from, LocalDate to)
+                throws SQLException {
+            return readSelection(connection -> {
+                var service = new NormalizedSupplierJournalService(connection, clock);
+                return new SupplierJournalReview(credit ? service.planCredits(company.id(), year.id(), from, to)
+                        : service.planInvoices(company.id(), year.id(), from, to));
+            });
+        }
+
+        public NormalizedSupplierJournalService.Posted postSupplierJournal(SupplierJournalReview review)
+                throws SQLException {
+            synchronized (gate) {
+                requireLease(this);
+                if (review == null || review.selection() != this || review.consumed) {
+                    throw new SQLException("Supplier journal requires a fresh review for this selection");
+                }
+                review.consumed = true;
+                return writeSelection(true, connection -> new NormalizedSupplierJournalService(connection, clock)
                         .post(review.plan));
             }
         }

@@ -643,36 +643,24 @@ public final class BokfriRuntime implements AutoCloseable {
         return journalSelection.postCustomerJournal(review);
     }
 
-    /** Plans a normalized supplier journal without legacy globals or SQL writes. */
-    public NormalizedSupplierJournalService.Plan planSupplierJournal(
+    /** Plans a supplier journal via the format-3 application owner. */
+    NormalizedApplicationOwner.Selection.SupplierJournalReview planSupplierJournal(
             boolean credit, java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
-        SSNewCompany company = requireCurrentCompany();
-        SSNewAccountingYear year = normalizedStore().getCurrentYear();
+        var company = requireCurrentCompany();
+        var year = normalizedStore().getCurrentYear();
         if (year == null) throw new SQLException("No selected accounting year");
-        var service = new NormalizedSupplierJournalService(
-                connection, Clock.systemUTC());
-        return credit ? service.planCredits(company.getId(), year.getId(), from, to)
-                : service.planInvoices(company.getId(), year.getId(), from, to);
+        journalSelection = journalOwner.select(company.getId(), year.getId());
+        return journalSelection.previewSupplierJournal(credit, from, to);
     }
 
-    /** Posts and commits a validated normalized supplier journal as one application operation. */
-    public NormalizedSupplierJournalService.Posted commitSupplierJournal(
-            NormalizedSupplierJournalService.Plan plan) throws SQLException {
-        if (plan.companyId() != requireCurrentCompany().getId()
-                || normalizedStore().getCurrentYear() == null
-                || plan.yearId() != normalizedStore().getCurrentYear().getId()) {
-            throw new SQLException("Journal plan does not match current selection");
+    NormalizedSupplierJournalService.Posted commitSupplierJournal(
+            NormalizedApplicationOwner.Selection.SupplierJournalReview review) throws SQLException {
+        var year = normalizedStore().getCurrentYear();
+        if (journalSelection == null || journalSelection.company().id() != requireCurrentCompany().getId()
+                || year == null || journalSelection.year().id() != year.getId()) {
+            throw new SQLException("Journal review does not match current selection");
         }
-        var posted = new NormalizedSupplierJournalService(
-                connection, Clock.systemUTC()).post(plan);
-        try {
-            connection.commit();
-        } catch (SQLException failure) {
-            try { connection.rollback(); }
-            catch (SQLException rollback) { failure.addSuppressed(rollback); }
-            throw failure;
-        }
-        return posted;
+        return journalSelection.postSupplierJournal(review);
     }
 
     /** Marks an invoice as booked and stores its voucher snapshot in the active storage. */
