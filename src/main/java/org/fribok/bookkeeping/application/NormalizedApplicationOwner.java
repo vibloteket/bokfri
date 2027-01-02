@@ -3859,6 +3859,41 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    public static final class DuplicateAccountPlanException extends SQLException {
+        private DuplicateAccountPlanException(String name) {
+            super("An account plan named '" + name + "' already exists");
+        }
+    }
+
+    /** Appends a detached global template without selecting or editing an accounting year. */
+    public int importAccountPlan(se.swedsoft.bookkeeping.data.SSAccountPlan plan) throws SQLException {
+        var copy = new se.swedsoft.bookkeeping.data.SSAccountPlan(plan);
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var catalog = new NormalizedAccountPlanCatalogStore(connection);
+                    if (catalog.getAccountPlans().stream().anyMatch(existing -> Objects.equals(existing.getName(), copy.getName()))) {
+                        throw new DuplicateAccountPlanException(copy.getName());
+                    }
+                    catalog.addAccountPlan(copy);
+                    connection.commit();
+                    committed = true;
+                    return copy.getId();
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Account plan imported but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
     public record TemplateWorkbookResult(int count, int additions) {}
 
     /** Shares the desktop definition writer without requiring an accounting year. */
