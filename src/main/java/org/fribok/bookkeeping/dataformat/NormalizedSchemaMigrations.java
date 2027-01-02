@@ -36,7 +36,8 @@ public final class NormalizedSchemaMigrations {
             "/db/normalized/V28__link_payment_journals.sql",
             "/db/normalized/V29__approve_vat_history_claims.sql",
             "/db/normalized/V30__lock_posting_periods.sql",
-            "/db/normalized/V31__record_vat_settlements.sql");
+            "/db/normalized/V31__record_vat_settlements.sql",
+            "/db/normalized/V32__preserve_voucher_template_nanoseconds.sql");
 
     private NormalizedSchemaMigrations() {}
 
