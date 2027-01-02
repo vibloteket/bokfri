@@ -93,6 +93,36 @@ class NormalizedAccountingStoreTest {
     }
 
     @Test
+    void hydratesDeliveryDefaultsOnlyForTheirCompany() throws Exception {
+        try (Connection connection = connection();
+             NormalizedAccountingStore store = store(connection)) {
+            migrate(connection);
+            for (int id : new int[] {5, 6}) {
+                var company = new SSNewCompany();
+                company.setId(id);
+                company.setName("Company " + id);
+                store.addCompany(company);
+            }
+            try (var sql = connection.createStatement()) {
+                sql.executeUpdate("INSERT INTO delivery_term VALUES ('DAP', 'Delivered at place')");
+                sql.executeUpdate("INSERT INTO delivery_way VALUES ('Post', 'Postal delivery')");
+                sql.executeUpdate("UPDATE company SET delivery_term_name='DAP', delivery_way_name='Post', "
+                        + "estimated_delivery='Two days' WHERE legacy_id=5");
+            }
+            var companies = store.getCompanies();
+            var selected = companies.getFirst();
+            assertThat(selected.getDeliveryTerm().getName()).isEqualTo("DAP");
+            assertThat(selected.getDeliveryTerm().getDescription()).isEqualTo("Delivered at place");
+            assertThat(selected.getDeliveryWay().getName()).isEqualTo("Post");
+            assertThat(selected.getDeliveryWay().getDescription()).isEqualTo("Postal delivery");
+            assertThat(selected.getEstimatedDelivery()).isEqualTo("Two days");
+            assertThat(companies.getLast().getDeliveryTerm()).isNull();
+            assertThat(companies.getLast().getDeliveryWay()).isNull();
+            assertThat(companies.getLast().getEstimatedDelivery()).isNull();
+        }
+    }
+
+    @Test
     void readsAllSalesReportCompanyFieldsAndCompletePostalAddress() throws Exception {
         try (Connection connection = connection();
              NormalizedAccountingStore store = store(connection)) {
