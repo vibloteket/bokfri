@@ -71,13 +71,27 @@ public final class NormalizedRegisterSpreadsheet {
         if (register == Register.CUSTOMERS) {
             return previewCustomers(new CustomerSpreadsheetService().readForNormalizedImport(input));
         }
+        return previewArticles(input, false).review();
+    }
+
+    public record ArticleWorkbook(Review review, int duplicateCount) {}
+
+    public ArticleWorkbook previewArticles(Path input, boolean skipExisting) throws IOException, SQLException {
         var selected = selectedCompany();
         var units = registers.getUnits();
-        return review(register, new ProductSpreadsheetService().readForNormalizedImport(input, selected, units),
+        var rows = new ProductSpreadsheetService().readForNormalizedImport(input, selected, units);
+        var additions = rows;
+        if (skipExisting) {
+            var existing = registers.getProducts(company).stream().map(se.swedsoft.bookkeeping.data.SSProduct::getNumber)
+                    .collect(java.util.stream.Collectors.toSet());
+            additions = rows.stream().filter(row -> row.error() != null || !existing.contains(row.number())).toList();
+        }
+        var review = review(Register.ARTICLES, additions,
                 settings(selected, units), article -> (target, write) -> {
                     if (write) target.registers.addProduct(target.company, article);
                     else target.registers.validateImportedArticle(target.company, article);
                 });
+        return new ArticleWorkbook(review, rows.size() - additions.size());
     }
 
     public Review previewCustomers(List<SpreadsheetRow<SSCustomer>> rows) throws SQLException {

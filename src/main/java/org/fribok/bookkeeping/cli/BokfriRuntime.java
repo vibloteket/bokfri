@@ -694,6 +694,21 @@ public final class BokfriRuntime implements AutoCloseable {
         return invoice.generateVoucher();
     }
 
+    NormalizedApplicationOwner.Selection.ArticleImportPreview previewArticleImport(Path file)
+            throws IOException, SQLException {
+        return selectApplicationYear().previewArticleImport(file);
+    }
+
+    int applyArticleImport(NormalizedApplicationOwner.Selection.ArticleImportPreview preview) throws SQLException {
+        try {
+            return requireApplicationYear().applyRegisterImport(preview.token());
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("PRODUCT_IMPORT_COMMIT_UNKNOWN",
+                    "Product import outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
     NormalizedApplicationOwner.PaymentRegistrationPreview planPaymentRegistration(
             NormalizedPaymentRegistrationService.NumberedDraft draft) throws SQLException {
         return selectApplicationYear().previewPaymentByNumber(draft);
