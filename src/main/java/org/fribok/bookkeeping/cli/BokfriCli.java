@@ -727,6 +727,7 @@ public class BokfriCli implements Runnable {
                     CompanyCreate::definition,
                     CompanyInputVat::definition,
                     CompanyVatPeriod::definition,
+                    CompanyVatRates::definition,
                     CompanyRegistration::definition,
                     CompanyDocumentDefaults::definition,
                     CompanyPaymentDetails::definition,
@@ -905,6 +906,62 @@ public class BokfriCli implements Runnable {
                 return 0;
             } catch (IllegalArgumentException failure) {
                 throw new CliException("COMPANY_PAYMENT_DETAILS_INVALID", failure.getMessage(), failure);
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
+        }
+    }
+
+    static class CompanyVatRates implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("vat-rates", "Show or preview format 3 company VAT rates",
+                    CompanyVatRates::new, CompanyVatRates::bindArguments);
+        }
+
+        CompanyCommand command;
+        String first, second, third;
+        boolean commit;
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext context) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--first", "percent", STRING, value -> first = value, "First VAT percentage");
+            args.option("--second", "percent", STRING, value -> second = value, "Second VAT percentage");
+            args.option("--third", "percent", STRING, value -> third = value, "Third VAT percentage");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed rates");
+        }
+
+        private static BigDecimal value(String supplied, BigDecimal old) {
+            return supplied == null ? old : new BigDecimal(supplied);
+        }
+
+        @Override public Integer call() {
+            boolean proposed = first != null || second != null || third != null;
+            if (commit && !proposed) {
+                throw new CliException("COMPANY_VAT_RATES_INVALID", "Provide at least one VAT rate with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyVatRates();
+                var old = review.rates();
+                var next = proposed ? selection.proposeCompanyVatRates(review,
+                        new org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection.CompanyVatRates(
+                                value(first, old.first()), value(second, old.second()), value(third, old.third()))) : null;
+                if (commit) selection.saveCompanyVatRates(review, next);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("current", old);
+                result.put("proposed", next);
+                result.put("committed", commit);
+                root.output(result, "Company VAT rates: " + old + (next == null ? ""
+                        : " → " + next + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (NumberFormatException failure) {
+                throw new CliException("COMPANY_VAT_RATES_INVALID", "VAT rates must be decimal percentages", failure);
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_VAT_RATES_INVALID", failure.getMessage(), failure);
             } catch (Exception failure) {
                 throw databaseFailure(failure);
             }

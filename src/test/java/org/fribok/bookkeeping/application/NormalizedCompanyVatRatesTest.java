@@ -78,4 +78,38 @@ class NormalizedCompanyVatRatesTest {
             assertEquals(0, BigDecimal.valueOf(12).compareTo(created.getStoredTaxRates().get(1)));
         }
     }
+
+    @Test
+    void cliPreviewsExactRatesAndPreservesOmittedValues(@TempDir Path temp) throws Exception {
+        String url = "jdbc:hsqldb:file:" + java.nio.file.Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url);
+                var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            var before = cli(temp, 0).required("current");
+            var preview = cli(temp, 0, "--first", "17.125");
+            assertEquals(0, new BigDecimal("17.125").compareTo(preview.at("/proposed/first").decimalValue()));
+            assertFalse(preview.required("committed").asBoolean());
+            assertEquals("COMPANY_VAT_RATES_INVALID", cli(temp, 1, "--second", "100.001").at("/error/code").asText());
+            assertEquals(before, cli(temp, 0).required("current"));
+            assertTrue(cli(temp, 0, "--first", "17.125", "--commit").required("committed").asBoolean());
+            var after = cli(temp, 0).required("current");
+            assertEquals(0, new BigDecimal("17.125").compareTo(after.required("first").decimalValue()));
+            assertEquals(before.required("second"), after.required("second"));
+            assertEquals(before.required("third"), after.required("third"));
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode cli(Path data, int expected, String... options)
+            throws Exception {
+        var args = new java.util.ArrayList<>(List.of("--config", data.resolve("cli.yaml").toString(),
+                "--data-dir", data.toString(), "--company-id", "71", "--year-id", "11", "--format", "json",
+                "company", "vat-rates"));
+        args.addAll(List.of(options));
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args.toArray(String[]::new),
+                new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
 }

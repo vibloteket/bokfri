@@ -1607,7 +1607,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
-        public void saveCompanyVatRates(VatRatesReview review, CompanyVatRates rates) throws SQLException {
+        public CompanyVatRates proposeCompanyVatRates(VatRatesReview review, CompanyVatRates rates) {
             if (review == null || review.selection() != this || rates == null) {
                 throw new IllegalArgumentException("Company selection changed");
             }
@@ -1623,6 +1623,14 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 }
                 proposed[i] = value.stripTrailingZeros();
             }
+            return new CompanyVatRates(proposed[0], proposed[1], proposed[2]);
+        }
+
+        public void saveCompanyVatRates(VatRatesReview review, CompanyVatRates rates) throws SQLException {
+            var next = proposeCompanyVatRates(review, rates);
+            var old = review.rates();
+            var proposed = new BigDecimal[] {next.first(), next.second(), next.third()};
+            var previous = new BigDecimal[] {old.first(), old.second(), old.third()};
             writeSelection(true, connection -> {
                 try (var update = connection.prepareStatement("""
                         UPDATE company SET tax_rate_1=?, tax_rate_2=?, tax_rate_3=? WHERE legacy_id=?
