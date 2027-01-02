@@ -2263,6 +2263,39 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        public final class SequenceReview {
+            private final DocumentSequence sequence;
+            private final int floor;
+            private SequenceReview(DocumentSequence sequence, int floor) {
+                this.sequence = sequence;
+                this.floor = floor;
+            }
+            public int floor() { return floor; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public SequenceReview documentSequence(DocumentSequence sequence) throws SQLException {
+            return readSelection(connection -> {
+                yearAccounting(connection, this, company.id());
+                return new SequenceReview(sequence, sequence.floor(connection, company.id()));
+            });
+        }
+
+        /** Raises the effective floor without reusing reserved numbers or altering existing documents. */
+        public void raiseDocumentSequence(SequenceReview review, int floor) throws SQLException {
+            if (review == null || review.selection() != this || floor <= review.floor() || floor == Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("Choose a higher numbering floor below the integer limit");
+            }
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                if (review.sequence.floor(connection, company.id()) != review.floor()) {
+                    throw new IllegalArgumentException("Numbering floor changed; review again");
+                }
+                review.sequence.raise(connection, company.id(), floor);
+                return null;
+            });
+        }
+
         /** Payment defaults apply to new documents; existing payment snapshots are untouched. */
         public final class PaymentAccountReview {
             private final Integer incoming;
@@ -3995,6 +4028,34 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         requireAvailable();
         if (current != selection || !selection.isActive()) {
             throw new SQLException("Application selection was replaced or closed");
+        }
+    }
+
+    /** Detached article register and optional stock captured in one company-scoped transaction. */
+    public record ProductExport(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            List<se.swedsoft.bookkeeping.data.SSProduct> products, se.swedsoft.bookkeeping.data.SSStock stock) {}
+
+    public ProductExport productExport(int companyId, boolean includeStock) throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            try (var connection = openValidated()) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var company = new NormalizedAccountingStore(connection, clock).getCompanies().stream()
+                            .filter(candidate -> candidate.getId() == companyId).findFirst()
+                            .orElseThrow(() -> new SelectionNotFoundException(true, "Selected company no longer exists"));
+                    var products = new NormalizedRegisterStore(connection).getProducts(companyId).stream()
+                            .sorted(java.util.Comparator.comparing(se.swedsoft.bookkeeping.data.SSProduct::getNumber,
+                                    java.util.Comparator.nullsLast(String::compareTo))).toList();
+                    var stock = includeStock ? new NormalizedStockStore(connection).read(companyId, products) : null;
+                    connection.rollback();
+                    return new ProductExport(company, products, stock);
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            }
         }
     }
 

@@ -3503,19 +3503,19 @@ public class BokfriCli implements Runnable {
             ResolvedContext context = root.resolveContext(true, false);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
-                List<SSProduct> listedProducts = runtime.isNormalized()
-                        ? runtime.getProducts().stream()
-                                .sorted(Comparator.comparing(SSProduct::getNumber,
-                                        Comparator.nullsLast(String::compareTo))).toList()
-                        : new ProductService(runtime.database()).list();
+                var snapshot = runtime.isNormalized() ? runtime.productExport(output != null) : null;
+                if (snapshot != null) company = snapshot.company();
+                var renderedCompany = snapshot == null ? null : snapshot.company();
+                List<SSProduct> listedProducts = snapshot == null
+                        ? new ProductService(runtime.database()).list() : snapshot.products();
                 List<Map<String, Object>> products = listedProducts.stream()
-                        .map(product -> productDetails(product, runtime.isNormalized() ? company : null)).toList();
+                        .map(product -> productDetails(product, renderedCompany)).toList();
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("selection", selectedCompanyContext(context, company));
                 result.put("count", products.size()); result.put("products", products);
                 if (output != null) {
                     SSProductListPrinter printer = runtime.isNormalized()
-                            ? new SSProductListPrinter(company, listedProducts, runtime.normalizedStock(listedProducts))
+                            ? new SSProductListPrinter(company, listedProducts, snapshot.stock())
                             : new SSProductListPrinter(new java.util.ArrayList<>(listedProducts));
                     addPdf(result, exportPdf(printer, output, overwrite));
                 }
@@ -3551,12 +3551,12 @@ public class BokfriCli implements Runnable {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 if (!runtime.isNormalized()) runtime.database().init(false);
-                List<SSProduct> products = runtime.isNormalized()
-                        ? runtime.getProducts().stream().sorted(Comparator.comparing(SSProduct::getNumber,
-                                Comparator.nullsLast(String::compareTo))).toList()
-                        : new ProductService(runtime.database()).list();
-                se.swedsoft.bookkeeping.data.SSStock stock = runtime.isNormalized()
-                        ? runtime.normalizedStock(products) : new se.swedsoft.bookkeeping.data.SSStock(true);
+                var snapshot = runtime.isNormalized() ? runtime.productExport(true) : null;
+                if (snapshot != null) company = snapshot.company();
+                List<SSProduct> products = snapshot == null
+                        ? new ProductService(runtime.database()).list() : snapshot.products();
+                se.swedsoft.bookkeeping.data.SSStock stock = snapshot == null
+                        ? new se.swedsoft.bookkeeping.data.SSStock(true) : snapshot.stock();
                 java.nio.file.Path exported = new ProductSpreadsheetService().write(products,
                         stock, company, output, overwrite);
                 Map<String, Object> result = new LinkedHashMap<>();

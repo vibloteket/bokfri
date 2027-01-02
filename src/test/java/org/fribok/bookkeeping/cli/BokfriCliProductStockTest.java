@@ -129,7 +129,7 @@ class BokfriCliProductStockTest {
         new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
         try (BokfriRuntime runtime = BokfriRuntime.open(data)) {
             runtime.selectCompany(companyId);
-            assertThatThrownBy(() -> runtime.normalizedStock(runtime.getProducts()))
+            assertThatThrownBy(() -> runtime.productExport(true))
                     .isInstanceOf(ArithmeticException.class);
         }
     }
