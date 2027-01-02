@@ -5010,7 +5010,7 @@ public class BokfriCli implements Runnable {
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 if (runtime.isNormalized()) {
                     var token = runtime.planPaymentJournal(NormalizedPaymentJournalService.Direction.IN, from, to);
-                    var preview = token.preview();
+                    var preview = token.journal();
                     var result = normalizedPaymentJournalDetails(preview, "inpayment");
                     result.put("committed", commit);
                     result.put("selection", selectedContext(context, company, year));
@@ -5298,7 +5298,7 @@ public class BokfriCli implements Runnable {
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 if (runtime.isNormalized()) {
                     var token = runtime.planPaymentJournal(NormalizedPaymentJournalService.Direction.OUT, from, to);
-                    var preview = token.preview();
+                    var preview = token.journal();
                     var result = normalizedPaymentJournalDetails(preview, "outpayment");
                     result.put("committed", commit);
                     result.put("selection", selectedContext(context, company, year));
