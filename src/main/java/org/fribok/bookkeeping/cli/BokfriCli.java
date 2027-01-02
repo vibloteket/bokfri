@@ -4107,7 +4107,8 @@ public class BokfriCli implements Runnable {
                 if (!runtime.isNormalized()) {
                     runtime.database().init(false);
                 }
-                var normalizedPlan = runtime.isNormalized() ? runtime.planCustomerJournal(false, from, to) : null;
+                var review = runtime.isNormalized() ? runtime.planCustomerJournal(false, from, to) : null;
+                var normalizedPlan = review == null ? null : review.plan();
                 InvoiceJournalPlan plan = normalizedPlan == null
                         ? planInvoiceJournal(runtime, company, from, to) : normalizedPlan.invoicePlan();
                 if (plan.invoices().isEmpty()) {
@@ -4127,7 +4128,7 @@ public class BokfriCli implements Runnable {
                 }
                 if (commit) {
                     if (normalizedPlan != null) {
-                        var posted = runtime.commitCustomerJournal(normalizedPlan);
+                        var posted = runtime.commitCustomerJournal(review);
                         result.put("voucherNumber", posted.voucherNumber());
                     } else {
                         for (SSInvoice invoice : plan.invoices()) {
@@ -4722,7 +4723,8 @@ public class BokfriCli implements Runnable {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
                 SSNewAccountingYear year = runtime.selectYear(company, context.yearId());
                 if (!runtime.isNormalized()) runtime.database().init(false);
-                var normalizedPlan = runtime.isNormalized() ? runtime.planCustomerJournal(true, from, to) : null;
+                var review = runtime.isNormalized() ? runtime.planCustomerJournal(true, from, to) : null;
+                var normalizedPlan = review == null ? null : review.plan();
                 CreditInvoiceJournalPlan plan = normalizedPlan == null
                         ? planCreditInvoiceJournal(runtime, from, to) : normalizedPlan.creditPlan();
                 Map<String, Object> result = new LinkedHashMap<>();
@@ -4745,7 +4747,7 @@ public class BokfriCli implements Runnable {
                 }
                 if (commit) {
                     if (normalizedPlan != null) {
-                        var posted = runtime.commitCustomerJournal(normalizedPlan);
+                        var posted = runtime.commitCustomerJournal(review);
                         result.put("voucherNumber", posted.voucherNumber());
                     } else {
                         for (SSCreditInvoice invoice : plan.invoices()) {
