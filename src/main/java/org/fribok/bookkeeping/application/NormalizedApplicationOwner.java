@@ -2327,6 +2327,65 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        /** One company default and its eligible accounts, bound to the reviewed selection. */
+        public final class DefaultAccountReview {
+            private final SSDefaultAccount role;
+            private final Integer current;
+            private final List<NormalizedAccountMaintenance.Account> accounts;
+
+            private DefaultAccountReview(SSDefaultAccount role, Integer current,
+                    List<NormalizedAccountMaintenance.Account> accounts) {
+                this.role = role;
+                this.current = current;
+                this.accounts = accounts;
+            }
+
+            public Integer current() { return current; }
+            public List<NormalizedAccountMaintenance.Account> accounts() { return accounts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public DefaultAccountReview companyDefaultAccount(SSDefaultAccount role) throws SQLException {
+            Objects.requireNonNull(role);
+            return readSelection(connection -> readCompanyDefaultAccount(connection, role));
+        }
+
+        private DefaultAccountReview readCompanyDefaultAccount(Connection connection, SSDefaultAccount role)
+                throws SQLException {
+            var accounting = sieAccounting(connection);
+            var fiscalYear = accounting.getCurrentYear();
+            var eligible = accounting.getAccounts(fiscalYear).stream().filter(account -> switch (role) {
+                case CustomerClaim, SupplierDebt, Cash, InPayment, OutPayment, IncommingTax, Tax1, Tax2, Tax3 ->
+                    se.swedsoft.bookkeeping.calc.math.SSAccountMath.isBalanceAccount(account, fiscalYear);
+                default -> se.swedsoft.bookkeeping.calc.math.SSAccountMath.isResultAccount(account, fiscalYear);
+            }).map(account -> account.getNumber()).collect(java.util.stream.Collectors.toSet());
+            var choices = new NormalizedAccountMaintenance(connection, company.id(), year.id()).list().stream()
+                    .filter(a -> a.active() && !a.projectRequired() && !a.unitRequired() && eligible.contains(a.number()))
+                    .filter(a -> switch (role) {
+                        case IncommingTax -> "I".equals(a.vat());
+                        case Tax1 -> "U1".equals(a.vat());
+                        case Tax2 -> "U2".equals(a.vat());
+                        case Tax3 -> "U3".equals(a.vat());
+                        default -> true;
+                    }).toList();
+            return new DefaultAccountReview(role, accounting.getCurrentCompany().getDefaultAccount(role), choices);
+        }
+
+        public void saveReviewedDefaultAccount(DefaultAccountReview review, int number) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("Account review belongs to another selection");
+            }
+            writeSelection(true, connection -> {
+                var fresh = readCompanyDefaultAccount(connection, review.role);
+                if (!Objects.equals(review.current(), fresh.current()) || !review.accounts().equals(fresh.accounts())
+                        || fresh.accounts().stream().noneMatch(a -> a.number() == number)) {
+                    throw new IllegalArgumentException("Account is ineligible or the review changed");
+                }
+                if (!Objects.equals(fresh.current(), number)) saveCompanyDefaultAccount(connection, review.role, number);
+                return null;
+            });
+        }
+
         private void saveCompanyDefaultAccount(Connection connection, SSDefaultAccount type, int number)
                 throws SQLException {
             try (var sql = connection.prepareStatement("""

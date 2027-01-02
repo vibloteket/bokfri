@@ -70,6 +70,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton paymentDefaults = new JButton(text("paymentdefaults"));
     private final JButton vatRates = new JButton(text("vatrates"));
     private final JButton vatPeriod = new JButton(text("vatperiod"));
+    private final JButton defaultAccounts = new JButton(text("defaultaccounts"));
     private final JButton paymentAccounts = new JButton(text("paymentaccounts"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
@@ -269,6 +270,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(standardText);
         standardText.setName("workspace-standard-text");
         standardText.addActionListener(event -> editStandardText());
+        actions.add(defaultAccounts);
+        defaultAccounts.setName("workspace-default-accounts");
+        defaultAccounts.addActionListener(event -> editDefaultAccount());
         actions.add(paymentAccounts);
         paymentAccounts.setName("workspace-payment-accounts");
         paymentAccounts.addActionListener(event -> editPaymentAccounts());
@@ -790,6 +794,34 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 controls();
             }
         }.execute();
+    }
+
+    private void editDefaultAccount() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        var roles = se.swedsoft.bookkeeping.data.common.SSDefaultAccount.values();
+        var labels = java.util.Arrays.stream(roles).map(role -> SSBundle.getBundle().getString(
+                "companyframe.defaultaccount." + role.name().toLowerCase(java.util.Locale.ROOT))).toArray(String[]::new);
+        var picker = new JComboBox<>(labels);
+        if (javax.swing.JOptionPane.showConfirmDialog(this, picker, text("defaultaccounts"),
+                javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                || !available() || selected != lease) return;
+        int index = picker.getSelectedIndex();
+        settingsTask(lease, "inputvatfailed", () -> lease.companyDefaultAccount(roles[index]), review -> {
+            var choices = review.accounts().stream().map(a -> a.number()).toArray(Integer[]::new);
+            if (choices.length == 0) {
+                status.setText(text("defaultaccountsnone"));
+                return;
+            }
+            var accounts = new JComboBox<>(choices);
+            accounts.setSelectedIndex(-1);
+            if (javax.swing.JOptionPane.showConfirmDialog(this,
+                    new Object[] {text("inputvatcurrent") + " " + review.current(), text("inputvatnew"), accounts},
+                    labels[index], javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !(accounts.getSelectedItem() instanceof Integer number) || !available() || selected != lease) return;
+            settingsTask(lease, "inputvatfailed", () -> { lease.saveReviewedDefaultAccount(review, number); return number; },
+                    saved -> status.setText(text("inputvatsaved") + " " + saved));
+        });
     }
 
     private void editPaymentAccounts() {
@@ -1499,6 +1531,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         measurementUnits.setEnabled(companyContact.isEnabled());
         rounding.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
+        defaultAccounts.setEnabled(companyContact.isEnabled());
         paymentAccounts.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
         deliveryDefaults.setEnabled(companyContact.isEnabled());
