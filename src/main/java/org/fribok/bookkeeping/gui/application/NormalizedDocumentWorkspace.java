@@ -77,6 +77,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton companyIdentity = new JButton(text("companyidentity"));
+    private final JButton companyLogo = new JButton(text("companylogo"));
     private final JButton declaration = new JButton(text("declaration"));
     private final JButton registration = new JButton(text("registration"));
     private final JButton rounding = new JButton(text("rounding"));
@@ -254,6 +255,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(companyIdentity);
         companyIdentity.setName("workspace-company-identity");
         companyIdentity.addActionListener(event -> editCompanyIdentity());
+        actions.add(companyLogo);
+        companyLogo.setName("workspace-company-logo");
+        companyLogo.addActionListener(event -> editCompanyLogo());
         actions.add(declaration);
         declaration.setName("workspace-company-declaration");
         declaration.addActionListener(event -> editCompanyDeclaration());
@@ -931,6 +935,30 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyLogo() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "companylogofailed", lease::companyLogo, review -> {
+            var field = new javax.swing.JTextField(review.path(), 36);
+            var browse = new JButton(text("companylogobrowse"));
+            browse.addActionListener(event -> {
+                var chooser = new javax.swing.JFileChooser();
+                if (chooser.showOpenDialog(this) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                    field.setText(chooser.getSelectedFile().getAbsolutePath());
+                }
+            });
+            var panel = new JPanel(new BorderLayout(8, 0));
+            panel.add(field);
+            panel.add(browse, BorderLayout.EAST);
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("companylogohelp"), panel},
+                    companyLogo.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !available() || selected != lease) return;
+            var path = field.getText();
+            settingsTask(lease, "companylogofailed", () -> { lease.saveCompanyLogo(review, path); return true; },
+                    saved -> status.setText(text("companylogosaved")));
+        });
+    }
+
     private void editCompanyDeclaration() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1551,6 +1579,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
         companyIdentity.setEnabled(companyContact.isEnabled());
+        companyLogo.setEnabled(companyContact.isEnabled());
         declaration.setEnabled(companyContact.isEnabled());
         registration.setEnabled(companyContact.isEnabled());
         paymentDetails.setEnabled(companyContact.isEnabled());

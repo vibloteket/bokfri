@@ -1731,6 +1731,40 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             });
         }
 
+        public final class CompanyLogoReview {
+            private final String path;
+            private CompanyLogoReview(String path) { this.path = path; }
+            public String path() { return path; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        /** Reads the configured path only; no external file is opened. */
+        public CompanyLogoReview companyLogo() throws SQLException {
+            return readSelection(connection -> new CompanyLogoReview(
+                    yearAccounting(connection, this, company.id()).getCurrentCompany().getLogotype()));
+        }
+
+        /** Changes the stored path without touching any other setting or document. */
+        public void saveCompanyLogo(CompanyLogoReview review, String path) throws SQLException {
+            if (review == null || review.selection() != this) {
+                throw new IllegalArgumentException("Company selection changed");
+            }
+            var next = Objects.equals(review.path(), path) ? path : companyText(path, 4096);
+            writeSelection(true, connection -> {
+                yearAccounting(connection, this, company.id());
+                try (var update = connection.prepareStatement("""
+                        UPDATE company SET logotype_path=? WHERE legacy_id=?
+                        AND logotype_path IS NOT DISTINCT FROM CAST(? AS VARCHAR(4096))
+                        """)) {
+                    update.setString(1, next);
+                    update.setInt(2, company.id());
+                    update.setString(3, review.path());
+                    if (update.executeUpdate() != 1) throw new SQLException("Logo path changed; review again");
+                }
+                return null;
+            });
+        }
+
         public record CompanyRegistration(String residence, boolean taxRegistered) {}
 
         public final class RegistrationReview {
