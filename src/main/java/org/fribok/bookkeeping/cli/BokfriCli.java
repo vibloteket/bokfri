@@ -729,6 +729,7 @@ public class BokfriCli implements Runnable {
                     CompanyVatPeriod::definition,
                     CompanyVatRates::definition,
                     CompanyRegistration::definition,
+                    CompanyIdentityCommand::definition,
                     CompanyDocumentDefaults::definition,
                     CompanyPaymentDefaults::definition,
                     CompanyMeasurementUnits::definition,
@@ -746,6 +747,71 @@ public class BokfriCli implements Runnable {
         CliContext spec;
         @Override public void run() {
             throw new CliSyntaxException(spec, "A company command is required");
+        }
+    }
+
+    static class CompanyIdentityCommand implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("identity", "Show or preview format 3 company identity",
+                    CompanyIdentityCommand::new, CompanyIdentityCommand::bindArguments);
+        }
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext context) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--name", "name", STRING, value -> name = value, "Proposed company name");
+            args.option("--corporate-id", "corporateId", STRING, value -> corporateId = value,
+                    "Proposed corporate ID; an empty value clears it");
+            args.option("--vat-number", "vatNumber", STRING, value -> vatNumber = value,
+                    "Proposed VAT number; an empty value clears it");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed changes");
+        }
+
+        CompanyCommand command;
+        String name;
+        String corporateId;
+        String vatNumber;
+        boolean commit;
+
+        @Override public Integer call() {
+            boolean proposed = name != null || corporateId != null || vatNumber != null;
+            if (commit && !proposed) {
+                throw new CliException("COMPANY_IDENTITY_INVALID", "Provide at least one identity field with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyIdentity();
+                var current = review.identity();
+                var next = proposed ? selection.proposeCompanyIdentity(review,
+                        new org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection.CompanyIdentity(
+                                name == null ? current.name() : name,
+                                corporateId == null ? current.corporateId() : corporateId,
+                                vatNumber == null ? current.vatNumber() : vatNumber)) : null;
+                if (commit) {
+                    try {
+                        selection.saveCompanyIdentity(review, next);
+                    } catch (java.sql.SQLException failure) {
+                        if (!owner.isBlocked()) throw failure;
+                        throw new CliException("COMPANY_IDENTITY_COMMIT_UNKNOWN",
+                                "Commit outcome is unknown; inspect the database before retrying", failure);
+                    }
+                }
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("editable", review.editable());
+                result.put("current", current);
+                result.put("proposed", next);
+                result.put("committed", commit);
+                root.output(result, "Company identity: " + current + (next == null ? "" :
+                        " → " + next + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_IDENTITY_INVALID", failure.getMessage(), failure);
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
         }
     }
 
