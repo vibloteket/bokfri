@@ -104,6 +104,71 @@ class BokfriRuntimeDispatchTest {
     }
 
     @Test
+    void supplierInvoiceCommitFailureReportsUnknownAndDoesNotRetry() throws Exception {
+        Path data = temporaryDirectory.resolve("invoice-commit");
+        extractFixture(data.resolve("db"));
+        new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
+        try (var jdbc = org.fribok.bookkeeping.application.NormalizedFileApplication.connectExisting(data);
+                var sql = jdbc.createStatement()) {
+            assertThat(sql.executeUpdate("""
+                    INSERT INTO supplier(legacy_id,company_id,number,name)
+                    SELECT -900,id,'COMMIT-TEST','Commit test supplier' FROM company WHERE legacy_id=40
+                    """)).isEqualTo(1);
+        }
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var owner = new org.fribok.bookkeeping.application.NormalizedApplicationOwner(() -> {
+            java.sql.Connection jdbc;
+            try {
+                jdbc = org.fribok.bookkeeping.application.NormalizedFileApplication.connectExisting(data);
+            } catch (IOException failure) {
+                throw new java.sql.SQLException(failure);
+            }
+            return (java.sql.Connection) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[] {java.sql.Connection.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("commit")) {
+                            attempts.incrementAndGet();
+                            jdbc.commit();
+                            throw new java.sql.SQLException("Injected failure after commit");
+                        }
+                        try {
+                            return method.invoke(jdbc, args);
+                        } catch (java.lang.reflect.InvocationTargetException failure) {
+                            throw failure.getCause();
+                        }
+                    });
+        }, Clock.systemUTC());
+        Integer number;
+        try (var jdbc = org.fribok.bookkeeping.application.NormalizedFileApplication.connectExisting(data);
+                var runtime = new BokfriRuntime(jdbc, DataFormatManager.NORMALIZED_DATA_FORMAT_VERSION, owner)) {
+            jdbc.setAutoCommit(false);
+            var company = runtime.selectCompany(40);
+            var year = runtime.selectYear(company, 47);
+            var supplier = runtime.findSupplier("COMMIT-TEST").orElseThrow();
+            var invoice = org.fribok.bookkeeping.service.supplierinvoice.SupplierInvoiceFactory.create(
+                    company, year.getLocalFrom());
+            invoice.setSupplier(supplier);
+            var row = new se.swedsoft.bookkeeping.data.SSSupplierInvoiceRow();
+            row.setDescription("Commit outcome test");
+            row.setAccountNr(4010);
+            row.setQuantity(1);
+            row.setUnitprice(java.math.BigDecimal.TEN);
+            invoice.getRows().add(row);
+            assertThatThrownBy(() -> runtime.addSupplierInvoice(invoice))
+                    .isInstanceOf(CliException.class)
+                    .extracting(error -> ((CliException) error).getCode())
+                    .isEqualTo("SUPPLIER_INVOICE_CREATE_COMMIT_UNKNOWN");
+            assertThat(owner.isBlocked()).isTrue();
+            number = invoice.getNumber();
+            assertThat(number).isPositive();
+            assertThat(attempts.get()).isEqualTo(1);
+        }
+        try (var runtime = BokfriRuntime.open(data)) {
+            runtime.selectYear(runtime.selectCompany(40), 47);
+            assertThat(runtime.findSupplierInvoice(number)).isPresent();
+        }
+    }
+
+    @Test
     void rejectsFutureFormatBeforeDispatchAndPreservesCatalog() throws Exception {
         Path data = temporaryDirectory.resolve("future-data");
         Path db = Files.createDirectory(Files.createDirectory(data).resolve("db"));

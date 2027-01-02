@@ -93,11 +93,11 @@ public final class BokfriRuntime implements AutoCloseable {
         this.outpaymentStore = null;
     }
 
-    private BokfriRuntime(Connection connection, int dataFormat, Path dataDir) {
+    BokfriRuntime(Connection connection, int dataFormat, NormalizedApplicationOwner applicationOwner) {
         this.database = null;
         this.dataFormat = dataFormat;
         this.connection = connection;
-        this.applicationOwner = NormalizedFileApplication.openExisting(dataDir, Clock.systemUTC());
+        this.applicationOwner = Objects.requireNonNull(applicationOwner);
         this.normalizedStore = new NormalizedAccountingStore(connection, Clock.systemDefaultZone());
         this.registerStore = new NormalizedRegisterStore(connection);
         this.invoiceStore = new NormalizedInvoiceStore(connection);
@@ -139,7 +139,8 @@ public final class BokfriRuntime implements AutoCloseable {
                 SSDB stale = SSDB.getInstance();
                 stale.setCurrentYear(null);
                 stale.setCurrentCompany(null);
-                return new BokfriRuntime(connection, format, dataDir);
+                return new BokfriRuntime(connection, format,
+                        NormalizedFileApplication.openExisting(dataDir, Clock.systemUTC()));
             }
             format = DataFormatManager.checkAndInitialize(connection, databaseExisted);
             SSDB database = SSDB.getInstance();
@@ -646,7 +647,9 @@ public final class BokfriRuntime implements AutoCloseable {
     public void addInvoice(SSInvoice invoice) throws SQLException {
         if (isNormalized()) {
             try {
-                selectApplicationYear().createPreparedCustomerInvoice(invoice);
+                var selection = selectApplicationYear();
+                commitWithOutcome("INVOICE_CREATE_COMMIT_UNKNOWN",
+                        () -> selection.createPreparedCustomerInvoice(invoice));
             } catch (IllegalArgumentException failure) {
                 throw new CliException("INVOICE_INVALID", failure.getMessage(), failure);
             }
@@ -993,7 +996,9 @@ public final class BokfriRuntime implements AutoCloseable {
     public void addSupplierInvoice(SSSupplierInvoice invoice) throws SQLException {
         if (isNormalized()) {
             try {
-                selectApplicationYear().createPreparedSupplierInvoice(invoice);
+                var selection = selectApplicationYear();
+                commitWithOutcome("SUPPLIER_INVOICE_CREATE_COMMIT_UNKNOWN",
+                        () -> selection.createPreparedSupplierInvoice(invoice));
             } catch (IllegalArgumentException failure) {
                 throw new CliException("SUPPLIER_INVOICE_INVALID", failure.getMessage(), failure);
             }
