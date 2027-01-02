@@ -727,6 +727,7 @@ public class BokfriCli implements Runnable {
                     CompanyInputVat::definition,
                     CompanyVatPeriod::definition,
                     CompanyRegistration::definition,
+                    CompanyDocumentDefaults::definition,
                     CliInputSchemas.Company::definition);
         }
 
@@ -791,6 +792,63 @@ public class BokfriCli implements Runnable {
                 return 0;
             } catch (IllegalArgumentException failure) {
                 throw new CliException("COMPANY_REGISTRATION_INVALID", failure.getMessage(), failure);
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
+        }
+    }
+
+    static class CompanyDocumentDefaults implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("document-defaults", "Show or preview format 3 company document defaults",
+                    CompanyDocumentDefaults::new, CompanyDocumentDefaults::bindArguments);
+        }
+
+        CompanyCommand command;
+        String term, method, estimate, paymentTerm, unit;
+        boolean commit;
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext context) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--delivery-term", "name", STRING, value -> term = value, "Registered delivery term; empty clears");
+            args.option("--delivery-method", "name", STRING, value -> method = value, "Registered delivery method; empty clears");
+            args.option("--estimated-delivery", "text", STRING, value -> estimate = value, "Delivery estimate; empty clears");
+            args.option("--payment-term", "name", STRING, value -> paymentTerm = value, "Registered payment term; empty clears");
+            args.option("--standard-unit", "name", STRING, value -> unit = value, "Registered standard unit; empty clears");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed changes");
+        }
+
+        private static String value(String supplied, String previous) {
+            return supplied == null ? previous : supplied.isEmpty() ? null : supplied;
+        }
+
+        @Override public Integer call() {
+            boolean proposed = term != null || method != null || estimate != null || paymentTerm != null || unit != null;
+            if (commit && !proposed) {
+                throw new CliException("COMPANY_DOCUMENT_DEFAULTS_INVALID", "Provide at least one setting with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyDeliveryDefaults();
+                var old = review.defaults();
+                var next = proposed ? selection.proposeCompanyDeliveryDefaults(review,
+                        new org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection.CompanyDeliveryDefaults(
+                                value(term, old.term()), value(method, old.method()), value(estimate, old.estimate()),
+                                value(paymentTerm, old.paymentTerm()), value(unit, old.unit()))) : null;
+                if (commit) selection.saveCompanyDeliveryDefaults(review, next);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("current", old);
+                result.put("proposed", next);
+                result.put("committed", commit);
+                root.output(result, "Company document defaults: " + old + (next == null ? ""
+                        : " → " + next + (commit ? " (saved)" : " (preview)")));
+                return 0;
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("COMPANY_DOCUMENT_DEFAULTS_INVALID", failure.getMessage(), failure);
             } catch (Exception failure) {
                 throw databaseFailure(failure);
             }
