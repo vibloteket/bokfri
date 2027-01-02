@@ -118,6 +118,11 @@ satser och befintliga fakturors lagrade momssatser ändras inte.
 ändringar. Lägg till `--commit` för att spara; ett tomt värde rensar fältet.
 Utelämnade fält och befintliga dokument ändras inte.
 
+`bokfri company default-account --role Tax1` visar standardkontot och valbara
+konton för valt företag och räkenskapsår i format 3. Lägg till `--account 2612`
+för att förhandsgranska och `--commit` för att spara. Samma kontoregler som i
+desktop gäller; tidigare verifikationer skrivs inte om.
+
 `bokfri company rounding` visar om försäljningsbelopp avrundas till hela kronor.
 Förhandsgranska med `--whole-kronor true` eller `--whole-kronor false` och lägg till
 `--commit` för att spara. Ändringar spärras när företaget har försäljningsdokument

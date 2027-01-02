@@ -60,6 +60,37 @@ class BokfriCliInputVatTest {
     }
 
     @Test
+    void defaultAccountUsesTheDesktopRoleRulesAndPersistsOnlyOnCommit(@TempDir Path data) throws Exception {
+        var db = Files.createDirectory(data.resolve("db")).resolve("JFSDB");
+        try (var connection = DriverManager.getConnection("jdbc:hsqldb:file:" + db + ";shutdown=true", "sa", "")) {
+            connection.setAutoCommit(false);
+            new SchemaMigrationRunner(Clock.systemUTC()).migrate(connection, NormalizedSchemaMigrations.load());
+            DataFormatManager.recordVersion(connection, 3);
+            try (var sql = connection.createStatement()) {
+                sql.executeUpdate("INSERT INTO company(id,legacy_id,name) VALUES(1,71,'Company')");
+                sql.executeUpdate("INSERT INTO accounting_year(id,legacy_id,company_id,starts_on,ends_on) "
+                        + "VALUES(2,11,1,DATE '2026-01-01',DATE '2026-12-31')");
+                sql.executeUpdate("INSERT INTO account_plan(accounting_year_id,name) VALUES(2,'Plan')");
+                sql.executeUpdate("INSERT INTO account(accounting_year_id,number,vat_code,active,project_required,result_unit_required) "
+                        + "VALUES(2,2612,'U1',TRUE,FALSE,FALSE),(2,2622,'U2',TRUE,FALSE,FALSE)");
+                sql.executeUpdate("INSERT INTO company_default_account VALUES(1,'Tax1',2611),(1,'Tax2',2621)");
+            }
+            connection.commit();
+        }
+        var json = BokfriCli.jsonMapper();
+        var preview = run(data, "default-account", "--role", "Tax1", "--account", "2612");
+        assertEquals(0, preview.code(), preview.error());
+        assertFalse(json.readTree(preview.out()).required("committed").asBoolean());
+        assertEquals(2611, json.readTree(run(data, "default-account", "--role", "Tax1").out()).get("current").asInt());
+        assertTrue(run(data, "default-account", "--role", "Tax1", "--account", "2622", "--commit")
+                .error().contains("COMPANY_DEFAULT_ACCOUNT_INVALID"));
+        var saved = run(data, "default-account", "--role", "Tax1", "--account", "2612", "--commit");
+        assertEquals(0, saved.code(), saved.error());
+        assertEquals(2612, json.readTree(run(data, "default-account", "--role", "Tax1").out()).get("current").asInt());
+        assertEquals(2621, json.readTree(run(data, "default-account", "--role", "Tax2").out()).get("current").asInt());
+    }
+
+    @Test
     void identityPreviewDoesNotWriteAndCommitPreservesOmittedFields(@TempDir Path data) throws Exception {
         var db = Files.createDirectory(data.resolve("db")).resolve("JFSDB");
         try (var connection = DriverManager.getConnection("jdbc:hsqldb:file:" + db + ";shutdown=true", "sa", "")) {
