@@ -100,6 +100,11 @@ argument rensar motsvarande standardvärde; utelämnade fält och befintliga dok
 ändringar. Lägg till `--commit` för att spara; ett tomt värde rensar fältet.
 Utelämnade fält och befintliga dokument ändras inte.
 
+`bokfri company rounding` visar om försäljningsbelopp avrundas till hela kronor.
+Förhandsgranska med `--whole-kronor true` eller `--whole-kronor false` och lägg till
+`--commit` för att spara. Ändringar spärras när företaget har försäljningsdokument
+eller inbetalningar, så att historiska belopp inte räknas om.
+
 I en befintlig format 3-databas (schema V18 eller senare) listas egna rapporter med
 `bokfri own-report list`. Använd rapportens ID, inte rapportnumret, för att visa
 budget, utfall och avvikelse för valt företag och räkenskapsår:
