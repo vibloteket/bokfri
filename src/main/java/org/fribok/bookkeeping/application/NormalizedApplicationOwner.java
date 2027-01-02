@@ -3468,6 +3468,35 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    /** Validates or creates a supplier without requiring a fiscal year. */
+    public int prepareSupplier(int company, se.swedsoft.bookkeeping.data.SSSupplier supplier, boolean apply)
+            throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    int number = new NormalizedRegisterStore(connection).prepareSupplier(company, supplier, apply);
+                    if (apply) {
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return number;
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Supplier created but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
     public record SupplierWorkbookResult(int count, int duplicates, List<SupplierImportEntry> entries) {
         public SupplierWorkbookResult { entries = List.copyOf(entries); }
     }

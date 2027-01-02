@@ -280,6 +280,69 @@ public final class NormalizedRegisterStore {
                 draft.phone(), draft.phone2(), draft.email()));
     }
 
+    /** Validates a full supplier profile and determines its company-local payment number. */
+    public int prepareSupplier(int company, SSSupplier supplier, boolean apply) throws SQLException {
+        if (connection.getAutoCommit() || connection.getTransactionIsolation() != Connection.TRANSACTION_SERIALIZABLE) {
+            throw new SQLException("Supplier creation requires a caller-owned serializable transaction");
+        }
+        var draft = new SupplierDraft(supplier.getNumber(), supplier.getName(), supplier.getPhone1(),
+                supplier.getPhone2(), supplier.getEMail());
+        var address = supplier.getAddress();
+        var postal = address == null ? new SupplierAddress(null, null, null, null, null, null)
+                : new SupplierAddress(address.getName(), address.getAddress1(), address.getAddress2(),
+                        address.getZipCode(), address.getCity(), address.getCountry());
+        var fields = new SupplierImportRow(0, draft, supplier.getTelefax(), supplier.getHomepage(),
+                supplier.getYourContact(), supplier.getRegistrationNumber(), supplier.getOurCustomerNr(),
+                supplier.getBankgiro(), supplier.getPlusgiro(), postal);
+        if (!fields.valid() || !fits(supplier.getOurContact(), 255) || !fits(supplier.getComment(), 16384)) {
+            throw new IllegalArgumentException("Invalid supplier profile fields");
+        }
+        long companyId = supplierCompanyId(company);
+        if (supplierNumberInUse(companyId, draft.number())) {
+            throw new IllegalArgumentException("Supplier number is already used in the register or document history");
+        }
+        var choices = supplierSettingsChoices();
+        requireSupplierChoice(supplier.getStoredCurrency() == null ? null : supplier.getStoredCurrency().getName(),
+                choices.currencies());
+        requireSupplierChoice(supplier.getPaymentTerm() == null ? null : supplier.getPaymentTerm().getName(),
+                choices.paymentTerms());
+        requireSupplierChoice(supplier.getDeliveryTerm() == null ? null : supplier.getDeliveryTerm().getName(),
+                choices.deliveryTerms());
+        requireSupplierChoice(supplier.getDeliveryWay() == null ? null : supplier.getDeliveryWay().getName(),
+                choices.deliveryWays());
+        Integer supplied = supplier.getOutpaymentNumber();
+        long number = supplied == null ? nextSupplierOutpaymentNumber(companyId) : supplied;
+        if (number <= 0 || number > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("No valid supplier outpayment number");
+        }
+        if (supplied != null && supplierOutpaymentNumberInUse(company, supplied, null)) {
+            throw new IllegalArgumentException("Supplier outpayment number is already used in the selected company");
+        }
+        if (apply) {
+            var stored = new SSSupplier(supplier);
+            stored.setNumber(draft.number());
+            stored.setName(draft.name());
+            stored.setOutpaymentNumber((int) number);
+            if (address == null) stored.setAddress(null);
+            addSupplier(company, stored);
+        }
+        return (int) number;
+    }
+
+    private boolean supplierOutpaymentNumberInUse(int company, int number, Long excluded) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                SELECT 1 FROM supplier WHERE outpayment_number=?
+                AND (CAST(? AS BIGINT) IS NULL OR id<>CAST(? AS BIGINT))
+                AND company_id=(SELECT id FROM company WHERE legacy_id=?)
+                """)) {
+            query.setInt(1, number);
+            query.setObject(2, excluded);
+            query.setObject(3, excluded);
+            query.setInt(4, company);
+            try (var row = query.executeQuery()) { return row.next(); }
+        }
+    }
+
     private long supplierCompanyId(int legacyId) throws SQLException {
         try (var query = connection.prepareStatement("SELECT id FROM company WHERE legacy_id=?")) {
             query.setInt(1, legacyId);
@@ -610,16 +673,8 @@ public final class NormalizedRegisterStore {
             if (outpayment == null || outpayment <= 0) {
                 throw new IllegalArgumentException("Ett ändrat utbetalningsnummer måste vara ett positivt heltal.");
             }
-            try (var query = connection.prepareStatement("""
-                    SELECT 1 FROM supplier WHERE outpayment_number=? AND id<>?
-                    AND company_id=(SELECT id FROM company WHERE legacy_id=?)
-                    """)) {
-                query.setInt(1, outpayment);
-                query.setLong(2, id);
-                query.setInt(3, companyLegacyId);
-                try (var row = query.executeQuery()) {
-                    if (row.next()) throw new IllegalArgumentException("Utbetalningsnumret används redan i företaget.");
-                }
+            if (supplierOutpaymentNumberInUse(companyLegacyId, outpayment, id)) {
+                throw new IllegalArgumentException("Utbetalningsnumret används redan i företaget.");
             }
         }
         var choices = supplierSettingsChoices();

@@ -3867,11 +3867,14 @@ public class BokfriCli implements Runnable {
             SupplierInput input = readSupplierInput(file);
             try (BokfriRuntime runtime = root.openRuntime(context.dataDir())) {
                 SSNewCompany company = runtime.selectCompany(context.companyId());
-                SSSupplier supplier = toSupplier(input, runtime, runtime.nextOutpaymentNumber());
-                SupplierValidationResult validation =
-                        SupplierValidator.validate(supplier, runtime.getSuppliers());
-                if (!validation.valid()) { throw supplierValidationFailure(validation); }
-                if (persist()) { runtime.addSupplier(supplier); }
+                SSSupplier supplier = toSupplier(input, runtime, company);
+                if (runtime.isNormalized()) {
+                    supplier.setOutpaymentNumber(runtime.prepareSupplier(supplier, persist()));
+                } else {
+                    SupplierValidationResult validation = SupplierValidator.validate(supplier, runtime.getSuppliers());
+                    if (!validation.valid()) throw supplierValidationFailure(validation);
+                    if (persist()) runtime.addSupplier(supplier);
+                }
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("valid", true);
                 result.put("dryRun", !persist());
@@ -6639,8 +6642,16 @@ public class BokfriCli implements Runnable {
     }
 
     private static SSSupplier toSupplier(SupplierInput input, BokfriRuntime runtime,
-            int nextOutpaymentNumber) throws java.sql.SQLException {
-        SSSupplier supplier = new SSSupplier();
+            SSNewCompany company) throws java.sql.SQLException {
+        SSSupplier supplier = runtime.isNormalized() ? SSSupplier.forPersistence() : new SSSupplier();
+        if (runtime.isNormalized()) {
+            supplier.setAddress(new SSAddress());
+            supplier.setOurContact(company.getContactPerson());
+            supplier.setCurrency(company.getCurrency());
+            supplier.setPaymentTerm(company.getPaymentTerm());
+            supplier.setDeliveryTerm(company.getDeliveryTerm());
+            supplier.setDeliveryWay(company.getDeliveryWay());
+        }
         supplier.setNumber(normalized(input.getNumber()));
         supplier.setName(normalized(input.getName()));
         supplier.setRegistrationNumber(normalized(input.getRegistrationNumber()));
@@ -6653,8 +6664,8 @@ public class BokfriCli implements Runnable {
         supplier.setBankGiro(normalized(input.getBankgiro()));
         supplier.setPlusGiro(normalized(input.getPlusgiro()));
         supplier.setComment(normalized(input.getComment()));
-        supplier.setOutpaymentNumber(input.getOutpaymentNumber() == null
-                ? nextOutpaymentNumber : input.getOutpaymentNumber());
+        supplier.setOutpaymentNumber(!runtime.isNormalized() && input.getOutpaymentNumber() == null
+                ? Integer.valueOf(runtime.nextOutpaymentNumber()) : input.getOutpaymentNumber());
         if (input.getAddress() != null) {
             SSAddress address = toAddress(input.getAddress());
             if (address.getName().isBlank()) { address.setName(orEmpty(input.getName())); }

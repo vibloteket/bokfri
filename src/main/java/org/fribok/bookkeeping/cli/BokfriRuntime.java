@@ -492,14 +492,22 @@ public final class BokfriRuntime implements AutoCloseable {
                 : database().getSuppliers();
     }
 
-    /** Adds a supplier to the selected company, committing in normalized mode. */
+    /** Adds a supplier to the selected company. */
     public void addSupplier(SSSupplier supplier) throws SQLException {
-        if (isNormalized()) {
-            registerStore.addSupplier(requireCurrentCompany().getId(), supplier);
-            connection.commit();
-            return;
+        if (isNormalized()) prepareSupplier(supplier, true);
+        else database().addSupplier(supplier);
+    }
+
+    int prepareSupplier(SSSupplier supplier, boolean apply) throws SQLException {
+        try {
+            return applicationOwner.prepareSupplier(requireCurrentCompany().getId(), supplier, apply);
+        } catch (IllegalArgumentException failure) {
+            throw new CliException("SUPPLIER_INVALID", failure.getMessage(), failure);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("SUPPLIER_CREATE_COMMIT_UNKNOWN",
+                    "Supplier create commit outcome is unknown; inspect the database before retrying", failure);
         }
-        database().addSupplier(supplier);
     }
 
     NormalizedApplicationOwner.SupplierWorkbookResult importSupplierWorkbook(Path file, boolean apply)
