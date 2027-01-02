@@ -3443,6 +3443,45 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    public record SupplierWorkbookResult(int count, int duplicates, List<SupplierImportEntry> entries) {
+        public SupplierWorkbookResult { entries = List.copyOf(entries); }
+    }
+
+    /** Company-only CLI import; existing register numbers are skipped, as in the legacy CLI. */
+    public SupplierWorkbookResult importSupplierWorkbook(int companyId, Path file, boolean apply)
+            throws IOException, SQLException {
+        var rows = new SupplierSpreadsheetService().readForNormalizedImport(file);
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var store = new NormalizedRegisterStore(connection);
+                    var existing = store.supplierContacts(companyId).stream().map(c -> c.number())
+                            .collect(java.util.stream.Collectors.toSet());
+                    var additions = rows.stream().filter(row -> !existing.contains(row.draft().number())).toList();
+                    var entries = store.previewSupplierImport(companyId, additions);
+                    if (apply && !entries.isEmpty() && entries.stream().noneMatch(entry -> entry.error() != null)) {
+                        store.applySupplierImport(companyId, entries);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        connection.rollback();
+                    }
+                    return new SupplierWorkbookResult(rows.size(), rows.size() - additions.size(), entries);
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Supplier import committed but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
     private Connection openLease(Selection selection) throws SQLException {
         synchronized (state) {
             requireLease(selection);
@@ -3452,39 +3491,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             synchronized (state) {
                 requireLease(selection);
             }
-            return (Connection)
-                    Proxy.newProxyInstance(
-                            Connection.class.getClassLoader(),
-                            new Class<?>[] {Connection.class},
-                            (proxy, method, args) -> {
-                                if (method.getDeclaringClass() == Object.class) {
-                                    return switch (method.getName()) {
-                                        case "equals" -> proxy == args[0];
-                                        case "hashCode" -> System.identityHashCode(proxy);
-                                        default -> "Normalized application connection";
-                                    };
-                                }
-                                // Never expose an unguarded connection through JDBC unwrap.
-                                if (method.getName().equals("unwrap")) {
-                                    if (args[0] == Connection.class) {
-                                        return proxy;
-                                    }
-                                    throw new SQLException(
-                                            "Driver-specific connection access is not available"
-                                                    + " from an application lease");
-                                }
-                                if (method.getName().equals("isWrapperFor")) {
-                                    return args[0] == Connection.class;
-                                }
-                                try {
-                                    return method.invoke(connection, args);
-                                } catch (InvocationTargetException failure) {
-                                    if (method.getName().equals("commit")) {
-                                        blocked = true;
-                                    }
-                                    throw failure.getCause();
-                                }
-                            });
+            return guardCommit(connection);
         } catch (SQLException | RuntimeException | Error failure) {
             try {
                 connection.close();
@@ -3493,6 +3500,42 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
             throw failure;
         }
+    }
+
+    private Connection guardCommit(Connection connection) {
+        return (Connection)
+                Proxy.newProxyInstance(
+                        Connection.class.getClassLoader(),
+                        new Class<?>[] {Connection.class},
+                        (proxy, method, args) -> {
+                            if (method.getDeclaringClass() == Object.class) {
+                                return switch (method.getName()) {
+                                    case "equals" -> proxy == args[0];
+                                    case "hashCode" -> System.identityHashCode(proxy);
+                                    default -> "Normalized application connection";
+                                };
+                            }
+                            // Never expose an unguarded connection through JDBC unwrap.
+                            if (method.getName().equals("unwrap")) {
+                                if (args[0] == Connection.class) {
+                                    return proxy;
+                                }
+                                throw new SQLException(
+                                        "Driver-specific connection access is not available"
+                                                + " from an application lease");
+                            }
+                            if (method.getName().equals("isWrapperFor")) {
+                                return args[0] == Connection.class;
+                            }
+                            try {
+                                return method.invoke(connection, args);
+                            } catch (InvocationTargetException failure) {
+                                if (method.getName().equals("commit")) {
+                                    blocked = true;
+                                }
+                                throw failure.getCause();
+                            }
+                        });
     }
 
     private Connection openValidated() throws SQLException {

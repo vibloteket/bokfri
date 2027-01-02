@@ -462,6 +462,17 @@ public final class BokfriRuntime implements AutoCloseable {
         database().addSupplier(supplier);
     }
 
+    NormalizedApplicationOwner.SupplierWorkbookResult importSupplierWorkbook(Path file, boolean apply)
+            throws IOException, SQLException {
+        try {
+            return applicationOwner.importSupplierWorkbook(requireCurrentCompany().getId(), file, apply);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("SUPPLIER_IMPORT_COMMIT_UNKNOWN",
+                    "Supplier import commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
     /** Returns the next free outpayment number across the selected company's suppliers. */
     public int nextOutpaymentNumber() throws SQLException {
         return getSuppliers().stream().map(SSSupplier::getOutpaymentNumber)
