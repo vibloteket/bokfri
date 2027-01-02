@@ -731,6 +731,7 @@ public class BokfriCli implements Runnable {
                     CompanyRegistration::definition,
                     CompanyDocumentDefaults::definition,
                     CompanyPaymentDetails::definition,
+                    CompanyRounding::definition,
                     CliInputSchemas.Company::definition);
         }
 
@@ -906,6 +907,57 @@ public class BokfriCli implements Runnable {
                 return 0;
             } catch (IllegalArgumentException failure) {
                 throw new CliException("COMPANY_PAYMENT_DETAILS_INVALID", failure.getMessage(), failure);
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
+        }
+    }
+
+    static class CompanyRounding implements Callable<Integer> {
+        static CliCommandTree.Definition<?> definition() {
+            return command("rounding", "Show or preview format 3 company rounding",
+                    CompanyRounding::new, CompanyRounding::bindArguments);
+        }
+
+        CompanyCommand command;
+        String wholeKronor;
+        boolean commit;
+
+        void bindArguments(CliArguments args, Object parentCommand, CliContext context) {
+            command = (CompanyCommand) parentCommand;
+            args.option("--whole-kronor", "enabled", STRING, value -> wholeKronor = value,
+                    "Round sales totals to whole kronor: true or false");
+            args.option("--commit", "commit", FLAG, value -> commit = value, "Save the proposed rounding");
+        }
+
+        @Override public Integer call() {
+            if ((wholeKronor != null && !List.of("true", "false").contains(wholeKronor))
+                    || (commit && wholeKronor == null)) {
+                throw new CliException("COMPANY_ROUNDING_INVALID", "Provide --whole-kronor true or false with --commit");
+            }
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            try (var owner = org.fribok.bookkeeping.application.NormalizedFileApplication
+                    .openExisting(context.dataDir(), java.time.Clock.systemUTC())) {
+                var selection = owner.select(context.companyId(), context.yearId());
+                var review = selection.companyRounding();
+                Boolean proposed = wholeKronor == null ? null : Boolean.valueOf(wholeKronor);
+                boolean current = !review.roundingOff();
+                if (proposed != null && proposed != current && !review.editable()) {
+                    throw new CliException("COMPANY_ROUNDING_LOCKED",
+                            "Rounding cannot change after sales documents or incoming payments exist");
+                }
+                boolean changed = commit && proposed != current;
+                if (changed) selection.saveCompanyRounding(review, !proposed);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("selection", context.asMap());
+                result.put("currentWholeKronor", current);
+                result.put("proposedWholeKronor", proposed);
+                result.put("editable", review.editable());
+                result.put("committed", changed);
+                root.output(result, "Round to whole kronor: " + current + (proposed == null ? ""
+                        : " → " + proposed + (changed ? " (saved)" : commit ? " (unchanged)" : " (preview)")));
+                return 0;
             } catch (Exception failure) {
                 throw databaseFailure(failure);
             }
