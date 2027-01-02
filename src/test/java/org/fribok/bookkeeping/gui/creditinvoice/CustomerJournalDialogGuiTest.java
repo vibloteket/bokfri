@@ -24,10 +24,14 @@ class CustomerJournalDialogGuiTest {
             long id;
             if (credit) { var creator = f.adapter(); id = creator.save(creator.preview(null, java.math.BigDecimal.TEN)).id(); }
             else id = CustomerDocumentDeletionAdapterTest.unbooked(f, 5);
-            AtomicInteger refreshes = new AtomicInteger();
+            AtomicInteger refreshes = new AtomicInteger(), posts = new AtomicInteger();
             var session = new CustomerDocumentGuiSession(() -> { assertFalse(SwingUtilities.isEventDispatchThread()); return f.open(); },
                     f.gate, 71, 11, CustomerCreditGuiFixture.CLOCK);
             try (var ui = new View(session)) {
+                SwingUtilities.invokeAndWait(() -> ui.view.addPropertyChangeListener("voucherPosted", event -> {
+                    assertSame(session, event.getNewValue());
+                    posts.incrementAndGet();
+                }));
                 JTable table = component(ui.view, credit ? "normalized-credits" : "normalized-invoices", JTable.class);
                 CustomerCreditDialogAdapterTest.waitFor(() -> table.getRowCount() == (credit ? 1 : 2));
                 SwingUtilities.invokeAndWait(() -> table.getModel().addTableModelListener(event -> {
@@ -51,9 +55,9 @@ class CustomerJournalDialogGuiTest {
                         assertTrue(component(dialog, "journal-status", JTextArea.class).getText().contains("verifikat 1"));
                         assertFalse(component(dialog, "journal-post", JButton.class).isEnabled());
                     });
-                    assertEquals(0, refreshes.get()); confirm(dialog);
+                    assertEquals(0, refreshes.get()); assertEquals(0, posts.get()); confirm(dialog);
                     CustomerCreditDialogAdapterTest.waitFor(() -> !dialog.isDisplayable() && entered(table, id));
-                    assertEquals(1, refreshes.get()); assertEquals(1, CustomerJournalAdapterTest.voucherCount(f));
+                    assertEquals(1, refreshes.get()); assertEquals(1, posts.get()); assertEquals(1, CustomerJournalAdapterTest.voucherCount(f));
                     var store = new NormalizedInvoiceStore(f.anchor);
                     assertTrue(store.findInvoice(71, f.invoice).orElseThrow().document().isEntered());
                     if (credit) assertTrue(store.findCreditInvoice(71, id).orElseThrow().document().isEntered());

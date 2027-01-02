@@ -455,7 +455,10 @@ public final class CustomerDocumentView extends JPanel implements AutoCloseable 
         try {
             var dialog = new CustomerJournalDialog(owner, selected.journal(kind), yearFrom, yearTo, saved -> {
                 if (!closed && session == selected && selected.isActive() && saved.companyId() == selected.companyId()
-                        && saved.yearId() == selected.yearId()) refresh();
+                        && saved.yearId() == selected.yearId()) {
+                    refresh();
+                    firePropertyChange("voucherPosted", null, selected);
+                }
             });
             journalDialogs.add(dialog);
             dialog.addWindowListener(new java.awt.event.WindowAdapter() {

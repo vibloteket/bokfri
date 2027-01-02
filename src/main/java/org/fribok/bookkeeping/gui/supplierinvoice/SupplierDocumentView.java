@@ -406,6 +406,7 @@ public final class SupplierDocumentView extends JPanel implements AutoCloseable 
                                         && saved.companyId() == selected.companyId()
                                         && saved.yearId() == selected.yearId()) {
                                     refresh();
+                                    firePropertyChange("voucherPosted", null, selected);
                                 }
                             });
             dialogs.add(dialog);
