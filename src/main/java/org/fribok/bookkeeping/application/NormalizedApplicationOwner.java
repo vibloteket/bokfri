@@ -422,6 +422,17 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return accounting;
         }
 
+        /** Captures the selected report header and monthly sales inputs together. */
+        public SaleValuesSnapshot saleValues() throws SQLException {
+            return readSelection(connection -> {
+                var accounting = sieAccounting(connection);
+                accounting.getCurrentYear().setVouchers(accounting.getVouchers());
+                var values = new org.fribok.bookkeeping.dataformat.NormalizedSaleValuesStore(connection)
+                        .read(company.id());
+                return new SaleValuesSnapshot(accounting.getCurrentCompany(), accounting.getCurrentYear(), values);
+            });
+        }
+
         /** Applies the parsed batch under the selected year's posting guards. */
         public void addSieVouchers(List<se.swedsoft.bookkeeping.data.SSVoucher> vouchers) throws SQLException {
             writeSelection(true, connection -> {
@@ -3799,6 +3810,10 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
         return List.copyOf(result);
     }
+
+    public record SaleValuesSnapshot(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            se.swedsoft.bookkeeping.data.SSNewAccountingYear year,
+            org.fribok.bookkeeping.service.SaleValuesData values) {}
 
     private final Connections connections;
     private final Clock clock;
