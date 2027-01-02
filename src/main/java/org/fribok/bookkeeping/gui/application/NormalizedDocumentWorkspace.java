@@ -1,6 +1,7 @@
 package org.fribok.bookkeeping.gui.application;
 
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner;
+import org.fribok.bookkeeping.application.DocumentSequence;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Company;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Selection;
 import org.fribok.bookkeeping.application.NormalizedApplicationOwner.Year;
@@ -67,6 +68,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JTextArea status = area();
     private final JTabbedPane tabs = new JTabbedPane();
     private final JButton deliveryDefaults = new JButton(text("deliverydefaults"));
+    private final JButton documentSequences = new JButton(text("documentsequences"));
     private final JButton paymentDefaults = new JButton(text("paymentdefaults"));
     private final JButton vatRates = new JButton(text("vatrates"));
     private final JButton vatPeriod = new JButton(text("vatperiod"));
@@ -278,6 +280,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(deliveryDefaults);
         deliveryDefaults.setName("workspace-delivery-defaults");
         deliveryDefaults.addActionListener(event -> editCompanyDeliveryDefaults());
+        actions.add(documentSequences);
+        documentSequences.setName("workspace-document-sequences");
+        documentSequences.addActionListener(event -> editDocumentSequence());
         actions.add(paymentDefaults);
         paymentDefaults.setName("workspace-payment-defaults");
         paymentDefaults.addActionListener(event -> editCompanyPaymentDefaults());
@@ -790,6 +795,27 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 controls();
             }
         }.execute();
+    }
+
+    private void editDocumentSequence() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        var choices = DocumentSequence.values();
+        var labels = java.util.Arrays.stream(choices).map(value -> text("sequence." + value.key())).toArray(String[]::new);
+        var picker = new JComboBox<>(labels);
+        if (javax.swing.JOptionPane.showConfirmDialog(this, picker, text("documentsequences"),
+                javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                || !available() || selected != lease) return;
+        var sequence = choices[picker.getSelectedIndex()];
+        settingsTask(lease, "sequencefailed", () -> lease.documentSequence(sequence), review -> {
+            var value = javax.swing.JOptionPane.showInputDialog(this,
+                    text("sequencefloor") + " " + review.floor());
+            if (value == null || !available() || selected != lease) return;
+            settingsTask(lease, "sequencefailed", () -> {
+                lease.raiseDocumentSequence(review, Integer.parseInt(value.strip()));
+                return true;
+            }, saved -> status.setText(text("sequencesaved")));
+        });
     }
 
     private void editPaymentAccounts() {
@@ -1502,6 +1528,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         paymentAccounts.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
         deliveryDefaults.setEnabled(companyContact.isEnabled());
+        documentSequences.setEnabled(companyContact.isEnabled());
         paymentDefaults.setEnabled(companyContact.isEnabled());
         vatRates.setEnabled(companyContact.isEnabled());
         vatPeriod.setEnabled(companyContact.isEnabled());
