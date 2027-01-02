@@ -938,6 +938,15 @@ public final class BokfriRuntime implements AutoCloseable {
         return outpaymentStore;
     }
 
+    NormalizedApplicationOwner.ProductExport productExport(boolean stock) throws SQLException {
+        if (!isNormalized()) throw new IllegalStateException("Normalized storage is required");
+        var company = requireCurrentCompany();
+        if (hasCurrentSchema()) return applicationOwner.productExport(company.getId(), stock);
+        var products = getProducts().stream().sorted(java.util.Comparator.comparing(SSProduct::getNumber,
+                java.util.Comparator.nullsLast(String::compareTo))).toList();
+        return new NormalizedApplicationOwner.ProductExport(company, products, stock ? normalizedStock(products) : null);
+    }
+
     /** Reads all-time stock for the supplied selected-company register without legacy cache access. */
     public SSStock normalizedStock(List<SSProduct> products) throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Normalized storage is required");

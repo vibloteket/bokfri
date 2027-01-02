@@ -3939,6 +3939,34 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    /** Detached article register and optional stock captured in one company-scoped transaction. */
+    public record ProductExport(se.swedsoft.bookkeeping.data.SSNewCompany company,
+            List<se.swedsoft.bookkeeping.data.SSProduct> products, se.swedsoft.bookkeeping.data.SSStock stock) {}
+
+    public ProductExport productExport(int companyId, boolean includeStock) throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            try (var connection = openValidated()) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var company = new NormalizedAccountingStore(connection, clock).getCompanies().stream()
+                            .filter(candidate -> candidate.getId() == companyId).findFirst()
+                            .orElseThrow(() -> new SelectionNotFoundException(true, "Selected company no longer exists"));
+                    var products = new NormalizedRegisterStore(connection).getProducts(companyId).stream()
+                            .sorted(java.util.Comparator.comparing(se.swedsoft.bookkeeping.data.SSProduct::getNumber,
+                                    java.util.Comparator.nullsLast(String::compareTo))).toList();
+                    var stock = includeStock ? new NormalizedStockStore(connection).read(companyId, products) : null;
+                    connection.rollback();
+                    return new ProductExport(company, products, stock);
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            }
+        }
+    }
+
     /** Validates or creates a supplier without requiring a fiscal year. */
     public int prepareSupplier(int company, se.swedsoft.bookkeeping.data.SSSupplier supplier, boolean apply)
             throws SQLException {
