@@ -693,6 +693,21 @@ public final class BokfriRuntime implements AutoCloseable {
         return applicationSelection;
     }
 
+    @FunctionalInterface
+    private interface AccountingCommit<T> {
+        T run() throws SQLException;
+    }
+
+    private <T> T commitWithOutcome(String code, AccountingCommit<T> operation) throws SQLException {
+        try {
+            return operation.run();
+        } catch (SQLException | RuntimeException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException(code,
+                    "Commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
     /** Plans a customer journal via the format-3 application owner. */
     NormalizedApplicationOwner.Selection.CustomerJournalReview planCustomerJournal(
             boolean credit, java.time.LocalDate from, java.time.LocalDate to) throws SQLException {
@@ -701,7 +716,8 @@ public final class BokfriRuntime implements AutoCloseable {
 
     NormalizedCustomerJournalService.Posted commitCustomerJournal(
             NormalizedApplicationOwner.Selection.CustomerJournalReview review) throws SQLException {
-        return requireApplicationYear().postCustomerJournal(review);
+        return commitWithOutcome("CUSTOMER_JOURNAL_COMMIT_UNKNOWN",
+                () -> requireApplicationYear().postCustomerJournal(review));
     }
 
     /** Plans a supplier journal via the format-3 application owner. */
@@ -712,7 +728,8 @@ public final class BokfriRuntime implements AutoCloseable {
 
     NormalizedSupplierJournalService.Posted commitSupplierJournal(
             NormalizedApplicationOwner.Selection.SupplierJournalReview review) throws SQLException {
-        return requireApplicationYear().postSupplierJournal(review);
+        return commitWithOutcome("SUPPLIER_JOURNAL_COMMIT_UNKNOWN",
+                () -> requireApplicationYear().postSupplierJournal(review));
     }
 
     /** Marks an invoice as booked and stores its voucher snapshot in the active storage. */
@@ -765,7 +782,8 @@ public final class BokfriRuntime implements AutoCloseable {
 
     NormalizedPaymentRegistrationService.Preview commitPaymentRegistration(
             NormalizedApplicationOwner.PaymentRegistrationPreview token) throws SQLException {
-        return requireApplicationYear().registerPayment(token);
+        return commitWithOutcome("PAYMENT_REGISTRATION_COMMIT_UNKNOWN",
+                () -> requireApplicationYear().registerPayment(token));
     }
 
     NormalizedApplicationOwner.PaymentJournalPreview planPaymentJournal(
@@ -775,7 +793,8 @@ public final class BokfriRuntime implements AutoCloseable {
     }
 
     int commitPaymentJournal(NormalizedApplicationOwner.PaymentJournalPreview token) throws SQLException {
-        return requireApplicationYear().postPaymentJournal(token).voucherNumber();
+        return commitWithOutcome("PAYMENT_JOURNAL_COMMIT_UNKNOWN",
+                () -> requireApplicationYear().postPaymentJournal(token).voucherNumber());
     }
 
     /** Marks a credit invoice as booked and stores its voucher snapshot. */
