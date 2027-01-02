@@ -2467,6 +2467,16 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     new NormalizedRegisterSpreadsheet(connection, company.id()).preview(register, input)));
         }
 
+        public record ArticleImportPreview(RegisterImportPreview token, int duplicateCount) {}
+
+        /** CLI skips numbers already registered; all new rows use the desktop workbook rules. */
+        public ArticleImportPreview previewArticleImport(Path input) throws IOException, SQLException {
+            return workbookRead(connection -> {
+                var workbook = new NormalizedRegisterSpreadsheet(connection, company.id()).previewArticles(input, true);
+                return new ArticleImportPreview(new RegisterImportPreview(workbook.review()), workbook.duplicateCount());
+            });
+        }
+
         /** Applies one confirmed preview atomically. Run off EDT. */
         public int applyRegisterImport(RegisterImportPreview preview) throws SQLException {
             Objects.requireNonNull(preview);
