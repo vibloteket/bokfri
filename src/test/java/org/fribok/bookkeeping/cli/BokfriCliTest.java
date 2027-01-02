@@ -2400,11 +2400,18 @@ class BokfriCliTest {
                 "{\"supplierNumber\":\"L100\",\"date\":\"%s\",\"vat\":50,\"rows\":["
                         + "{\"description\":\"Inköp\",\"quantity\":2,\"unitPrice\":100,"
                         + "\"account\":%d}]}", yearFrom, expenseAccount));
+        var invoicePreview = checkedJson(context, "supplier-invoice", "validate", "--file", invoiceFile.toString());
+        var outsideYear = Files.writeString(temporaryDirectory.resolve("outside-year-supplier-invoice.json"),
+                Files.readString(invoiceFile).replace(yearFrom, LocalDate.parse(yearFrom).minusDays(1).toString()));
+        var outsideYearRefusal = execute(concat(context, "supplier-invoice", "create", "--file", outsideYear.toString()));
+        assertThat(outsideYearRefusal.exitCode()).isNotZero();
+        assertThat(new ObjectMapper().readTree(outsideYearRefusal.stderr()).at("/error/code").asText())
+                .isEqualTo("SUPPLIER_INVOICE_INVALID");
         Result created = execute(concat(context, "supplier-invoice", "create", "--file",
                 invoiceFile.toString()));
         assertThat(created.exitCode()).as(created.stderr()).isZero();
         int invoiceNumber = new ObjectMapper().readTree(created.stdout()).path("number").asInt();
-        assertThat(invoiceNumber).isPositive();
+        assertThat(invoiceNumber).isPositive().isEqualTo(invoicePreview.required("number").asInt());
 
         Result listed = execute(concat(context, "supplier-invoice", "list"));
         assertThat(listed.exitCode()).isZero();

@@ -3673,7 +3673,43 @@ public class BokfriCli implements Runnable {
             this.command = (SupplierInvoiceCommand) parentCommand;
             args.option("--file", "file", STRING, value -> this.file = value, "", REQUIRED);
         }
-        SupplierInvoiceCommand command;String file;abstract boolean persist();public Integer call(){BokfriCli root=command.parent;ResolvedContext c=root.resolveContext(true,true);SupplierInvoiceInput input=readSupplierInvoiceInput(file);try(BokfriRuntime r=root.openRuntime(c.dataDir())){SSNewCompany co=r.selectCompany(c.companyId());SSNewAccountingYear y=r.selectYear(co,c.yearId());if(!r.isNormalized())r.database().init(false);SSSupplierInvoice i=toSupplierInvoice(input,r);var v=SupplierInvoiceValidator.validate(i);if(!v.valid())throw supplierInvoiceValidationFailure(v);Map<String,Object>x=supplierInvoiceDetails(i,r);x.put("number",r.nextSupplierInvoiceNumber());x.put("dryRun",!persist());x.put("created",persist());x.put("selection",selectedContext(c,co,y));if(persist()){r.addSupplierInvoice(i);x.put("number",i.getNumber());}root.output(x,persist()?"Created supplier invoice "+i.getNumber():"Supplier invoice is valid; no changes written");return 0;}catch(Exception e){throw databaseFailure(e);}}}
+        SupplierInvoiceCommand command;
+        String file;
+        abstract boolean persist();
+
+        @Override public Integer call() {
+            var root = command.parent;
+            var context = root.resolveContext(true, true);
+            var input = readSupplierInvoiceInput(file);
+            try (var runtime = root.openRuntime(context.dataDir())) {
+                var company = runtime.selectCompany(context.companyId());
+                var year = runtime.selectYear(company, context.yearId());
+                if (runtime.isNormalized() && (input.getDate().isBefore(year.getLocalFrom())
+                        || input.getDate().isAfter(year.getLocalTo()))) {
+                    throw new CliException("SUPPLIER_INVOICE_INVALID",
+                            "Invoice date must be within the selected accounting year");
+                }
+                if (!runtime.isNormalized()) runtime.database().init(false);
+                var invoice = toSupplierInvoice(input, runtime);
+                var validation = SupplierInvoiceValidator.validate(invoice);
+                if (!validation.valid()) throw supplierInvoiceValidationFailure(validation);
+                var result = supplierInvoiceDetails(invoice, runtime);
+                result.put("number", runtime.nextSupplierInvoiceNumber());
+                result.put("dryRun", !persist());
+                result.put("created", persist());
+                result.put("selection", selectedContext(context, company, year));
+                if (persist()) {
+                    runtime.addSupplierInvoice(invoice);
+                    result.put("number", invoice.getNumber());
+                }
+                root.output(result, persist() ? "Created supplier invoice " + invoice.getNumber()
+                        : "Supplier invoice is valid; no changes written");
+                return 0;
+            } catch (Exception failure) {
+                throw databaseFailure(failure);
+            }
+        }
+    }
     static class SupplierInvoiceValidate extends SupplierInvoiceOperation{
         static CliCommandTree.Definition<?> definition() {
             return command("validate", "", SupplierInvoiceValidate::new, SupplierInvoiceValidate::bindArguments);
