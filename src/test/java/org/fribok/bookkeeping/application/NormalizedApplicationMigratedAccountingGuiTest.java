@@ -48,24 +48,39 @@ class NormalizedApplicationMigratedAccountingGuiTest {
 
     // Surefire runs this integration class in its own JVM. Install a process-wide
     // filter so the guard also sees deserialization in Swing and database workers.
-    private static volatile AtomicInteger deserializationAttempts;
+    private static volatile DeserializationGuard deserializationGuard;
+
+    private record DeserializationGuard(AtomicInteger attempts, boolean allowBundledReports) {}
+
+    private static final StackWalker STACK_WALKER = StackWalker.getInstance();
 
     @BeforeAll
     static void installDeserializationGuard() {
         ObjectInputFilter.Config.setSerialFilter(info -> {
-            var attempts = deserializationAttempts;
-            if (attempts == null) return ObjectInputFilter.Status.UNDECIDED;
-            attempts.incrementAndGet();
+            var guard = deserializationGuard;
+            if (guard == null) return ObjectInputFilter.Status.UNDECIDED;
+            // CompiledReports only reads fixed classpath resources keyed by ReportLayout.
+            // Keep rejecting every other stream, including user and accounting data.
+            if (guard.allowBundledReports() && STACK_WALKER.walk(frames -> frames.anyMatch(frame ->
+                    frame.getClassName().equals("se.swedsoft.bookkeeping.print.CompiledReports")
+                            && frame.getMethodName().equals("get")))) {
+                return ObjectInputFilter.Status.UNDECIDED;
+            }
+            guard.attempts().incrementAndGet();
             return ObjectInputFilter.Status.REJECTED;
         });
     }
 
     private static AutoCloseable rejectDeserialization() {
+        return rejectDeserialization(false);
+    }
+
+    private static AutoCloseable rejectDeserialization(boolean allowBundledReports) {
         var attempts = new AtomicInteger();
-        deserializationAttempts = attempts;
+        deserializationGuard = new DeserializationGuard(attempts, allowBundledReports);
         return () -> {
-            deserializationAttempts = null;
-            assertEquals(0, attempts.get(), "ObjectInputStream filter callbacks in normalized workflow");
+            deserializationGuard = null;
+            assertEquals(0, attempts.get(), "Unexpected deserialization in normalized workflow");
         };
     }
 
@@ -193,7 +208,7 @@ class NormalizedApplicationMigratedAccountingGuiTest {
         new NormalizedMigrationService(Clock.systemUTC()).migrate(data);
         Path pdf = temp.resolve("sales.pdf");
         try (var legacyGuard = new NormalizedApplicationOwnerTest.LegacyGuard();
-                var serializationGuard = rejectDeserialization()) {
+                var serializationGuard = rejectDeserialization(true)) {
             var result = cli(data, List.of("--company-id", "40", "--year-id", "47"),
                     List.of("sale-values", "--from", DATE.withDayOfMonth(1).toString(),
                             "--to", DATE.toString(), "--output", pdf.toString()));
