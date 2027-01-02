@@ -70,6 +70,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton paymentDefaults = new JButton(text("paymentdefaults"));
     private final JButton vatRates = new JButton(text("vatrates"));
     private final JButton vatPeriod = new JButton(text("vatperiod"));
+    private final JButton paymentAccounts = new JButton(text("paymentaccounts"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
     private final JButton companyIdentity = new JButton(text("companyidentity"));
@@ -268,6 +269,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         actions.add(standardText);
         standardText.setName("workspace-standard-text");
         standardText.addActionListener(event -> editStandardText());
+        actions.add(paymentAccounts);
+        paymentAccounts.setName("workspace-payment-accounts");
+        paymentAccounts.addActionListener(event -> editPaymentAccounts());
         actions.add(inputVatDefault);
         inputVatDefault.setName("workspace-input-vat-default");
         inputVatDefault.addActionListener(event -> editInputVatDefault());
@@ -786,6 +790,29 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 controls();
             }
         }.execute();
+    }
+
+    private void editPaymentAccounts() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "inputvatfailed", lease::paymentAccountDefaults, review -> {
+            var choices = review.accounts().stream().map(a -> a.number()).toArray(Integer[]::new);
+            var incoming = new JComboBox<>(choices);
+            var outgoing = new JComboBox<>(choices);
+            incoming.setSelectedIndex(-1);
+            outgoing.setSelectedIndex(-1);
+            if (javax.swing.JOptionPane.showConfirmDialog(this,
+                    new Object[] {text("paymentaccountshelp"),
+                            text("paymentaccountin") + " " + review.incoming(), incoming,
+                            text("paymentaccountout") + " " + review.outgoing(), outgoing},
+                    text("paymentaccounts"), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || !available() || selected != lease) return;
+            var in = (Integer) incoming.getSelectedItem();
+            var out = (Integer) outgoing.getSelectedItem();
+            if (in == null && out == null) return;
+            settingsTask(lease, "inputvatfailed", () -> { lease.savePaymentAccountDefaults(review, in, out); return true; },
+                    saved -> status.setText(text("paymentaccountssaved")));
+        });
     }
 
     private void editInputVatDefault() {
@@ -1472,6 +1499,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         measurementUnits.setEnabled(companyContact.isEnabled());
         rounding.setEnabled(companyContact.isEnabled());
         standardText.setEnabled(companyContact.isEnabled());
+        paymentAccounts.setEnabled(companyContact.isEnabled());
         inputVatDefault.setEnabled(companyContact.isEnabled());
         deliveryDefaults.setEnabled(companyContact.isEnabled());
         paymentDefaults.setEnabled(companyContact.isEnabled());
