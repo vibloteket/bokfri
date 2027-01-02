@@ -71,6 +71,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
     private final JButton vatPeriod = new JButton(text("vatperiod"));
     private final JButton inputVatDefault = new JButton(text("inputvatdefault"));
     private final JButton companyContact = new JButton(text("contactedit"));
+    private final JButton companyIdentity = new JButton(text("companyidentity"));
     private final JButton registration = new JButton(text("registration"));
     private final JButton rounding = new JButton(text("rounding"));
     private final JButton measurementUnits = new JButton(text("measurementunits"));
@@ -244,6 +245,9 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         var actions = new JPanel();
         actions.add(createInvoice);
         actions.add(companyContact);
+        actions.add(companyIdentity);
+        companyIdentity.setName("workspace-company-identity");
+        companyIdentity.addActionListener(event -> editCompanyIdentity());
         actions.add(registration);
         registration.setName("workspace-company-registration");
         registration.addActionListener(event -> editCompanyRegistration());
@@ -799,6 +803,44 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         });
     }
 
+    private void editCompanyIdentity() {
+        if (!available() || selected == null || !selected.isActive()) return;
+        var lease = selected;
+        settingsTask(lease, "companyidentityfailed", lease::companyIdentity, review -> {
+            var old = review.identity();
+            var values = new String[] { old.name(), old.corporateId(), old.vatNumber() };
+            var keys = new String[] { "name", "registrationnumber", "vatregistrationnumber" };
+            var fields = new JPanel(new GridLayout(keys.length, 2));
+            var inputs = new javax.swing.JTextField[keys.length];
+            for (int i = 0; i < keys.length; i++) {
+                var label = new JLabel(SSBundle.getBundle().getString("companypanel.basic." + keys[i]));
+                inputs[i] = new javax.swing.JTextField(values[i], 24);
+                inputs[i].setEditable(review.editable());
+                label.setLabelFor(inputs[i]);
+                fields.add(label);
+                fields.add(inputs[i]);
+            }
+            if (javax.swing.JOptionPane.showConfirmDialog(this, new Object[] {text("companyidentityhelp"), fields},
+                    companyIdentity.getText(), javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION
+                    || selected != lease || !available() || !review.editable()) return;
+            for (int i = 0; i < values.length; i++) {
+                if (!Objects.toString(values[i], "").equals(inputs[i].getText())) values[i] = inputs[i].getText();
+            }
+            var next = new Selection.CompanyIdentity(values[0], values[1], values[2]);
+            if (next.equals(old)) return;
+            settingsTask(lease, "companyidentityfailed", () -> {
+                lease.saveCompanyIdentity(review, next);
+                return true;
+            }, saved -> {
+                if (!lease.isActive()) {
+                    selected = null;
+                    context.setText(text("unselected"));
+                    reload(lease.company().id());
+                }
+            }, true);
+        });
+    }
+
     private void editCompanyRegistration() {
         if (!available() || selected == null || !selected.isActive()) return;
         var lease = selected;
@@ -1120,6 +1162,11 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
 
     private <T> void settingsTask(Selection lease, String failureKey, java.util.concurrent.Callable<T> action,
             java.util.function.Consumer<T> success) {
+        settingsTask(lease, failureKey, action, success, false);
+    }
+
+    private <T> void settingsTask(Selection lease, String failureKey, java.util.concurrent.Callable<T> action,
+            java.util.function.Consumer<T> success, boolean allowRetired) {
         busy = true;
         controls();
         new SwingWorker<T, Void>() {
@@ -1131,7 +1178,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
                 controls();
                 try {
                     T result = get();
-                    if (available() && lease.isActive()) success.accept(result);
+                    if (available() && (allowRetired || lease.isActive())) success.accept(result);
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException failed) {
@@ -1381,6 +1428,7 @@ public final class NormalizedDocumentWorkspace extends JPanel implements AutoClo
         reload.setEnabled(active);
         backup.setEnabled(active);
         companyContact.setEnabled(active && selected != null && selected.isActive());
+        companyIdentity.setEnabled(companyContact.isEnabled());
         registration.setEnabled(companyContact.isEnabled());
         paymentDetails.setEnabled(companyContact.isEnabled());
         measurementUnits.setEnabled(companyContact.isEnabled());

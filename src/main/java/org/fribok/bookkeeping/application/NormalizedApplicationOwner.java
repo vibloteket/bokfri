@@ -1039,6 +1039,11 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
 
         private <T> T writeSelection(boolean serializable, LeaseOperation<T> insert) throws SQLException {
+            return writeSelection(serializable, insert, () -> {});
+        }
+
+        private <T> T writeSelection(boolean serializable, LeaseOperation<T> insert, Runnable afterCommit)
+                throws SQLException {
             synchronized (gate) {
                 boolean committed = false;
                 try (var connection = openLease(this)) {
@@ -1048,6 +1053,7 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                         T result = insert.run(connection);
                         connection.commit();
                         committed = true;
+                        afterCommit.run();
                         return result;
                     } catch (SQLException | RuntimeException | Error failure) {
                         rollback(connection, failure);
@@ -1466,6 +1472,94 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                     return new RoundingReview(rows.getBoolean(1), rows.getBoolean(2));
                 }
             }
+        }
+
+        public record CompanyIdentity(String name, String corporateId, String vatNumber) {}
+
+        public final class CompanyIdentityReview {
+            private final CompanyIdentity identity;
+            private final boolean editable;
+            private CompanyIdentityReview(CompanyIdentity identity, boolean editable) {
+                this.identity = identity;
+                this.editable = editable;
+            }
+            public CompanyIdentity identity() { return identity; }
+            public boolean editable() { return editable; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public CompanyIdentityReview companyIdentity() throws SQLException {
+            return readSelection(this::readCompanyIdentity);
+        }
+
+        private CompanyIdentityReview readCompanyIdentity(Connection connection) throws SQLException {
+            // Legacy-compatible renderers supply the company identity at print time.
+            try (var query = connection.prepareStatement("""
+                    SELECT c.name,c.corporate_id,c.vat_number,
+                        NOT EXISTS (SELECT 1 FROM voucher v JOIN accounting_year y ON y.id=v.accounting_year_id WHERE y.company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_credit_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM periodic_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM customer_order WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM tender WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM supplier_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM supplier_credit_invoice WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM purchase_order WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM inpayment WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM outpayment WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM indelivery WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM outdelivery WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM inventory WHERE company_id=c.id)
+                        AND NOT EXISTS (SELECT 1 FROM vat_history_evidence WHERE company_id=c.id)
+                    FROM company c WHERE c.legacy_id=?
+                    """)) {
+                query.setInt(1, company.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Selected company no longer exists");
+                    return new CompanyIdentityReview(new CompanyIdentity(row.getString(1), row.getString(2), row.getString(3)),
+                            row.getBoolean(4));
+                }
+            }
+        }
+
+        public void saveCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(input);
+            var old = review.identity();
+            var next = new CompanyIdentity(identityText(old.name(), input.name(), 255),
+                    identityText(old.corporateId(), input.corporateId(), 64), identityText(old.vatNumber(), input.vatNumber(), 64));
+            if (next.name() == null || next.name().isBlank()) throw new IllegalArgumentException("Company name is required");
+            if (next.equals(old)) return;
+            writeSelection(true, connection -> {
+                var now = readCompanyIdentity(connection);
+                if (!old.equals(now.identity()) || !Objects.equals(old.name(), company.name())) {
+                    throw new SQLException("Company identity changed; review again");
+                }
+                if (!review.editable() || !now.editable()) {
+                    throw new IllegalArgumentException("Existing accounting or documents prevent changing company identity");
+                }
+                if (!Objects.equals(next.name(), old.name()) && companyIdentities(connection).stream()
+                        .anyMatch(other -> other.id() != company.id() && Objects.equals(other.name(), next.name()))) {
+                    throw new IllegalArgumentException("Company name already exists");
+                }
+                try (var update = connection.prepareStatement(
+                        "UPDATE company SET name=?,corporate_id=?,vat_number=? WHERE legacy_id=?")) {
+                    update.setString(1, next.name());
+                    update.setString(2, next.corporateId());
+                    update.setString(3, next.vatNumber());
+                    update.setInt(4, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            }, () -> {
+                synchronized (state) {
+                    if (current == this) { current = null; retire(); }
+                }
+            });
+        }
+
+        private static String identityText(String old, String input, int limit) {
+            return Objects.equals(old, input) ? old : companyText(input, limit);
         }
 
         public record CompanyRegistration(String residence, boolean taxRegistered) {}
