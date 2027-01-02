@@ -404,6 +404,21 @@ public final class BokfriRuntime implements AutoCloseable {
         database().addVoucher(voucher, false);
     }
 
+    int prepareManualVoucher(org.fribok.bookkeeping.application.NormalizedManualVoucherCommands.Draft draft,
+            boolean post) throws SQLException {
+        var commands = selectApplicationYear().vouchers();
+        try {
+            var review = commands.preview(draft);
+            return post ? commands.post(review) : review.number();
+        } catch (IllegalArgumentException invalid) {
+            throw new CliException("VOUCHER_INVALID", invalid.getMessage(), invalid);
+        } catch (SQLException failure) {
+            if (!applicationOwner.isBlocked()) throw failure;
+            throw new CliException("VOUCHER_CREATE_COMMIT_UNKNOWN",
+                    "Voucher commit outcome is unknown; inspect the database before retrying", failure);
+        }
+    }
+
     /** Assigns new numbers to a normalized XLSX batch and commits it as one unit. */
     void addSpreadsheetVouchers(List<SSVoucher> vouchers) throws SQLException {
         if (!isNormalized()) throw new IllegalStateException("Batch import requires normalized storage");

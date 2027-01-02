@@ -6354,16 +6354,26 @@ public class BokfriCli implements Runnable {
                 SSVoucher voucher = toVoucher(input, catalogue);
                 VoucherValidationResult validation = validateVoucher(voucher, year,
                         runtime.isNormalized() ? catalogue : null);
-                Map<String, Object> result = voucherResult(context, company, year, voucher,
-                        validation, persist(), runtime.nextVoucherNumber());
                 if (!validation.valid()) {
                     throw validationFailure(validation);
                 }
-                if (persist()) {
-                    runtime.addVoucher(voucher);
-                    result.put("number", voucher.getNumber());
-                    result.put("created", true);
+                int number;
+                if (runtime.isNormalized()) {
+                    var draft = new NormalizedManualVoucherCommands.Draft(input.getDate(), input.getDescription(),
+                            input.getRows().stream().map(row -> new NormalizedManualVoucherCommands.Row(
+                                    row.getAccount(), row.getDebit(), row.getCredit(), row.getProject(),
+                                    row.getResultUnit())).toList());
+                    number = runtime.prepareManualVoucher(draft, persist());
+                } else {
+                    number = runtime.nextVoucherNumber();
+                    if (persist()) {
+                        runtime.addVoucher(voucher);
+                        number = voucher.getNumber();
+                    }
                 }
+                Map<String, Object> result = voucherResult(context, company, year, voucher,
+                        validation, persist(), number);
+                if (persist()) result.put("created", true);
                 root.output(result, voucherText(result, validation));
                 return 0;
             } catch (Exception exception) {
