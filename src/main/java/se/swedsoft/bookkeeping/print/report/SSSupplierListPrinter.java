@@ -14,6 +14,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.SUPPLIERLIST;
+
 
 /**
  * Date: 2006-mar-03
@@ -50,9 +52,7 @@ public class SSSupplierListPrinter extends SSPrinter {
     }
 
     private void configureReport() {
-        setPageHeader("header.jrxml");
-        setColumnHeader("supplierlist.jrxml");
-        setDetail("supplierlist.jrxml");
+        setReportLayout(SUPPLIERLIST);
     }
 
     /**

@@ -21,6 +21,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.CREDITINVOICEJOURNAL;
+import static se.swedsoft.bookkeeping.print.ReportLayout.CREDITINVOICEJOURNAL_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -75,10 +78,7 @@ public class SSCreditinvoicejournalPrinter extends SSPrinter {
     }
 
     private void configureReport(LocalDate iDate) {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("journals/creditinvoicejournal.jrxml");
-        setDetail("journals/creditinvoicejournal.jrxml");
-        setSummary("journals/creditinvoicejournal.jrxml");
+        setReportLayout(CREDITINVOICEJOURNAL);
 
         addParameter("periodTitle", iBundle.getString("creditinvoicejournal.periodtitle"));
         addParameter("periodText", iDate);
@@ -212,10 +212,8 @@ public class SSCreditinvoicejournalPrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
+            setReportLayout(CREDITINVOICEJOURNAL_ROWS);
 
-            setDetail("journals/creditinvoicejournal.rows.jrxml");
-            // setSummary("journals/invoicejournal.rows.jrxml");
 
             iModel = new SSDefaultTableModel<>() {
 

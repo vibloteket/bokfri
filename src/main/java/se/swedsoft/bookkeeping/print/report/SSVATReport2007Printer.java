@@ -15,6 +15,9 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.VATREPORT2007;
+import static se.swedsoft.bookkeeping.print.ReportLayout.VATREPORT2007_ROWS;
+
 
 /**
  * Date: 2006-mar-02
@@ -52,9 +55,7 @@ public class SSVATReport2007Printer extends SSPrinter {
         this.iDateTo = iDateTo;
         iAccounts = iAccountingYear.getAccounts();
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("vatreport2007.jrxml");
-        setDetail("vatreport2007.jrxml");
+        setReportLayout(VATREPORT2007);
 
         calculate();
     }
@@ -370,9 +371,7 @@ public class SSVATReport2007Printer extends SSPrinter {
          *
          */
         public SSVATReportRowPrinter() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("vatreport2007.rows.jrxml");
+            setReportLayout(VATREPORT2007_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

@@ -19,6 +19,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.REMINDER;
+import static se.swedsoft.bookkeeping.print.ReportLayout.REMINDER_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -93,13 +96,7 @@ public class SSReminderPrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/reminder.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        setDetail("sales/reminder.jrxml");
-        setColumnHeader("sales/reminder.jrxml");
+        setReportLayout(REMINDER);
 
         addParameters();
 
@@ -239,11 +236,7 @@ public class SSReminderPrinter extends SSPrinter {
         }
 
         private void initialize() {
-            setMargins(0, 0, 0, 0);
-
-            setColumnHeader("sales/reminder.rows.jrxml");
-            setDetail("sales/reminder.rows.jrxml");
-            setSummary("sales/reminder.rows.jrxml");
+            setReportLayout(REMINDER_ROWS);
         }
 
         /**

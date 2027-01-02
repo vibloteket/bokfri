@@ -12,6 +12,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.STARTINGAMOUNT;
+
 
 /**
  * Date: 2006-feb-16
@@ -50,10 +52,7 @@ public class SSStartingAmountPrinter extends SSPrinter {
         this.iFrom = iFrom;
         this.iTo = iTo;
 
-        setPageHeader("header.jrxml");
-        setColumnHeader("startingammount.jrxml");
-        setDetail("startingammount.jrxml");
-        setSummary("startingammount.jrxml");
+        setReportLayout(STARTINGAMOUNT);
     }
 
     /**

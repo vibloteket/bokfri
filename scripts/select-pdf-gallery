@@ -9,7 +9,7 @@ fi
 # Compare the entire PR. Include shared production code and data rather than
 # trying to infer which report can be affected by a change in calculations.
 if git diff --quiet "$1...$2" -- \
-    src/main pom.xml .mvn mvnw mvnw.cmd data db database.config \
+    src/main src/build pom.xml .mvn mvnw mvnw.cmd data db database.config \
     scripts/PdfGallery.java scripts/PdfGalleryImages.java scripts/pdf-gallery \
     scripts/pdf-gallery-baselines scripts/select-pdf-gallery; then
   echo 'run=false'

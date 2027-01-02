@@ -20,6 +20,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.ACCOUNTSRECIEVABLE;
+import static se.swedsoft.bookkeeping.print.ReportLayout.ACCOUNTSRECIEVABLE_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -119,10 +122,7 @@ public class SSAccountsRecievablePrinter extends SSPrinter {
                 iBundle.getString("accountsrecievablereport.periodtitle"));
         addParameter("periodText", iDate);
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("accountsrecievable.jrxml");
-        setDetail("accountsrecievable.jrxml");
-        setSummary("accountsrecievable.jrxml");
+        setReportLayout(ACCOUNTSRECIEVABLE);
     }
 
     /**
@@ -236,10 +236,7 @@ public class SSAccountsRecievablePrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("accountsrecievable.row.jrxml");
-            setSummary("accountsrecievable.row.jrxml");
+            setReportLayout(ACCOUNTSRECIEVABLE_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

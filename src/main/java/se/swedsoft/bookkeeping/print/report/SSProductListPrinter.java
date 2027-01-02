@@ -19,6 +19,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.PRODUCTLIST;
+import static se.swedsoft.bookkeeping.print.ReportLayout.PRODUCTLIST_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -69,9 +72,7 @@ public class SSProductListPrinter extends SSPrinter {
     }
 
     private void configureReport() {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("productlist.jrxml");
-        setDetail("productlist.jrxml");
+        setReportLayout(PRODUCTLIST);
     }
 
     /**
@@ -198,10 +199,8 @@ public class SSProductListPrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
+            setReportLayout(PRODUCTLIST_ROWS);
 
-            setDetail("productlist.parcel.jrxml");
-            // setSummary("productlist.parcel.jrxml");
 
             iModel = new SSDefaultTableModel<>() {
 

@@ -16,6 +16,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.SUPPLIERDEBT;
+
 
 /**
  * Date: 2006-mar-03
@@ -61,10 +63,7 @@ public class SSSupplierdebtPrinter extends SSPrinter {
     }
 
     private void configureReport(LocalDate iDate) {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("supplierdebt.jrxml");
-        setDetail("supplierdebt.jrxml");
-        setSummary("supplierdebt.jrxml");
+        setReportLayout(SUPPLIERDEBT);
 
         addParameter("periodTitle", iBundle.getString("supplierdebtreport.periodtitle"));
         addParameter("periodText", iDate);

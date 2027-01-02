@@ -15,6 +15,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.STOCKVALUE;
+
 
 /**
  * Date: 2006-mar-03
@@ -42,10 +44,7 @@ public class SSStockValuePrinter extends SSPrinter {
 
         iStock.update();
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("stockvalue.jrxml");
-        setDetail("stockvalue.jrxml");
-        setSummary("stockvalue.jrxml");
+        setReportLayout(STOCKVALUE);
     }
 
     /**
@@ -66,10 +65,7 @@ public class SSStockValuePrinter extends SSPrinter {
                 SSBundle.getBundle().getString("stockvaluereport.periodtitle"));
         addParameter("periodText", iDate);
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("stockvalue.jrxml");
-        setDetail("stockvalue.jrxml");
-        setSummary("stockvalue.jrxml");
+        setReportLayout(STOCKVALUE);
     }
 
     /**

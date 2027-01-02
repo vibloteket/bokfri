@@ -22,6 +22,8 @@ import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.VATCONTROL2015;
+
 
 /**
  * $Id$
@@ -82,10 +84,7 @@ public class SSVATControl2015Printer extends SSPrinter {    private static final
         this.iStartVoucher = iStartVoucher;
         iAccounts = iAccountingYear.getAccounts();
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("vatcontrol2015.jrxml");
-        setDetail("vatcontrol2015.jrxml");
-        setSummary("vatcontrol2015.jrxml");
+        setReportLayout(VATCONTROL2015);
 
         calculate();
     }

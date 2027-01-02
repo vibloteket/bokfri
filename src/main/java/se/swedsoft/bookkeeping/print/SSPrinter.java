@@ -19,15 +19,12 @@ import javax.swing.*;
 import javax.swing.event.InternalFrameAdapter;
 import javax.swing.event.InternalFrameEvent;
 import javax.swing.event.InternalFrameListener;
-import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
-
-import static se.swedsoft.bookkeeping.print.SSReport.ReportField.*;
 
 
 /**
@@ -137,120 +134,9 @@ public abstract class SSPrinter {
         iReport.addParameters(iParameters);
     }
 
-    /**
-     *
-     * @param pPageHeader
-     */
-    protected void setPageHeader(String pPageHeader) {
-        iReport.setField(PAGE_HEADER, pPageHeader);
-    }
-
-    /**
-     *
-     * @param pPageFooter
-     */
-    protected void setPageFooter(String pPageFooter) {
-        iReport.setField(PAGE_FOOTER, pPageFooter);
-    }
-
-    /**
-     *
-     * @param pColumnName
-     */
-    protected void setColumnHeader(String pColumnName) {
-        iReport.setField(COLUMN_HEADER, pColumnName);
-    }
-
-    /**
-     *
-     * @param pColumnName
-     */
-    protected void setColumnFooter(String pColumnName) {
-        iReport.setField(COLUMN_FOOTER, pColumnName);
-    }
-
-    /**
-     *
-     * @param pDetailName
-     */
-    protected void setDetail(String pDetailName) {
-        iReport.setField(DETAIL, pDetailName);
-    }
-
-    /**
-     *
-     * @param pSummaryName
-     */
-    protected void setSummary(String pSummaryName) {
-        iReport.setField(SUMMARY, pSummaryName);
-    }
-
-    /**
-     *
-     * @param pBackgroundName
-     */
-    protected void setBackground(String pBackgroundName) {
-        iReport.setField(BACKGROUND, pBackgroundName);
-    }
-
-    /**
-     *
-     * @param pLastPageFootername
-     */
-    protected void setLastPageFooter(String pLastPageFootername) {
-        iReport.setField(LAST_PAGE_FOOTER, pLastPageFootername);
-    }
-
-    /**
-     *
-     * @param pMargins
-     */
-    protected void setMargins(Insets pMargins) {
-        iReport.setMargins(pMargins);
-    }
-
-    /**
-     *
-     * @param iColumnCount
-     */
-    public void setColumnCount(int iColumnCount) {
-        iReport.setColumnCount(iColumnCount);
-    }
-
-    /**
-     *
-     * @param iColumnSpacing
-     */
-    public void setColumnSpacing(int iColumnSpacing) {
-        iReport.setColumnSpacing(iColumnSpacing);
-    }
-
-    /**
-     *
-     * @param iColumnWidth
-     */
-    public void setColumnWidth(int iColumnWidth) {
-        iReport.setColumnWidth(iColumnWidth);
-    }
-
-    /**
-     *
-     * @param top
-     * @param left
-     * @param bottom
-     * @param right
-     */
-    protected void setMargins(int top, int left, int bottom, int right) {
-        iReport.setMargins(new Insets(top, left, bottom, right));
-    }
-
-    /**
-     *
-     * @param width
-     * @param height
-     */
-    protected void setSize(int width, int height) {
-        iReport.setSize(new Point(width, height));
+    /** Selects a layout packaged by the report build. */
+    protected final void setReportLayout(ReportLayout layout) {
+        iReport.setLayout(layout);
     }
 
     /**

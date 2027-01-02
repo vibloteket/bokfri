@@ -18,6 +18,8 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.SALEREPORT;
+
 
 /**
  * Date: 2007-mar-21
@@ -71,9 +73,7 @@ public class SSSaleReportPrinter extends SSPrinter {
         for (SSProduct product : products) {
             productsByNumber.putIfAbsent(product.getNumber(), product);
         }
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("salereport.jrxml");
-        setDetail("salereport.jrxml");
+        setReportLayout(SALEREPORT);
     }
 
     private SSProduct findProduct(String number) {
@@ -106,9 +106,7 @@ public class SSSaleReportPrinter extends SSPrinter {
         this.iAscending = iAscending;
         iProducts = SSDB.getInstance().getProducts();
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("salereport.jrxml");
-        setDetail("salereport.jrxml");
+        setReportLayout(SALEREPORT);
     }
 
     /**

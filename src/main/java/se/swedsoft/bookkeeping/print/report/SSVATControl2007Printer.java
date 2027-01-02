@@ -19,6 +19,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.VATCONTROL2007;
+
 
 /**
  * Date: 2006-mar-02
@@ -52,10 +54,7 @@ public class SSVATControl2007Printer extends SSPrinter {
         this.iDateTo = iDateTo;
         iAccounts = iAccountingYear.getAccounts();
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("vatcontrol2007.jrxml");
-        setDetail("vatcontrol2007.jrxml");
-        setSummary("vatcontrol2007.jrxml");
+        setReportLayout(VATCONTROL2007);
 
         calculate();
     }

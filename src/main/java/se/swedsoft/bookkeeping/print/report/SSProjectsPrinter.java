@@ -9,6 +9,8 @@ import se.swedsoft.bookkeeping.print.SSPrinter;
 
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.PROJECTS;
+
 
 /**
  * Date: 2006-mar-01
@@ -32,9 +34,7 @@ public class SSProjectsPrinter extends SSPrinter {
     public SSProjectsPrinter(List<SSNewProject> pProjects) {
         iProjects = pProjects;
 
-        setPageHeader("header.jrxml");
-        setColumnHeader("projects.jrxml");
-        setDetail("projects.jrxml");
+        setReportLayout(PROJECTS);
     }
 
     /**

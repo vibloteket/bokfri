@@ -22,6 +22,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.VOUCHER;
+import static se.swedsoft.bookkeeping.print.ReportLayout.VOUCHER_ROWS;
+
 
 /**
  * Date: 2006-mar-02
@@ -85,9 +88,7 @@ public class SSVoucherPrinter extends SSPrinter {
         iTitle = pTitle;
         iMarkedAccounts = Collections.emptyList();
 
-        setPageHeader("header.jrxml");
-        setDetail("voucher.jrxml");
-        setColumnHeader("voucher.jrxml");
+        setReportLayout(VOUCHER);
     }
 
     /**
@@ -217,10 +218,7 @@ public class SSVoucherPrinter extends SSPrinter {
         }
 
         private void initialize() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("voucher.rows.jrxml");
-            setSummary("voucher.rows.jrxml");
+            setReportLayout(VOUCHER_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

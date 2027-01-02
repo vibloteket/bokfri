@@ -16,6 +16,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.BALANCE;
+
 
 /**
  * Date: 2006-feb-16
@@ -71,10 +73,7 @@ public class SSBalancePrinter extends SSPrinter {
 
         iAccountSchema = SSAccountSchema.getAccountSchema(pYearData);
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("balance.jrxml");
-        setDetail("balance.jrxml");
-        setSummary("balance.jrxml");
+        setReportLayout(BALANCE);
     }
 
     /**

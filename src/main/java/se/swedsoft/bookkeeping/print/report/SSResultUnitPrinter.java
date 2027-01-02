@@ -9,6 +9,8 @@ import se.swedsoft.bookkeeping.print.SSPrinter;
 
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.RESULTUNIT;
+
 
 /**
  * Date: 2006-mar-01
@@ -32,9 +34,7 @@ public class SSResultUnitPrinter extends SSPrinter {
     public SSResultUnitPrinter(List<SSNewResultUnit> pResultUnits) {
         iResultUnits = pResultUnits;
 
-        setPageHeader("header.jrxml");
-        setColumnHeader("resultunits.jrxml");
-        setDetail("resultunits.jrxml");
+        setReportLayout(RESULTUNIT);
     }
 
     /**

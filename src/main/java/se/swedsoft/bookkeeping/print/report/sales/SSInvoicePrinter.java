@@ -20,6 +20,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.INVOICE;
+import static se.swedsoft.bookkeeping.print.ReportLayout.INVOICE_ROWS;
+
 /**
  *
  * $Id$
@@ -91,14 +94,7 @@ public class SSInvoicePrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        setDetail("sales/invoice.jrxml");
-        setColumnHeader("sales/invoice.jrxml");
-        setSummary("sales/invoice.jrxml");
+        setReportLayout(INVOICE);
 
         addParameters();
     }
@@ -260,10 +256,7 @@ public class SSInvoicePrinter extends SSPrinter {
         }
 
         private void initialize() {
-            setMargins(0, 0, 0, 0);
-
-            setColumnHeader("sales/invoice.rows.jrxml");
-            setDetail("sales/invoice.rows.jrxml");
+            setReportLayout(INVOICE_ROWS);
 
 
 

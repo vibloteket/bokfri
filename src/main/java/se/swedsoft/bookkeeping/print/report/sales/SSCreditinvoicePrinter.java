@@ -20,6 +20,9 @@ import java.util.Objects;
 import java.util.Map;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.CREDITINVOICE;
+import static se.swedsoft.bookkeeping.print.ReportLayout.CREDITINVOICE_ROWS;
+
 /**
  * Date: 2006-mar-03
  * Time: 15:32:42
@@ -81,14 +84,7 @@ public class SSCreditinvoicePrinter extends SSPrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setMargins(0, 0, 0, 0);
-
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/sale.footer.jrxml");
-
-        setDetail("sales/creditinvoice.jrxml");
-        setColumnHeader("sales/creditinvoice.jrxml");
-        setColumnFooter("sales/creditinvoice.jrxml");
+        setReportLayout(CREDITINVOICE);
 
         addParameters();
 
@@ -250,10 +246,7 @@ public class SSCreditinvoicePrinter extends SSPrinter {
         }
 
         private void initialize() {
-            setMargins(0, 0, 0, 0);
-
-            setColumnHeader("sales/creditinvoice.rows.jrxml");
-            setDetail("sales/creditinvoice.rows.jrxml");
+            setReportLayout(CREDITINVOICE_ROWS);
 
 
         }

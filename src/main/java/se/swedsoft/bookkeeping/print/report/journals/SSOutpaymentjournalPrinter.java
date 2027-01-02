@@ -19,6 +19,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.OUTPAYMENTJOURNAL;
+import static se.swedsoft.bookkeeping.print.ReportLayout.OUTPAYMENTJOURNAL_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -65,10 +68,7 @@ public class SSOutpaymentjournalPrinter extends SSPrinter {
     }
 
     private void configureReport(LocalDate iDate) {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("journals/outpaymentjournal.jrxml");
-        setDetail("journals/outpaymentjournal.jrxml");
-        setSummary("journals/outpaymentjournal.jrxml");
+        setReportLayout(OUTPAYMENTJOURNAL);
 
         addParameter("periodTitle", iBundle.getString("outpaymentjournal.periodtitle"));
         addParameter("periodText", iDate);
@@ -176,9 +176,7 @@ public class SSOutpaymentjournalPrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("journals/outpaymentjournal.rows.jrxml");
+            setReportLayout(OUTPAYMENTJOURNAL_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

@@ -18,6 +18,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.SUPPLIERINVOICELIST;
+import static se.swedsoft.bookkeeping.print.ReportLayout.SUPPLIERINVOICELIST_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -52,10 +55,7 @@ public class SSSupplierInvoiceListPrinter extends SSPrinter {
     }
 
     private void configureReport() {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("supplierinvoicelist.jrxml");
-        setDetail("supplierinvoicelist.jrxml");
-        setSummary("supplierinvoicelist.jrxml");
+        setReportLayout(SUPPLIERINVOICELIST);
     }
 
     /**
@@ -205,10 +205,7 @@ public class SSSupplierInvoiceListPrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("supplierinvoicelist.row.jrxml");
-            setSummary("supplierinvoicelist.row.jrxml");
+            setReportLayout(SUPPLIERINVOICELIST_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

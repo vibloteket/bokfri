@@ -16,6 +16,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.OCRINVOICE;
+import static se.swedsoft.bookkeeping.print.ReportLayout.OCRINVOICE_BACKGROUND;
+
 
 /**
  * $Id$ 
@@ -61,17 +64,7 @@ public class SSOCRInvoicePrinter extends SSInvoicePrinter {
         setBundle(iBundle);
         setLocale(iLocale);
 
-        setPageHeader("sales/sale.header.jrxml");
-        setPageFooter("sales/ocrinvoice.jrxml");
-        setDetail("sales/ocrinvoice.jrxml");
-        setColumnHeader("sales/ocrinvoice.jrxml");
-        setColumnFooter("sales/ocrinvoice.jrxml");
-
-        if (iShowBackground) {
-            setBackground("sales/ocrinvoice.jrxml");
-        }
-
-        setMargins(0, 0, 0, 0);
+        setReportLayout(iShowBackground ? OCRINVOICE_BACKGROUND : OCRINVOICE);
 
         iCodeRow = new SSORCInvoiceCodeRow();
         iCodeRow.setReferenceNumber(iInvoice.getOCRNumber());

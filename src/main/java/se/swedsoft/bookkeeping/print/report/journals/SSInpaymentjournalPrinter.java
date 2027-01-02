@@ -19,6 +19,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.INPAYMENTJOURNAL;
+import static se.swedsoft.bookkeeping.print.ReportLayout.INPAYMENTJOURNAL_ROWS;
+
 
 /**
  * Date: 2006-mar-03
@@ -65,10 +68,7 @@ public class SSInpaymentjournalPrinter extends SSPrinter {
     }
 
     private void configureReport(LocalDate iDate) {
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("journals/inpaymentjournal.jrxml");
-        setDetail("journals/inpaymentjournal.jrxml");
-        setSummary("journals/inpaymentjournal.jrxml");
+        setReportLayout(INPAYMENTJOURNAL);
 
         addParameter("periodTitle", iBundle.getString("inpaymentjournal.periodtitle"));
         addParameter("periodText", iDate);
@@ -179,9 +179,7 @@ public class SSInpaymentjournalPrinter extends SSPrinter {
         }
 
         private void configureRows() {
-            setMargins(0, 0, 0, 0);
-
-            setDetail("journals/inpaymentjournal.rows.jrxml");
+            setReportLayout(INPAYMENTJOURNAL_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

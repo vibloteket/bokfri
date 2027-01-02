@@ -16,6 +16,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.SIMPLESTATEMENT;
+import static se.swedsoft.bookkeeping.print.ReportLayout.SIMPLESTATEMENT_ROWS;
+
 
 /**
  * Date: 2006-mar-02
@@ -61,13 +64,7 @@ public class SSSimpleStatementPrinter extends SSPrinter {
         this.iDateTo = iDateTo;
         this.iAccounts = iAccounts;
 
-        setPageHeader("simplestatement.jrxml");
-        setDetail("simplestatement.jrxml");
-        setPageFooter("simplestatement.jrxml");
-
-        setColumnCount(2);
-        setColumnWidth(275);
-        setColumnSpacing(5);
+        setReportLayout(SIMPLESTATEMENT);
 
         calculate();
     }
@@ -352,12 +349,7 @@ public class SSSimpleStatementPrinter extends SSPrinter {
          *
          */
         public GroupPrinter() {
-            setMargins(0, 0, 0, 0);
-
-            setSize(250, 842);
-            setColumnWidth(250);
-            setDetail("simplestatement.group.jrxml");
-            setSummary("simplestatement.group.jrxml");
+            setReportLayout(SIMPLESTATEMENT_ROWS);
 
             iModel = new SSDefaultTableModel<>() {
 

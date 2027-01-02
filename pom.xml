@@ -108,6 +108,55 @@
             </configuration>
           </execution>
           <execution>
+            <id>compile-jasper-reports</id>
+            <phase>process-classes</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <target>
+                <property name="report.build" location="${project.build.directory}/report-build"/>
+                <property name="report.classes" location="${project.build.outputDirectory}"/>
+                <delete dir="${report.build}"/>
+                <mkdir dir="${report.build}/tools"/>
+                <mkdir dir="${report.build}/generated"/>
+                <mkdir dir="${report.build}/compiled"/>
+                <path id="report.build.classpath">
+                  <pathelement location="${report.classes}"/>
+                  <path refid="maven.compile.classpath"/>
+                </path>
+                <javac srcdir="${project.basedir}/src/build/java" destdir="${report.build}/tools"
+                       release="25" encoding="UTF-8" includeantruntime="false"
+                       classpathref="report.build.classpath"/>
+                <java classname="se.swedsoft.bookkeeping.print.CompileReports" fork="true" failonerror="true">
+                  <jvmarg value="-Djava.awt.headless=true"/>
+                  <jvmarg value="-Dlogback.configurationFile=logback-cli.xml"/>
+                  <classpath>
+                    <pathelement location="${report.build}/tools"/>
+                    <path refid="report.build.classpath"/>
+                  </classpath>
+                  <arg file="${report.build}/compiled"/>
+                  <arg file="${report.build}/generated/BokfriReportEvaluators.java"/>
+                </java>
+                <javac srcdir="${report.build}/generated" destdir="${report.build}/compiled"
+                       release="25" encoding="UTF-8" includeantruntime="false">
+                  <classpath>
+                    <pathelement location="${report.build}/compiled"/>
+                    <path refid="report.build.classpath"/>
+                  </classpath>
+                </javac>
+                <!-- Drop stale generated classes when a template changes in a non-clean build. -->
+                <delete dir="${report.classes}/reports/compiled"/>
+                <delete>
+                  <fileset dir="${report.classes}" includes="BokfriReportEvaluators.class,BokfriLayout_*.class"/>
+                </delete>
+                <copy todir="${report.classes}">
+                  <fileset dir="${report.build}/compiled"/>
+                </copy>
+              </target>
+            </configuration>
+          </execution>
+          <execution>
             <id>stage-jpackage-input</id>
             <phase>package</phase>
             <goals>
@@ -369,7 +418,8 @@
       <groupId>net.sf.jasperreports</groupId>
       <artifactId>jasperreports-jdt</artifactId>
       <version>7.0.8</version>
-      <scope>compile</scope>
+      <!-- Needed by the build and synthetic report tests, not by the packaged application. -->
+      <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>net.sf.jasperreports</groupId>

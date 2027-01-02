@@ -14,6 +14,8 @@ import se.swedsoft.bookkeeping.print.SSPrinter;
 import java.time.LocalDate;
 import java.util.List;
 
+import static se.swedsoft.bookkeeping.print.ReportLayout.SALEVALUES;
+
 
 /**
  * Date: 2006-mar-03
@@ -35,10 +37,7 @@ public class SSSalevaluesPrinter extends SSPrinter {
         iFrom = from;
         iTo = to;
         iMonths = SSMonth.splitYearIntoMonths(from, to);
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("salevalues.jrxml");
-        setDetail("salevalues.jrxml");
-        setSummary("salevalues.jrxml");
+        setReportLayout(SALEVALUES);
     }
 
     /**
@@ -53,10 +52,7 @@ public class SSSalevaluesPrinter extends SSPrinter {
 
         iMonths = SSMonth.splitYearIntoMonths(iFrom, iTo);
 
-        setPageHeader("header_period.jrxml");
-        setColumnHeader("salevalues.jrxml");
-        setDetail("salevalues.jrxml");
-        setSummary("salevalues.jrxml");
+        setReportLayout(SALEVALUES);
     }
 
     /**
