@@ -1562,6 +1562,51 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             return Objects.equals(old, input) ? old : companyText(input, limit);
         }
 
+        public record DeclarationPreferences(String legalForm, String manualType, boolean recommended) {}
+
+        public final class DeclarationReview {
+            private final DeclarationPreferences preferences;
+            private DeclarationReview(DeclarationPreferences preferences) { this.preferences = preferences; }
+            public DeclarationPreferences preferences() { return preferences; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public DeclarationReview companyDeclaration() throws SQLException {
+            return readSelection(connection -> new DeclarationReview(readDeclaration(connection)));
+        }
+
+        private DeclarationPreferences readDeclaration(Connection connection) throws SQLException {
+            try (var query = connection.prepareStatement(
+                    "SELECT legal_form,declaration_type,recommended_declaration FROM company WHERE legacy_id=?")) {
+                query.setInt(1, company.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Selected company no longer exists");
+                    return new DeclarationPreferences(row.getString(1), row.getString(2), row.getBoolean(3));
+                }
+            }
+        }
+
+        /** Saves preferences only; SRU choices and historic evidence are not rewritten. */
+        public void saveCompanyDeclaration(DeclarationReview review, DeclarationPreferences input) throws SQLException {
+            if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
+            Objects.requireNonNull(input);
+            var old = review.preferences();
+            var next = new DeclarationPreferences(identityText(old.legalForm(), input.legalForm(), 255),
+                    identityText(old.manualType(), input.manualType(), 255), input.recommended());
+            writeSelection(true, connection -> {
+                if (!old.equals(readDeclaration(connection))) throw new SQLException("Declaration preferences changed; review again");
+                try (var update = connection.prepareStatement(
+                        "UPDATE company SET legal_form=?,declaration_type=?,recommended_declaration=? WHERE legacy_id=?")) {
+                    update.setString(1, next.legalForm());
+                    update.setString(2, next.manualType());
+                    update.setBoolean(3, next.recommended());
+                    update.setInt(4, company.id());
+                    if (update.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+                }
+                return null;
+            });
+        }
+
         public record CompanyRegistration(String residence, boolean taxRegistered) {}
 
         public final class RegistrationReview {
