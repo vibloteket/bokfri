@@ -3492,6 +3492,35 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
         }
     }
 
+    /** Validates or creates one customer without requiring a fiscal year. */
+    public void prepareCustomer(int companyId, Details details, boolean apply) throws SQLException {
+        synchronized (gate) {
+            requireAvailable();
+            boolean committed = false;
+            try (var connection = guardCommit(openValidated())) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                connection.setAutoCommit(false);
+                try {
+                    var store = new NormalizedCustomerProfileStore(connection, companyId);
+                    if (apply) {
+                        store.create(details);
+                        connection.commit();
+                        committed = true;
+                    } else {
+                        store.validateNew(details);
+                        connection.rollback();
+                    }
+                } catch (SQLException | RuntimeException | Error failure) {
+                    rollback(connection, failure);
+                    throw failure;
+                }
+            } catch (SQLException failure) {
+                if (committed) throw new SQLException("Customer created but connection close failed; do not retry", failure);
+                throw failure;
+            }
+        }
+    }
+
     public record CustomerWorkbookResult(int count, int duplicates, List<NormalizedRegisterSpreadsheet.Row> entries) {
         public CustomerWorkbookResult { entries = List.copyOf(entries); }
     }

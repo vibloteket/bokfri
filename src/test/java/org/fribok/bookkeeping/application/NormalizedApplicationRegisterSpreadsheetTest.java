@@ -190,6 +190,52 @@ class NormalizedApplicationRegisterSpreadsheetTest {
         }
     }
 
+    @Test
+    void customerJsonSharesProfileValidationAndRollsBackOnAddressFailure() throws Exception {
+        String url = "jdbc:hsqldb:file:" + Files.createDirectory(temp.resolve("db")).resolve("JFSDB");
+        try (var fixture = new NormalizedApplicationOwnerTest.Fixture(url)) {
+            execute(fixture, "UPDATE company SET contact_person='Company Contact' WHERE legacy_id=71");
+            execute(fixture, "UPDATE customer_invoice SET customer_number='OLD'");
+            execute(fixture, "ALTER TABLE customer_address ADD CONSTRAINT late_address CHECK (city <> 'Rollback')");
+        }
+        var input = temp.resolve("customer.json");
+        try (var guard = new NormalizedApplicationOwnerTest.LegacyGuard()) {
+            Files.writeString(input, """
+                    {"number":"OLD","name":"History"}
+                    """);
+            assertEquals("CUSTOMER_INVALID", customerJson(input, "validate", 71, 1).at("/error/code").asText());
+            Files.writeString(input, """
+                    {"number":"001","name":"New","deliveryAddress":{"city":"Rollback"}}
+                    """);
+            assertEquals("Company Contact", customerJson(input, "validate", 71, 0).at("/customer/ourContact").asText());
+            assertEquals("DATABASE_FAILED", customerJson(input, "create", 71, 1).at("/error/code").asText());
+            Files.writeString(input, """
+                    {"number":"001","name":"New","invoiceAddress":{"postalCode":"01234"}}
+                    """);
+            assertTrue(customerJson(input, "create", 71, 0).required("created").asBoolean());
+            assertEquals("CUSTOMER_INVALID", customerJson(input, "validate", 71, 1).at("/error/code").asText());
+            assertTrue(customerJson(input, "validate", 72, 0).required("valid").asBoolean());
+            try (var db = java.sql.DriverManager.getConnection(url + ";ifexists=true;shutdown=true", "sa", "");
+                    var sql = db.createStatement();
+                    var rows = sql.executeQuery("SELECT postal_code FROM customer_address WHERE address_type='invoice'")) {
+                assertTrue(rows.next());
+                assertEquals("01234", rows.getString(1));
+                assertFalse(rows.next());
+            }
+        }
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode customerJson(Path file, String action, int company, int expected)
+            throws Exception {
+        var out = new java.io.StringWriter();
+        var err = new java.io.StringWriter();
+        String[] args = {"--config", temp.resolve("cli.yaml").toString(), "--data-dir", temp.toString(),
+                "--company-id", Integer.toString(company), "--format", "json", "customer", action, "--file", file.toString()};
+        int code = org.fribok.bookkeeping.cli.BokfriCli.execute(args, new java.io.PrintWriter(out), new java.io.PrintWriter(err));
+        assertEquals(expected, code, err.toString());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(code == 0 ? out.toString() : err.toString());
+    }
+
     private com.fasterxml.jackson.databind.JsonNode customerImport(Path file, int expected, String... options)
             throws Exception {
         var args = new java.util.ArrayList<>(List.of("--config", temp.resolve("cli.yaml").toString(),
