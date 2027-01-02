@@ -4,6 +4,10 @@ import org.fribok.bookkeeping.dataformat.NormalizedAccountingStore;
 import org.fribok.bookkeeping.dataformat.NormalizedRegisterStore;
 import org.fribok.bookkeeping.dataformat.NormalizedSupplierInvoiceStore;
 import se.swedsoft.bookkeeping.calc.math.SSSupplierInvoiceMath;
+import se.swedsoft.bookkeeping.data.SSAccount;
+import se.swedsoft.bookkeeping.data.SSNewCompany;
+import se.swedsoft.bookkeeping.data.SSSupplierCreditInvoice;
+import se.swedsoft.bookkeeping.data.SSSupplierInvoice;
 import se.swedsoft.bookkeeping.data.SSSupplierInvoiceRow;
 
 import java.math.BigDecimal;
@@ -33,16 +37,8 @@ public final class NormalizedSupplierInvoiceCreation {
 
     /** The caller owns commit and serializes writers; the repository atomically inserts the graph. */
     public Created create(int companyId, int yearId, Draft draft) throws SQLException {
-        if (connection.getAutoCommit()) throw new SQLException("Invoice creation requires a caller-owned transaction");
-        var accounting = new NormalizedAccountingStore(connection, clock);
-        var company = accounting.getCompanies().stream().filter(c -> c.getId() == companyId).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Company not found"));
-        accounting.setCurrentCompany(company);
-        var year = accounting.getYears().stream().filter(y -> y.getId() == yearId).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Accounting year does not belong to company"));
-        if (draft.date() == null || draft.date().isBefore(year.getLocalFrom()) || draft.date().isAfter(year.getLocalTo())) {
-            throw new IllegalArgumentException("Invoice date must be within the selected accounting year");
-        }
+        var scope = scope(companyId, yearId, draft.date());
+        var company = scope.company();
         if (draft.supplierNumber() == null || draft.supplierNumber().isBlank()) {
             throw new IllegalArgumentException("Supplier number is required");
         }
@@ -62,11 +58,7 @@ public final class NormalizedSupplierInvoiceCreation {
             if (rate == null || rate.signum() <= 0) throw new IllegalArgumentException("Invoice exchange rate must be positive");
             invoice.setCurrencyRate(rate);
         }
-        var accounts = accounting.getAccounts(year);
         for (var input : draft.rows()) {
-            if (accounts.stream().noneMatch(account -> Objects.equals(account.getNumber(), input.account()))) {
-                throw new IllegalArgumentException("Cost account does not exist in selected accounting year");
-            }
             var row = new SSSupplierInvoiceRow();
             row.setDescription(input.description());
             row.setQuantity(input.quantity());
@@ -74,8 +66,54 @@ public final class NormalizedSupplierInvoiceCreation {
             row.setAccountNr(input.account());
             invoice.getRows().add(row);
         }
+        return insert(companyId, invoice, scope.accounts());
+    }
+
+    /** Inserts the full CLI draft through the same writer as the desktop manual form. */
+    public Created createPrepared(int companyId, int yearId, SSSupplierInvoice invoice) throws SQLException {
+        var scope = scope(companyId, yearId, invoice.getLocalDate());
+        if (invoice.getNumber() != null || invoice.isEntered() || invoice.getVoucher() != null
+                || invoice instanceof SSSupplierCreditInvoice) {
+            throw new IllegalArgumentException("Only a new unbooked supplier invoice may be created");
+        }
+        if (new NormalizedRegisterStore(connection).getSuppliers(companyId).stream()
+                .filter(supplier -> Objects.equals(supplier.getNumber(), invoice.getSupplierNr())).count() != 1) {
+            throw new IllegalArgumentException("Supplier number is missing or ambiguous in company");
+        }
+        return insert(companyId, invoice, scope.accounts());
+    }
+
+    private record Scope(SSNewCompany company, List<SSAccount> accounts) {}
+
+    private Scope scope(int companyId, int yearId, LocalDate date) throws SQLException {
+        if (connection.getAutoCommit()) throw new SQLException("Invoice creation requires a caller-owned transaction");
+        var accounting = new NormalizedAccountingStore(connection, clock);
+        var company = accounting.getCompanies().stream().filter(c -> c.getId() == companyId).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Company not found"));
+        accounting.setCurrentCompany(company);
+        var year = accounting.getYears().stream().filter(y -> y.getId() == yearId).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Accounting year does not belong to company"));
+        if (date == null || date.isBefore(year.getLocalFrom()) || date.isAfter(year.getLocalTo())) {
+            throw new IllegalArgumentException("Invoice date must be within the selected accounting year");
+        }
+        return new Scope(company, accounting.getAccounts(year));
+    }
+
+    private Created insert(int companyId, SSSupplierInvoice invoice, List<SSAccount> accounts) throws SQLException {
         var validation = SupplierInvoiceValidator.validate(invoice);
         if (!validation.valid()) throw new IllegalArgumentException(validation.issues().getFirst().message());
+        if (invoice.getCurrencyRate() == null || exact(invoice.getCurrencyRate()).signum() <= 0) {
+            throw new IllegalArgumentException("Invoice exchange rate must be positive");
+        }
+        exact(invoice.getTaxSum());
+        exact(invoice.getRoundingSum());
+        for (var row : invoice.getRows()) {
+            if (accounts.stream().noneMatch(account -> Objects.equals(account.getNumber(), row.getAccountNr()))) {
+                throw new IllegalArgumentException("Cost account does not exist in selected accounting year");
+            }
+            exact(row.getUnitprice());
+            exact(row.getUnitFreight());
+        }
         var total = SSSupplierInvoiceMath.getTotalSum(invoice);
         var store = new NormalizedSupplierInvoiceStore(connection);
         int number = store.nextSupplierInvoiceNumber(companyId);

@@ -820,10 +820,11 @@ public final class BokfriRuntime implements AutoCloseable {
     /** Adds a supplier invoice to the selected company, committing in normalized mode. */
     public void addSupplierInvoice(SSSupplierInvoice invoice) throws SQLException {
         if (isNormalized()) {
-            invoice.setNumber(supplierInvoiceStore.nextSupplierInvoiceNumber(
-                    requireCurrentCompany().getId()));
-            supplierInvoiceStore.addSupplierInvoice(requireCurrentCompany().getId(), invoice);
-            connection.commit();
+            try {
+                selectApplicationYear().createPreparedSupplierInvoice(invoice);
+            } catch (IllegalArgumentException failure) {
+                throw new CliException("SUPPLIER_INVOICE_INVALID", failure.getMessage(), failure);
+            }
             return;
         }
         database().addSupplierInvoice(invoice);
