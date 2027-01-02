@@ -90,6 +90,12 @@ I en befintlig format 3-databas med aktuellt schema visar `bokfri company regist
 valt företags säte och F-skatt. `--residence Malmö` och `--f-tax true` förhandsgranskar
 ändringar; lägg till `--commit` för att spara. Utelämnade fält ändras inte.
 
+`bokfri company identity` visar namn, organisationsnummer och momsregistreringsnummer
+för valt företag och år. Förhandsgranska med `--name`, `--corporate-id` eller
+`--vat-number` och spara med `--commit`. Utelämnade fält ändras inte; tomma värden
+rensar organisations- eller momsregistreringsnumret. Befintlig bokföring eller
+historiska dokument spärrar ändringar.
+
 `bokfri company measurement-units` visar viktenhet, volymenhet och vilka fält
 som kan ändras. Förhandsgranska med `--weight kg` eller `--volume L`, och spara
 med `--commit`. Tomma värden rensar redigerbara fält; utelämnade fält ändras inte.

@@ -16,6 +16,7 @@ import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Lookups;
 import org.fribok.bookkeeping.dataformat.NormalizedCustomerProfileStore.Profile;
 import org.fribok.bookkeeping.dataformat.NormalizedInvoiceStore;
 import org.fribok.bookkeeping.service.creditinvoice.NormalizedCustomerCreditService;
+import se.swedsoft.bookkeeping.data.common.SSDefaultAccount;
 import se.swedsoft.bookkeeping.data.SSCreditInvoice;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicInvoiceStore;
 import org.fribok.bookkeeping.dataformat.NormalizedPeriodicLifecycle;
@@ -1599,26 +1600,49 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
             }
         }
 
-        public void saveCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) throws SQLException {
+        public CompanyIdentity proposeCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input)
+                throws SQLException {
+            var next = validatedCompanyIdentity(review, input);
+            if (!next.equals(review.identity())) {
+                readSelection(connection -> {
+                    requireIdentityChange(connection, review, next);
+                    return null;
+                });
+            }
+            return next;
+        }
+
+        private CompanyIdentity validatedCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) {
             if (review == null || review.selection() != this) throw new IllegalArgumentException("Company selection changed");
             Objects.requireNonNull(input);
             var old = review.identity();
             var next = new CompanyIdentity(identityText(old.name(), input.name(), 255),
                     identityText(old.corporateId(), input.corporateId(), 64), identityText(old.vatNumber(), input.vatNumber(), 64));
             if (next.name() == null || next.name().isBlank()) throw new IllegalArgumentException("Company name is required");
-            if (next.equals(old)) return;
+            return next;
+        }
+
+        private void requireIdentityChange(Connection connection, CompanyIdentityReview review, CompanyIdentity next)
+                throws SQLException {
+            var old = review.identity();
+            var now = readCompanyIdentity(connection);
+            if (!old.equals(now.identity()) || !Objects.equals(old.name(), company.name())) {
+                throw new SQLException("Company identity changed; review again");
+            }
+            if (!review.editable() || !now.editable()) {
+                throw new IllegalArgumentException("Existing accounting or documents prevent changing company identity");
+            }
+            if (!Objects.equals(next.name(), old.name()) && companyIdentities(connection).stream()
+                    .anyMatch(other -> other.id() != company.id() && Objects.equals(other.name(), next.name()))) {
+                throw new IllegalArgumentException("Company name already exists");
+            }
+        }
+
+        public void saveCompanyIdentity(CompanyIdentityReview review, CompanyIdentity input) throws SQLException {
+            var next = validatedCompanyIdentity(review, input);
+            if (next.equals(review.identity())) return;
             writeSelection(true, connection -> {
-                var now = readCompanyIdentity(connection);
-                if (!old.equals(now.identity()) || !Objects.equals(old.name(), company.name())) {
-                    throw new SQLException("Company identity changed; review again");
-                }
-                if (!review.editable() || !now.editable()) {
-                    throw new IllegalArgumentException("Existing accounting or documents prevent changing company identity");
-                }
-                if (!Objects.equals(next.name(), old.name()) && companyIdentities(connection).stream()
-                        .anyMatch(other -> other.id() != company.id() && Objects.equals(other.name(), next.name()))) {
-                    throw new IllegalArgumentException("Company name already exists");
-                }
+                requireIdentityChange(connection, review, next);
                 try (var update = connection.prepareStatement(
                         "UPDATE company SET name=?,corporate_id=?,vat_number=? WHERE legacy_id=?")) {
                     update.setString(1, next.name());
@@ -2270,6 +2294,87 @@ public final class NormalizedApplicationOwner implements AutoCloseable {
                 review.sequence.raise(connection, company.id(), floor);
                 return null;
             });
+        }
+
+        /** Payment defaults apply to new documents; existing payment snapshots are untouched. */
+        public final class PaymentAccountReview {
+            private final Integer incoming;
+            private final Integer outgoing;
+            private final List<NormalizedAccountMaintenance.Account> accounts;
+
+            private PaymentAccountReview(Integer incoming, Integer outgoing,
+                    List<NormalizedAccountMaintenance.Account> accounts) {
+                this.incoming = incoming;
+                this.outgoing = outgoing;
+                this.accounts = accounts;
+            }
+
+            public Integer incoming() { return incoming; }
+            public Integer outgoing() { return outgoing; }
+            public List<NormalizedAccountMaintenance.Account> accounts() { return accounts; }
+            private Selection selection() { return Selection.this; }
+        }
+
+        public PaymentAccountReview paymentAccountDefaults() throws SQLException {
+            return readSelection(this::readPaymentAccountDefaults);
+        }
+
+        private PaymentAccountReview readPaymentAccountDefaults(Connection connection) throws SQLException {
+            var accounting = sieAccounting(connection);
+            var fiscalYear = accounting.getCurrentYear();
+            var balanceAccounts = accounting.getAccounts(fiscalYear).stream()
+                    .filter(a -> se.swedsoft.bookkeeping.calc.math.SSAccountMath.isBalanceAccount(a, fiscalYear))
+                    .map(a -> a.getNumber()).collect(java.util.stream.Collectors.toSet());
+            var accounts = new NormalizedAccountMaintenance(connection, company.id(), year.id()).list().stream()
+                    .filter(a -> a.active() && !a.projectRequired() && !a.unitRequired()
+                            && balanceAccounts.contains(a.number())).toList();
+            var selected = accounting.getCurrentCompany();
+            return new PaymentAccountReview(selected.getDefaultAccount(SSDefaultAccount.InPayment),
+                    selected.getDefaultAccount(SSDefaultAccount.OutPayment), accounts);
+        }
+
+        /** Saves either or both payment defaults after rechecking the selected-year choices. */
+        public void savePaymentAccountDefaults(PaymentAccountReview review, Integer incoming, Integer outgoing)
+                throws SQLException {
+            if (review == null || review.selection() != this || (incoming == null && outgoing == null)) {
+                throw new IllegalArgumentException("Select at least one payment account in this company/year");
+            }
+            writeSelection(true, connection -> {
+                var fresh = readPaymentAccountDefaults(connection);
+                if (!Objects.equals(review.incoming(), fresh.incoming())
+                        || !Objects.equals(review.outgoing(), fresh.outgoing())
+                        || !review.accounts().equals(fresh.accounts())) {
+                    throw new IllegalArgumentException("Payment account defaults changed; review again");
+                }
+                if ((incoming != null && fresh.accounts().stream().noneMatch(a -> a.number() == incoming))
+                        || (outgoing != null && fresh.accounts().stream().noneMatch(a -> a.number() == outgoing))) {
+                    throw new IllegalArgumentException("Payment account must be an eligible selected-year balance account");
+                }
+                if (incoming != null && !incoming.equals(fresh.incoming())) {
+                    saveCompanyDefaultAccount(connection, SSDefaultAccount.InPayment, incoming);
+                }
+                if (outgoing != null && !outgoing.equals(fresh.outgoing())) {
+                    saveCompanyDefaultAccount(connection, SSDefaultAccount.OutPayment, outgoing);
+                }
+                return null;
+            });
+        }
+
+        private void saveCompanyDefaultAccount(Connection connection, SSDefaultAccount type, int number)
+                throws SQLException {
+            try (var sql = connection.prepareStatement("""
+                    MERGE INTO company_default_account a USING (SELECT id FROM company WHERE legacy_id=?) c
+                    ON a.company_id=c.id AND a.account_type=CAST(? AS VARCHAR(100))
+                    WHEN MATCHED THEN UPDATE SET account_number=?
+                    WHEN NOT MATCHED THEN INSERT (company_id,account_type,account_number) VALUES(c.id,?,?)
+                    """)) {
+                sql.setInt(1, company.id());
+                sql.setString(2, type.name());
+                sql.setInt(3, number);
+                sql.setString(4, type.name());
+                sql.setInt(5, number);
+                if (sql.executeUpdate() != 1) throw new SQLException("Selected company no longer exists");
+            }
         }
 
         /** Company/year-bound review of account definitions. */

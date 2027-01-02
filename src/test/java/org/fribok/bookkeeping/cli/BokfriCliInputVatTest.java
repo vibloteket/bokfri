@@ -59,6 +59,35 @@ class BokfriCliInputVatTest {
         assertEquals(2640, json.readTree(run(data, "input-vat").out()).required("current").intValue());
     }
 
+    @Test
+    void identityPreviewDoesNotWriteAndCommitPreservesOmittedFields(@TempDir Path data) throws Exception {
+        var db = Files.createDirectory(data.resolve("db")).resolve("JFSDB");
+        try (var connection = DriverManager.getConnection("jdbc:hsqldb:file:" + db + ";shutdown=true", "sa", "")) {
+            connection.setAutoCommit(false);
+            new SchemaMigrationRunner(Clock.systemUTC()).migrate(connection, NormalizedSchemaMigrations.load());
+            DataFormatManager.recordVersion(connection, 3);
+            try (var sql = connection.createStatement()) {
+                sql.executeUpdate("INSERT INTO company(id,legacy_id,name,corporate_id,vat_number) VALUES(1,71,'Before','001','SE001')");
+                sql.executeUpdate("INSERT INTO company(id,legacy_id,name) VALUES(3,72,'Taken')");
+                sql.executeUpdate("INSERT INTO accounting_year(id,legacy_id,company_id,starts_on,ends_on) "
+                        + "VALUES(2,11,1,DATE '2026-01-01',DATE '2026-12-31')");
+            }
+            connection.commit();
+        }
+        var json = BokfriCli.jsonMapper();
+        var preview = run(data, "identity", "--name", " After ", "--vat-number", "");
+        assertEquals(0, preview.code(), preview.error());
+        assertEquals("After", json.readTree(preview.out()).at("/proposed/name").asText());
+        assertEquals("Before", json.readTree(run(data, "identity").out()).at("/current/name").asText());
+        assertTrue(run(data, "identity", "--name", "Taken").error().contains("COMPANY_IDENTITY_INVALID"));
+        var committed = run(data, "identity", "--name", "After", "--vat-number", "", "--commit");
+        assertEquals(0, committed.code(), committed.error());
+        var current = json.readTree(run(data, "identity").out()).required("current");
+        assertEquals("After", current.required("name").asText());
+        assertEquals("001", current.required("corporateId").asText());
+        assertTrue(current.required("vatNumber").isNull());
+    }
+
     private static Result run(Path data, String... options) {
         var args = new ArrayList<>(List.of("--data-dir", data.toString(), "--company-id", "71", "--year-id", "11",
                 "--format", "json", "company"));
