@@ -15,6 +15,7 @@ import se.swedsoft.bookkeeping.data.SSNewCompany;
 import se.swedsoft.bookkeeping.data.SSVoucher;
 import se.swedsoft.bookkeeping.data.SSVoucherRow;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Savepoint;
@@ -54,15 +55,17 @@ public final class NormalizedCustomerJournalService {
         private final List<NormalizedInvoiceStore.Stored<? extends SSInvoice>> documents;
         private final SSVoucher voucher;
         private final String signature;
+        private final BigDecimal debit, creditTotal;
 
         private Plan(boolean credit, int company, int year, int journalNumber, int voucherNumber,
                 LocalDate from, LocalDate to,
                 List<NormalizedInvoiceStore.Stored<? extends SSInvoice>> documents,
-                SSVoucher voucher, String signature) {
+                SSVoucher voucher, String signature, BigDecimal debit, BigDecimal creditTotal) {
             this.credit = credit; this.company = company; this.year = year;
             this.journalNumber = journalNumber; this.voucherNumber = voucherNumber;
             this.from = from; this.to = to; this.documents = List.copyOf(documents);
             this.voucher = voucher; this.signature = signature;
+            this.debit = debit; this.creditTotal = creditTotal;
         }
 
         /** Company migration identity bound to this plan. */
@@ -71,6 +74,8 @@ public final class NormalizedCustomerJournalService {
         public int yearId() { return year; }
         public int journalNumber() { return journalNumber; }
         public int voucherNumber() { return voucherNumber; }
+        public BigDecimal debit() { return debit; }
+        public BigDecimal credit() { return creditTotal; }
         /** Stable identities in exactly the same order as the presentation documents. */
         public List<Long> documentIds() { return documents.stream().map(item -> item.id()).toList(); }
         /** Invoice-only view for existing presentation/PDF code. */
@@ -177,13 +182,14 @@ public final class NormalizedCustomerJournalService {
             for (SSVoucherRow row : snapshot.getRows()) journal.getRows().add(new SSVoucherRow(row));
         }
         journal = SSVoucherMath.compress(journal, accountPlan.getAccounts(), projects, resultUnits);
-        if (SSVoucherMath.getDebetSum(journal, accountPlan.getAccounts())
-                .compareTo(SSVoucherMath.getCreditSum(journal, accountPlan.getAccounts())) != 0) {
+        var debit = SSVoucherMath.getDebetSum(journal, accountPlan.getAccounts());
+        var creditTotal = SSVoucherMath.getCreditSum(journal, accountPlan.getAccounts());
+        if (debit.compareTo(creditTotal) != 0) {
             throw new IllegalArgumentException("Journal is not balanced");
         }
         fingerprint(signature, journal);
         return new Plan(credit, companyId, yearId, journalNumber, voucherNumber, from, to,
-                selected, journal, signature.finish());
+                selected, journal, signature.finish(), debit, creditTotal);
     }
 
     /**
